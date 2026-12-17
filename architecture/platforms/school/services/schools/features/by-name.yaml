@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: by-name
+version: 1.0.0
+name: Search school by name
+summary: Returns up to 20 schools.
+api: byNameSchools
+steps:
+  - id: look-up
+    kind: persistence
+    label: Look up
+    does: Search by name.
+    in: name
+    out: School[]
+    calls:
+      - to: school-db
+        sends: SELECT WHERE name = :name
+        gets: School[]
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns JSON.
+    in: School[]
+    out: JSON

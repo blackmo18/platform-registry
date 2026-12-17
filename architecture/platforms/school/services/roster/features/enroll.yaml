@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: enroll
+version: 1.0.0
+name: Enroll student in school
+summary: Adds a student to a school's roster.
+api: enrollRoster
+steps:
+  - id: validate-input
+    kind: validation
+    label: Validate input
+    does: Checks grade range.
+    in: EnrollRequest
+    out: Valid request
+    rules:
+      - grade is 1–12
+    calls:
+      - to: lib/shared/validate-uuid
+        sends: "{ value: studentId }"
+        gets: ok | INVALID_ID
+  - id: check-school
+    kind: integration
+    label: Check school
+    does: Confirms the school exists.
+    in: "{ id: schoolId }"
+    out: School
+    calls:
+      - to: schools
+        sends: "GET /schools/{id} · { id: schoolId }"
+        gets: School | 404
+  - id: save-enrollment
+    kind: persistence
+    label: Save enrollment
+    does: Inserts the roster row.
+    in: Enrollment
+    out: Saved enrollment
+    calls:
+      - to: roster-db
+        sends: INSERT enrollments { schoolId, studentId, grade }
+        gets: enrollmentId | 409
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns 201.
+    in: Saved enrollment
+    out: Enrollment

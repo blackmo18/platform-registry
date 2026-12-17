@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: student-events
+version: 1.0.0
+name: student-events
+type: queue
+detail: Kafka topic · student.registered
+owner: Platform team
+events:
+  - student/student/ev/student-registered

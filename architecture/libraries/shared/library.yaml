@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../schema/library.schema.json
+apiVersion: registry/v1
+kind: library
+id: shared
+version: 2.1.0
+name: Shared validation
+module: "@example/validation"
+owner: Platform team
+description: Validation helpers every service must use so ids and emails are checked the same way everywhere.

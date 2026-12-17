@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: roster
+version: 1.0.0
+name: Students Service
+code: SVC-SCH-STU
+facing: client
+owner: School data team
+runtime: Go 1.23
+repo: Owned elsewhere · roster.svc
+description: Keeps each school's roster of enrolled students.
+uses:
+  - to: roster-db
+    how: read / write
+  - to: schools
+    how: check school exists

@@ -1,0 +1,89 @@
+openapi: 3.1.0
+info:
+  title: Admins Service API
+  version: 1.0.0
+paths:
+  /schools/{schoolId}/admins:
+    post:
+      operationId: addAdmins
+      summary: Add school admin
+      description: Adds an admin to a school after checking the caller and the school.
+      x-auth: School-data role
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: path · must exist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - fullName
+                - role
+              properties:
+                email:
+                  type: string
+                  description: required · unique per school
+                fullName:
+                  type: string
+                  description: required
+                role:
+                  type: object
+                  x-type: owner | editor
+                  description: required
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adminId:
+                    type: string
+                    format: uuid
+                    description: generated
+                  schoolId:
+                    type: string
+                  email:
+                    type: string
+                  role:
+                    type: string
+                  createdAt:
+                    type: string
+                    format: date-time
+        "401":
+          description: Caller token invalid
+        "404":
+          description: School not found
+        "409":
+          description: Email already an admin of this school
+    get:
+      operationId: listAdmins
+      summary: List school admins
+      description: Lists the admins of one school.
+      x-auth: School-data role
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: path
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: object
+                    x-type: Admin[]

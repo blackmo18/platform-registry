@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: school-cache
+version: 1.0.0
+name: School cache
+type: cache
+detail: Redis · 10 min TTL
+owner: Platform team

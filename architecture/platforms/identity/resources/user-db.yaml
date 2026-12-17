@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: user-db
+version: 1.0.0
+name: User directory
+type: database
+detail: PostgreSQL · users, roles
+owner: Security team
