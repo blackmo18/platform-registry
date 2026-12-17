@@ -1,0 +1,189 @@
+import { addr, type Address } from "./address";
+import { nodeId } from "./graph/ids";
+import { featureInfo, functionInfo, libraryInfo, platformInfo, serviceInfo, sourceOf } from "./graph/info";
+import type { Graph, Info } from "./graph/types";
+import { featureSpec, type FeatureSpec } from "./graph/views/feature";
+import { functionGraph } from "./graph/views/function";
+import { homeGraph } from "./graph/views/home";
+import { keyFunctions, platformGraph } from "./graph/views/platform";
+import { serviceGraph } from "./graph/views/service";
+import { LEGENDS, type Variant } from "./kinds";
+import type { Entity, Feature, FunctionEntity, Library, Model, Platform, Service } from "./model/types";
+import { urlOf } from "./urls";
+
+/** The pages of the app. Each is one URL; the hash then selects a node on it. */
+export type Route =
+  | { view: "home" }
+  | { view: "platform"; platform: string }
+  | { view: "service"; platform: string; service: string }
+  | { view: "feature"; platform: string; service: string; feature: string }
+  | { view: "function"; owner: Address; fn: string }
+  | { view: "functions" };
+
+export type ViewKind = Exclude<Route["view"], "functions">;
+
+/** A card in the side panel. Clicking its title selects `select`, or opens `href`. */
+export interface SideCard {
+  key: string;
+  title: string;
+  sub?: string;
+  select?: string;
+  href?: string;
+  /** Node ids lit while the card is hovered (service page: what a feature touches). */
+  hover?: string;
+  star?: boolean;
+  info: Info;
+}
+export interface SideList {
+  title: string;
+  cards: SideCard[];
+}
+
+/** Everything a page shows, as plain data: built and cached on the server, drawn on the client. */
+export interface PageView {
+  view: ViewKind;
+  /** Changes when the page shows something else; resets selection and folds. */
+  key: string;
+  crumbs: { label: string; href: string }[];
+  hint: string;
+  legend: Variant[];
+  /** Laid-out graph (ELK runs on the server). Absent on the feature page, whose tree is laid out in the browser. */
+  graph?: Graph;
+  tree?: FeatureSpec;
+  overview: Info;
+  lists: SideList[];
+}
+
+const HINTS: Record<ViewKind, string> = {
+  home: "Click a platform to read about it · open it from the details box",
+  platform: "Drag boxes or whole groups · click a box to see its connections",
+  service: "Hover a feature on the right to see what it touches",
+  feature: "Moving lines show which step calls which dependency · click any card for details",
+  function: "Who calls this function, and what it takes and returns",
+};
+
+const get = <K extends Entity["kind"]>(m: Model, a: Address, kind: K) => {
+  const e = m.entities[a];
+  return e?.kind === kind ? (e as Extract<Entity, { kind: K }>) : null;
+};
+
+function crumbsFor(m: Model, list: (Entity | null)[]) {
+  return [{ label: "Platforms", href: "/" }, ...list.filter((e): e is Entity => !!e).map((e) => ({ label: e.name, href: urlOf(e.address) }))];
+}
+
+const serviceCard = (m: Model, s: Service, viewer: { platform?: string }): SideCard => ({
+  key: s.address, title: s.name, sub: `${s.code ?? s.id} · ${s.facing === "client" ? "client-facing" : "internal"}`, select: nodeId.service(s.address), info: serviceInfo(m, s, viewer),
+});
+const featureCard = (m: Model, f: Feature): SideCard => ({
+  key: f.address, title: f.name, sub: f.operation ? `${f.operation.method} ${f.operation.path}` : f.trigger ? `on ${f.trigger.ref}` : f.apiRef, href: urlOf(f.address), hover: nodeId.feature(f.id),
+  info: { ...featureInfo(m, f) },
+});
+const functionCard = (m: Model, fn: FunctionEntity): SideCard => ({
+  key: fn.address, title: fn.name, sub: `${fn.visibility} ${fn.type}${fn.essential ? " · essential" : ""}`, href: urlOf(fn.address), star: fn.essential, info: functionInfo(m, fn),
+});
+
+/** Builds the page for a route, or null when the route names something that does not exist. */
+export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?: Graph } | null {
+  switch (r.view) {
+    case "home": {
+      const g = homeGraph(m);
+      const platforms = m.platforms.map((a) => m.entities[a] as Platform);
+      return {
+        view: "home", key: "home", crumbs: [{ label: "Platforms", href: "/" }], hint: HINTS.home, legend: LEGENDS.home, graph: g,
+        overview: g.overview ?? { variant: "platform", title: "All platforms" },
+        lists: [{
+          title: "Platforms",
+          cards: platforms.map((p) => {
+            const n = g.nodes.find((x) => x.id === nodeId.platform(p.address));
+            return { key: p.address, title: p.name, sub: `${p.code ?? p.id} · ${p.owner}`, select: nodeId.platform(p.address), info: n?.data.info ?? platformInfo(m, p, [], []) };
+          }),
+        }],
+      };
+    }
+    case "platform": {
+      const p = get(m, addr.platform(r.platform), "platform");
+      if (!p) return null;
+      const viewer = { platform: p.address };
+      const g = platformGraph(m, p);
+      const keyFns = keyFunctions(m, p);
+      const own = g.nodes.find((x) => x.id === nodeId.platform(p.address));
+      return {
+        view: "platform", key: p.address, crumbs: crumbsFor(m, [p]), hint: HINTS.platform, legend: LEGENDS.platform, graph: g,
+        overview: { ...(own?.data.info ?? platformInfo(m, p, [], [])), action: undefined },
+        lists: [
+          ...(keyFns.length ? [{ title: "Key functions", cards: keyFns.map((fn) => functionCard(m, fn)) }] : []),
+          { title: "Services in this platform", cards: p.services.map((a) => serviceCard(m, m.entities[a] as Service, viewer)) },
+        ],
+      };
+    }
+    case "service": {
+      const s = get(m, addr.service(r.platform, r.service), "service");
+      if (!s) return null;
+      const g = serviceGraph(m, s);
+      const fns = s.functions.map((a) => m.entities[a] as FunctionEntity);
+      return {
+        view: "service", key: s.address, crumbs: crumbsFor(m, [m.entities[s.platform], s]), hint: HINTS.service, legend: LEGENDS.service, graph: g,
+        overview: { ...serviceInfo(m, s), action: undefined },
+        lists: [
+          { title: `Features (${s.features.length})`, cards: s.features.map((a) => featureCard(m, m.entities[a] as Feature)) },
+          ...(fns.length ? [{ title: "Functions", cards: fns.map((fn) => functionCard(m, fn)) }] : []),
+        ],
+      };
+    }
+    case "feature": {
+      const f = get(m, addr.feature(r.platform, r.service, r.feature), "feature");
+      if (!f) return null;
+      const s = m.entities[f.service] as Service;
+      return {
+        view: "feature", key: f.address, crumbs: crumbsFor(m, [m.entities[f.platform], s, f]), hint: HINTS.feature, legend: LEGENDS.feature, tree: featureSpec(m, f),
+        overview: { ...featureInfo(m, f), action: undefined },
+        lists: [{ title: "Other features", cards: s.features.filter((a) => a !== f.address).map((a) => featureCard(m, m.entities[a] as Feature)) }],
+      };
+    }
+    case "function": {
+      const fn = get(m, r.owner.startsWith("lib/") ? `${r.owner}/${r.fn}` : addr.serviceFunction(...(r.owner.split("/") as [string, string]), r.fn), "function");
+      if (!fn) return null;
+      const owner = m.entities[fn.owner];
+      const chain = owner?.kind === "service" ? [m.entities[(owner as Service).platform], owner, fn] : [fn];
+      const siblings = (owner as Service | Library | undefined)?.functions.filter((a) => a !== fn.address).map((a) => m.entities[a] as FunctionEntity) ?? [];
+      return {
+        view: "function", key: fn.address,
+        crumbs: owner?.kind === "library" ? [{ label: "Platforms", href: "/" }, { label: "Functions", href: "/functions" }, { label: owner.name, href: urlOf(owner.address) }, { label: fn.name, href: urlOf(fn.address) }] : crumbsFor(m, chain),
+        hint: HINTS.function, legend: LEGENDS.function, graph: functionGraph(m, fn),
+        overview: { ...functionInfo(m, fn), action: undefined },
+        lists: [
+          { title: `Used by (${fn.usedBy.length})`, cards: fn.usedBy.map((u) => {
+            const f = m.entities[u.feature] as Feature;
+            const st = f.steps.find((x) => x.id === u.step);
+            return { key: `${u.feature}#${u.step}`, title: f.name, sub: `step ${st?.number}. ${st?.label}`, href: `${urlOf(f.address)}#${nodeId.process(u.step)}`, info: featureInfo(m, f) };
+          }) },
+          ...(siblings.length ? [{ title: `More from ${owner?.name}`, cards: siblings.map((x) => functionCard(m, x)) }] : []),
+        ],
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The /functions catalogue: every function, essential ones first, grouped by owner. */
+export function functionCatalogue(m: Model) {
+  const fns = Object.values(m.entities).filter((e): e is FunctionEntity => e.kind === "function");
+  const byOwner = new Map<Address, FunctionEntity[]>();
+  for (const fn of fns) byOwner.set(fn.owner, [...(byOwner.get(fn.owner) ?? []), fn]);
+  const card = (fn: FunctionEntity) => ({ ...functionCard(m, fn), owner: m.entities[fn.owner]?.name ?? fn.owner, uses: fn.usedBy.length });
+  return {
+    essential: fns.filter((f) => f.essential).map(card),
+    owners: [...byOwner].map(([a, list]) => {
+      const o = m.entities[a];
+      return {
+        id: o?.kind === "library" ? nodeId.library(a) : nodeId.service(a), title: o?.name ?? a, sub: o?.kind === "library" ? (o as Library).module : "service functions",
+        info: o?.kind === "library" ? libraryInfo(o as Library, m) : undefined, href: o?.kind === "service" ? urlOf(a) : undefined,
+        functions: list.sort((x, y) => Number(y.essential) - Number(x.essential) || x.name.localeCompare(y.name)).map(card),
+      };
+    }),
+  };
+}
+
+export { sourceOf };
+export type { SearchEntry, Shell } from "./search";

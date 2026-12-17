@@ -1,0 +1,48 @@
+{
+  "name": "platform-registry",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "npm run check",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "check": "tsx scripts/check.ts",
+    "new": "tsx scripts/new.ts",
+    "schema": "tsx scripts/schema.ts",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test --trace off"
+  },
+  "dependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
+    "@xyflow/react": "^13.1.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "elkjs": "^0.12.2",
+    "fast-glob": "^3.3.3",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "semver": "^7.8.6",
+    "server-only": "^0.0.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/semver": "^7.8.0",
+    "babel-plugin-react-compiler": "1.0.0",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

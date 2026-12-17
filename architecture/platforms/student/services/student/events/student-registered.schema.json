@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "student.registered",
+  "description": "Published when a student is registered.",
+  "type": "object",
+  "required": [
+    "studentId",
+    "schoolId",
+    "occurredAt"
+  ],
+  "properties": {
+    "studentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "schoolId": {
+      "type": "string"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

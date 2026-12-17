@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../schema/client.schema.json
+apiVersion: registry/v1
+kind: client
+id: web
+version: 1.0.0
+name: Registrar web app
+detail: React SPA · registrar staff
+uses:
+  - to: student/student
+    how: HTTPS · JSON

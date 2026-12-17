@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: register
+version: 1.0.0
+name: Register student
+summary: Creates a student after confirming the school exists in the School Directory.
+api: registerStudent
+steps:
+  - id: validate-input
+    kind: validation
+    label: Validate input
+    does: Checks required fields, formats and ranges before any outside call.
+    in: RegisterStudentRequest
+    out: Valid request
+    rules:
+      - fullName is 1–120 characters
+      - age is a whole number from 3 to 99
+      - schoolId is non-empty
+  - id: check-duplicate
+    kind: persistence
+    label: Check duplicate
+    does: Rejects an idNumber that is already registered.
+    in: idNumber
+    out: ok | 409
+    calls:
+      - to: student-db
+        sends: SELECT WHERE idNumber = :idNumber
+        gets: 0 rows → ok · 1 row → 409
+  - id: resolve-school
+    kind: integration
+    label: Resolve school
+    does: Gets the school from cache, or from the School Directory on a miss.
+    in: "{ id: schoolId }"
+    out: School { id, name, address }
+    rules:
+      - Cache hit → use it
+      - Miss → GET /schools/{id}, then cache for 10 min
+      - 404 → stop with 422
+      - Timeout 2 s → stop with 503
+    calls:
+      - to: school-cache
+        sends: GET school:{schoolId}
+        gets: School | miss
+      - to: school/schools
+        sends: "GET /schools/{id} · { id: schoolId }"
+        gets: School { id, name, address } | 404
+  - id: build-record
+    kind: transform
+    label: Build record
+    does: Maps the request and school response onto the student record.
+    in: Valid request + School
+    out: Student
+    map:
+      - from: request.fullName
+        to: student.fullName
+      - from: request.idNumber
+        to: student.idNumber
+      - from: request.age
+        to: student.age
+      - from: school.id
+        to: student.school.id
+      - from: school.name
+        to: student.school.name
+      - from: uuid()
+        to: student.studentId
+      - from: now()
+        to: student.createdAt
+    calls:
+      - to: fn/build-student-record
+        sends: "{ request, school }"
+        gets: Student
+  - id: save-student
+    kind: persistence
+    label: Save student
+    does: Inserts in one transaction; unique index guards double submits.
+    in: Student
+    out: Saved student
+    calls:
+      - to: student-db
+        sends: INSERT Student { studentId, fullName, idNumber, school, age }
+        gets: studentId · createdAt
+  - id: publish-event
+    kind: messaging
+    label: Publish event
+    does: Tells other systems a student was registered.
+    in: Saved student
+    out: student.registered
+    map:
+      - from: student.studentId
+        to: event.studentId
+      - from: student.school.id
+        to: event.schoolId
+      - from: student.createdAt
+        to: event.occurredAt
+    calls:
+      - to: student-events
+        sends: student.registered { studentId, schoolId, occurredAt }
+        gets: ack { partition, offset }
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns 201 Created with the saved student.
+    in: Saved student
+    out: Student

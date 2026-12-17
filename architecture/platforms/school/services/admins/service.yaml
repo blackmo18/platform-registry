@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: admins
+version: 1.0.0
+name: Admins Service
+code: SVC-SCH-ADM
+facing: client
+owner: School data team
+runtime: Go 1.23
+repo: Owned elsewhere · admins.svc
+description: Manages who administers each school.
+uses:
+  - to: admin-db
+    how: read / write
+  - to: schools
+    how: check school exists
+  - to: identity/auth
+    how: verify staff token

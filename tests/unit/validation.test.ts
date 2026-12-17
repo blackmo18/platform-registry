@@ -1,0 +1,84 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { Model } from "@/core/model/types";
+import { loadVariant, replaceIn } from "./helpers";
+
+const ENROLL = "platforms/school/services/roster/features/enroll.yaml";
+const errors = (m: Model) => m.diagnostics.filter((d) => d.severity === "error");
+const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
+
+/** Every case: a broken copy of the sample must be reported with its file and line, never crash or load silently. */
+describe("validation", () => {
+  it("flags a reference to a file that does not exist, with the expected path, a suggestion and the create command", async () => {
+    const m = await loadVariant((d) => replaceIn(d, ENROLL, "to: roster-db", "to: roster-dbb"));
+    const d = find(m, "roster-dbb");
+    expect(d).toMatchObject({ severity: "error", file: ENROLL, group: "Missing files" });
+    expect(d!.line).toBeGreaterThan(1);
+    expect(`${d!.message} ${d!.hint}`).toContain("platforms/school/resources/roster-dbb.yaml");
+    expect(`${d!.message} ${d!.hint}`).toContain("roster-db");
+    expect(`${d!.message} ${d!.hint}`).toContain("npm run new -- resource");
+  });
+
+  it("flags a deleted file every other file still refers to", async () => {
+    const m = await loadVariant((d) => rm(path.join(d, "platforms/school/resources/roster-db.yaml")));
+    const refs = m.diagnostics.filter((x) => x.message.includes("roster-db") && x.severity === "error");
+    expect(new Set(refs.map((x) => x.file)).size).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ["a missing required key", "owner: School data team", "", "owner"],
+    ["a misspelt key", "owner: School data team", "ownr: School data team", "ownr"],
+    ["a bad version", "version: 1.0.0", "version: one", "semantic version"],
+    ["a wrong apiVersion", "apiVersion: registry/v1", "apiVersion: registry/v0", "apiVersion"],
+    ["an id that does not match the file name", "id: school", "id: schools", "schools"],
+  ])("rejects %s", async (_name, from, to, text) => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/platform.yaml", from, to));
+    const file = "platforms/school/platform.yaml";
+    const d = m.diagnostics.find((x) => x.file === file && `${x.message} ${x.hint ?? ""}`.includes(text));
+    expect(d).toMatchObject({ severity: "error", file });
+  });
+
+  it("rejects an operationId that is not in the contract, suggesting the right one", async () => {
+    const m = await loadVariant((d) => replaceIn(d, ENROLL, "api: enrollRoster", "api: enrolRoster"));
+    expect(`${find(m, "enrolRoster")?.message} ${find(m, "enrolRoster")?.hint}`).toContain("enrollRoster");
+  });
+
+  it("rejects duplicate step ids", async () => {
+    const m = await loadVariant((d) => replaceIn(d, ENROLL, "id: check-school", "id: validate-input"));
+    expect(find(m, "validate-input")).toMatchObject({ severity: "error", file: ENROLL });
+  });
+
+  it("rejects a call from another service to a private function", async () => {
+    const m = await loadVariant((d) => replaceIn(d, ENROLL, "to: roster-db", "to: student/student/fn/build-student-record"));
+    expect(find(m, "private")).toMatchObject({ severity: "error", file: ENROLL });
+  });
+
+  it("rejects a file whose kind does not match its folder", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/resources/roster-db.yaml", "kind: resource", "kind: service"));
+    expect(errors(m).some((x) => x.file === "platforms/school/resources/roster-db.yaml")).toBe(true);
+  });
+
+  it("reports a service folder without service.yaml and the files it orphans", async () => {
+    const m = await loadVariant((d) => rm(path.join(d, "platforms/school/services/roster/service.yaml")));
+    expect(find(m, "service.yaml")).toBeTruthy();
+  });
+
+  it("reports a file in an unknown place", async () => {
+    const m = await loadVariant(async (d) => {
+      await mkdir(path.join(d, "platforms/school/misc"), { recursive: true });
+      await writeFile(path.join(d, "platforms/school/misc/notes.yaml"), "a: 1\n");
+    });
+    expect(m.diagnostics.some((x) => x.file === "platforms/school/misc/notes.yaml")).toBe(true);
+  });
+
+  it("rejects an invalid OpenAPI contract", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/services/roster/api.openapi.yaml", "openapi:", "openapix:"));
+    expect(m.diagnostics.some((x) => x.file === "platforms/school/services/roster/api.openapi.yaml" && x.severity === "error")).toBe(true);
+  });
+
+  it("rejects YAML that does not parse", async () => {
+    const m = await loadVariant((d) => replaceIn(d, ENROLL, "steps:", "steps: ["));
+    expect(errors(m).some((x) => x.file === ENROLL)).toBe(true);
+  });
+});

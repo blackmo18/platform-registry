@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: find
+version: 1.0.0
+name: Find student
+summary: Looks a student up by id, or lists students whose last name matches.
+api: findStudent
+steps:
+  - id: validate-query
+    kind: validation
+    label: Validate query
+    does: Needs id or lastName.
+    in: Query params
+    out: Query
+    rules:
+      - At least one of id, lastName
+      - Both given → id wins
+    calls:
+      - to: lib/shared/validate-uuid
+        sends: "{ value: id } when id given"
+        gets: ok | INVALID_ID
+  - id: pick-lookup
+    kind: processing
+    label: Pick lookup
+    does: Chooses exact lookup or last-name prefix search.
+    in: Query
+    out: Lookup plan
+  - id: query-students
+    kind: persistence
+    label: Query students
+    does: Reads matching rows.
+    in: Lookup plan
+    out: Rows
+    calls:
+      - to: student-db
+        sends: SELECT WHERE id = :id | full_name ILIKE :lastName%
+        gets: Rows
+  - id: shape-response
+    kind: transform
+    label: Shape response
+    does: Drops internal columns.
+    in: Rows
+    out: Student | Student[]
+    map:
+      - from: row.id
+        to: studentId
+      - from: row.full_name
+        to: fullName
+      - from: row.school_id + row.school_name
+        to: school
+  - id: respond
+    kind: response
+    label: Respond
+    does: 200 with one student or a list.
+    in: Student | Student[]
+    out: JSON

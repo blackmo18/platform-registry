@@ -1,0 +1,68 @@
+{
+  "title": "Platform Registry resource",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "const": "resource"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "database",
+        "queue",
+        "cache",
+        "external"
+      ]
+    },
+    "detail": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+    },
+    "events": {
+      "description": "For queues: the event schemas carried",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "type"
+  ],
+  "additionalProperties": false
+}

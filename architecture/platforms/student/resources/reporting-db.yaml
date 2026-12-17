@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: reporting-db
+version: 1.0.0
+name: Reporting DB
+type: database
+detail: ClickHouse · daily rollups
+owner: Platform team

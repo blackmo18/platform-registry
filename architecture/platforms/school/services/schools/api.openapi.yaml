@@ -1,0 +1,79 @@
+openapi: 3.1.0
+info:
+  title: Schools Service API
+  version: 1.0.0
+paths:
+  /schools/{id}:
+    get:
+      operationId: byIdSchools
+      summary: Search school by id
+      description: Returns one school.
+      x-auth: API key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: required
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    x-type: School
+        "404":
+          description: Unknown id
+  /schools:
+    get:
+      operationId: byNameSchools
+      summary: Search school by name
+      description: Returns up to 20 schools.
+      x-auth: API key
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+          description: required
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    x-type: School[]
+  /schools/by-address:
+    get:
+      operationId: byAddressSchools
+      summary: Search school by address
+      description: Returns up to 20 schools.
+      x-auth: API key
+      parameters:
+        - name: address
+          in: query
+          required: true
+          schema:
+            type: string
+          description: required
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: object
+                    x-type: School[]

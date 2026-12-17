@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: schools
+version: 1.0.0
+name: Schools Service
+code: SVC-SCH
+facing: client
+owner: School data team
+runtime: Live service
+repo: Owned elsewhere · api.schools.example/v2
+provides: school search
+description: Owns school records and answers school search for every other service.
+uses:
+  - to: school-db
+    how: read

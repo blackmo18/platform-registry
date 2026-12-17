@@ -1,0 +1,93 @@
+"use client";
+import { KINDS } from "@/core/kinds";
+import type { Info } from "@/core/graph/types";
+import { HashLink } from "./HashLink";
+
+/** The body of the details box or an expanded card: description, rows, rules, mapping, a table, links. */
+export function Detail({ info }: { info: Info }) {
+  return (
+    <section className="bare">
+      {info.description && <p>{info.description}</p>}
+      {info.missing && (
+        <div className="miss">
+          {info.missing.expectedFile && (
+            <p>
+              Expected file <code>{info.missing.expectedFile}</code>
+            </p>
+          )}
+          {info.missing.createCommand && (
+            <p>
+              Create it: <code>{info.missing.createCommand}</code>
+            </p>
+          )}
+        </div>
+      )}
+      {!!info.rows?.length && (
+        <dl className="kv">
+          {info.rows.map(([k, v]) => (
+            <div key={k} className="kvr">
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!!info.rules?.length && (
+        <>
+          <h3>Processing rules</h3>
+          <ul className="rules">{info.rules.map((r) => <li key={r}>{r}</li>)}</ul>
+        </>
+      )}
+      {!!info.map?.length && (
+        <>
+          <h3>Field mapping</h3>
+          <table>
+            <tbody>
+              {info.map.map(([a, b]) => (
+                <tr key={a + b}>
+                  <td className="mono">{a}</td>
+                  <td className="arrow">→</td>
+                  <td className="mono">{b}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {info.table && !!info.table.rows.length && (
+        <>
+          <h3>{info.table.title}</h3>
+          <table>
+            <thead>
+              <tr>{info.table.head.map((c) => <th key={c}>{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {info.table.rows.map((r, i) => (
+                <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "" : "mono"}>{c}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {info.source && (
+        <p className="src">
+          Defined in <code>{info.source}</code>
+        </p>
+      )}
+      {info.action && (
+        <HashLink className="go" href={info.action.href}>
+          {info.action.label} →
+        </HashLink>
+      )}
+      {!!info.links?.length && (
+        <div className="chips">
+          {info.links.map((l) => (l.href ? <HashLink key={l.label} className="chip strong" href={l.href}>{l.label} →</HashLink> : <span key={l.label} className="chip">{l.label}</span>))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function KindTag({ info }: { info: Info }) {
+  return <span className="tag" style={{ color: `var(${KINDS[info.variant].color})` }}>{KINDS[info.variant].label || "Branch"}</span>;
+}

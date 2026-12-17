@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../../schema/function.schema.json
+apiVersion: registry/v1
+kind: function
+id: validate-uuid
+version: 2.1.0
+name: validateUuid
+type: util
+visibility: public
+essential: true
+description: The one place uuids are validated. Every id from outside must pass through it.
+signature:
+  input:
+    - name: value
+      type: string
+  output:
+    - name: ok
+      type: boolean
+  throws:
+    - INVALID_ID
