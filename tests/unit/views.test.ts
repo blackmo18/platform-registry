@@ -121,9 +121,11 @@ describe("views", () => {
   it("boxes a feature's steps by group, Process into the first column", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     const boxes = g.nodes.filter(isStepBox);
-    expect(boxes.map((n) => n.data.label)).toEqual(["1. Input validation", "Get Additional Data", "Persistence and Response"]);
-    // Among groups, a step in none (Reject duplicate) stands on its own. Process branches into the first column only.
-    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual([boxes[0].id]);
+    expect(boxes.map((n) => n.data.label)).toEqual(["1. Input validation", "Get Additional Data", "2. Persistence and Response"]);
+    // A group entered by a step's written link (Get Additional Data) is not numbered.
+    // Among groups, a step in none (Reject duplicate) stands on its own. Process branches into the first column only:
+    // Input validation, and Persistence and Response, which no written link reaches.
+    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual([boxes[0].id, boxes[2].id]);
     const all = g.nodes.filter((n) => n.id.startsWith("process:"));
     expect(all.map((n) => n.parentId)).toEqual([...[0, 0, 1, 1, 2, 2, 2].map((i) => boxes[i].id), undefined]);
     const steps = all.filter((n) => n.parentId);
@@ -214,22 +216,21 @@ describe("views", () => {
     expect(links.map((e) => [e.source, e.target, e.label, e.quiet])).toEqual([
       ["process:check-duplicate", "process:reject-duplicate", "idNumber already registered", false],
       ["process:check-duplicate", "group:steps-get-additional-data", "passes ValidRequest", true],
-      ["process:build-record", "group:steps-persistence-and-response", "passes StudentRecord", true],
     ]);
     // Out of the sender's right, into the target's left; a box at its title.
     expect(links[1]).toMatchObject({ sourceHandle: "sr", targetHandle: "ftl" });
-    expect(links[2]).toMatchObject({ sourceHandle: "sr", targetHandle: "ftl" });
     // Dotted and coloured like dependency lines: by the kind of the step pointed at, or a box's first step.
-    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "response"], [true, "integration"], [true, "persistence"]]);
-    // Input validation → (check-duplicate) → Get Additional Data and Reject → Persistence: columns 0, 1, 1, 2.
+    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "response"], [true, "integration"]]);
+    // Input validation → (check-duplicate) → Get Additional Data and Reject: columns 0, 1, 1. Persistence has no
+    // written link in, so it stays in the first column.
     const x = (id: string) => g.nodes.find((n) => n.id === id)!.position.x;
     const step = 220 + 22 * 2 + 120;
     const first = x("group:steps-input-validation");
     expect(x("group:steps-get-additional-data") - first).toBe(step);
     expect(x("process:reject-duplicate") - 22 - first).toBe(step);
-    expect(x("group:steps-persistence-and-response") - first).toBe(2 * step);
+    expect(x("group:steps-persistence-and-response") - first).toBe(0);
     // Only the first column hangs off Process; the rest are reached by their links.
-    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual(["group:steps-input-validation"]);
+    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual(["group:steps-input-validation", "group:steps-persistence-and-response"]);
     // A link lands level with the step that sends it, or lower; every line runs left to right.
     const y = (id: string) => { const n = g.nodes.find((v) => v.id === id)!; const p = g.nodes.find((v) => v.id === n.parentId); return n.position.y + (p?.position.y ?? 0); };
     expect(y("group:steps-get-additional-data")).toBeGreaterThanOrEqual(y("process:check-duplicate") + 43 - 30);
@@ -243,7 +244,9 @@ describe("views", () => {
   it("lights a link's other end with the step or group it leaves", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     expect(g.focus!["process:check-duplicate"]).toEqual(expect.arrayContaining(["process:reject-duplicate", "group:steps-get-additional-data"]));
-    expect(g.focus!["group:steps-get-additional-data"]).toEqual(expect.arrayContaining(["process:check-duplicate", "group:steps-persistence-and-response", "process:resolve-school"]));
+    expect(g.focus!["group:steps-get-additional-data"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:resolve-school"]));
+    // In-order hand-ons are not links: Persistence doesn't light with Get Additional Data.
+    expect(g.focus!["group:steps-get-additional-data"]).not.toContain("group:steps-persistence-and-response");
     const lit = highlightFor(g, "process:check-duplicate", null).lit!;
     expect(g.edges.filter((e) => e.flow && lit.has(e.id)).map((e) => e.target)).toEqual(["process:reject-duplicate", "group:steps-get-additional-data"]);
     // The lone reject step stands outside any box; the group that ends says so.

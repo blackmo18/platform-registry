@@ -101,11 +101,16 @@ describe("export a final group to a function", () => {
     const box = featureSpec(m, m.entities[FEATURE] as Feature).process.groups.find((g) => g.id === GROUP)!.data;
     expect(box).toMatchObject({ final: "final", swap: "getAdditionalData" });
     expect(box.info.command?.label).toBe("Replace with a call");
+    // The group's steps don't link out of it, so the replacement step has no next: and runs on in order.
+    expect(box.info.command?.text).toBe([
+      "- id: get-additional-data", "  kind: processing", "  label: Get Additional Data", "  in: [ValidRequest]", "  out: [StudentRecord]",
+      "  calls:", "    - to: fn/get-additional-data",
+    ].join("\n"));
+    // With a link out of the group, the step carries it.
     expect(swapSnippet(group(m), FN, [{ to: "persistence-and-response", pass: ["StudentRecord"] }])).toBe([
       "- id: get-additional-data", "  kind: processing", "  label: Get Additional Data", "  in: [ValidRequest]", "  out: [StudentRecord]",
       "  calls:", "    - to: fn/get-additional-data", "  next:", "    - to: persistence-and-response", "      pass: [StudentRecord]",
     ].join("\n"));
-    expect(box.info.command?.text).toBe(swapSnippet(group(m), FN, [{ to: "persistence-and-response", pass: ["StudentRecord"] }]));
   });
 });
 

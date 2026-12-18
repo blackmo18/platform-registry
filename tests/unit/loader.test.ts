@@ -9,7 +9,7 @@ describe("loader", () => {
   it("loads the sample architecture with no problems", async () => {
     const { model, stats } = await new ArchitectureLoader(SAMPLE).load();
     expect(model.diagnostics).toEqual([]);
-    expect(model.platforms).toEqual(["fees", "identity", "notify", "rcp-api", "school", "student"]);
+    expect(model.platforms).toEqual(["fees", "identity", "notify", "school", "student"]);
     expect(stats.parsed.length).toBe(stats.files);
   });
 

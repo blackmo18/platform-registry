@@ -10,6 +10,27 @@ function watchErrors(page: Page) {
 }
 const node = (page: Page, id: string) => page.locator(`[data-node-id="${id}"]`);
 const selected = (page: Page) => page.locator(".bx.sel");
+/** The box of a node once it stops moving (the view animates when a node is selected). */
+async function settled(l: ReturnType<Page["locator"]>) {
+  let last = (await l.boundingBox())!;
+  for (let i = 0; i < 40; i++) {
+    await l.page().waitForTimeout(100);
+    const now = (await l.boundingBox())!;
+    if (Math.abs(now.x - last.x) < 0.5 && Math.abs(now.y - last.y) < 0.5 && Math.abs(now.width - last.width) < 0.5) return now;
+    last = now;
+  }
+  return last;
+}
+/** Clicks a point of the canvas that nothing is drawn over (the legend sits in its top-left corner). */
+async function clickEmptyCanvas(page: Page) {
+  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+  for (let y = pane.y + pane.height - 60; y > pane.y + 60; y -= 40)
+    for (let x = pane.x + 80; x < pane.x + pane.width - 80; x += 60) {
+      const bare = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.classList.contains("react-flow__pane") ?? false, [x, y]);
+      if (bare) return page.mouse.click(x, y);
+    }
+  throw new Error("No empty point on the canvas to click");
+}
 /** Lines on the home page: platform to platform, client to platform, platform to library. */
 const HOME_LINES = 12;
 const labelToggle = (page: Page) => page.getByRole("checkbox", { name: "Show connection labels" });
@@ -125,7 +146,8 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
   // Drag the node to a new position.
   await page.mouse.move(initial.x + 40, initial.y + 20);
   await page.mouse.down();
-  await page.mouse.move(initial.x + 120, initial.y + 100, { steps: 8 });
+  // Left and down: to the right, the details box that opens on selecting would cover it.
+  await page.mouse.move(initial.x - 40, initial.y + 100, { steps: 8 });
   await page.mouse.up();
   const dragged = (await box.boundingBox())!;
   expect(Math.abs(dragged.y - initial.y)).toBeGreaterThan(20);
@@ -139,8 +161,7 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
   expect(Math.abs(afterHighlight.y - dragged.y)).toBeLessThan(3);
 
   // Clicking the canvas to de-highlight must also keep it in place.
-  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
-  await page.mouse.click(pane.x + 20, pane.y + 20);
+  await clickEmptyCanvas(page);
   await expect(selected(page)).toHaveCount(0);
   await page.waitForTimeout(500);
   const afterClear = (await box.boundingBox())!;
@@ -150,13 +171,15 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
   // Highlighting another node and dragging while highlighted, then clearing, also preserves positions.
   await box.click();
   await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school/schools");
-  await page.mouse.move(afterClear.x + 40, afterClear.y + 20);
+  // Selecting fits the node's connections in view, so the box moves and may shrink: grab its centre once it stops.
+  const lit = await settled(box);
+  await page.mouse.move(lit.x + lit.width / 2, lit.y + lit.height / 2);
   await page.mouse.down();
-  await page.mouse.move(afterClear.x + 40, afterClear.y + 90, { steps: 8 });
+  await page.mouse.move(lit.x + lit.width / 2, lit.y + lit.height / 2 + 70, { steps: 8 });
   await page.mouse.up();
   const draggedWhileLit = (await box.boundingBox())!;
-  expect(Math.abs(draggedWhileLit.y - afterClear.y)).toBeGreaterThan(20);
-  await page.mouse.click(pane.x + 20, pane.y + 20);
+  expect(Math.abs(draggedWhileLit.y - lit.y)).toBeGreaterThan(20);
+  await clickEmptyCanvas(page);
   await expect(selected(page)).toHaveCount(0);
   await page.waitForTimeout(500);
   const afterSecondClear = (await box.boundingBox())!;
@@ -180,7 +203,7 @@ test("folding a branch keeps the zoom and only fades in new boxes", async ({ pag
 
 test("a feature page boxes its steps by group", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
-  await expect(page.locator('.react-flow__node-lane[data-id^="group:steps-"] .lh')).toHaveText(["1. Input validation", "Get Additional Data", "Persistence and Response"]);
+  await expect(page.locator('.react-flow__node-lane[data-id^="group:steps-"] .lh')).toHaveText(["1. Input validation", "Get Additional Data", "2. Persistence and Response"]);
   await expect(node(page, "process:check-duplicate")).toBeVisible();
   const box = async (l: ReturnType<typeof node>) => (await l.boundingBox())!;
   const first = await box(page.locator('.react-flow__node-lane[data-id^="group:steps-"]').first());
@@ -250,22 +273,22 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
 test("draws next: links one column right, with conditions, ends and where each node comes from", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
   await expect(node(page, "process:reject-duplicate")).toBeVisible();
-  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(3);
+  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(2);
   await expect(page.locator(".fel.flowl", { hasText: "idNumber already registered" })).toBeVisible();
   await expect(node(page, "process:reject-duplicate").locator(".ends")).toHaveText("ends");
-  // Only steps link: check-duplicate → group b, build-record → group c. Each moves its target one column right and below.
+  // Only steps link: check-duplicate → Get Additional Data moves it one column right and below. Persistence and
+  // Response has no written link in, so it stays in the first column, under Input validation.
   const lane = async (id: string) => (await page.locator(`.react-flow__node[data-id="group:steps-${id}"]`).boundingBox())!;
   const [a, b, c] = [await lane("input-validation"), await lane("get-additional-data"), await lane("persistence-and-response")];
   expect(b.x).toBeGreaterThan(a.x + a.width);
-  expect(c.x).toBeGreaterThan(b.x + b.width);
   expect(b.y).toBeGreaterThan(a.y + a.height);
+  expect(Math.abs(c.x - a.x)).toBeLessThan(2);
+  expect(c.y).toBeGreaterThan(a.y + a.height);
   await page.locator('.react-flow__node[data-id="group:steps-get-additional-data"] .lh').click();
   const dock = page.locator(".dock");
   await expect(dock).toContainText("Takes inValidRequest");
   await expect(dock).toContainText("Comes from ← 2. Check duplicate");
-  await expect(dock).not.toContainText("Next →");
-  await page.locator('.react-flow__node[data-id="process:build-record"]').click();
-  await expect(dock).toContainText("Next → Persistence and Response · passes StudentRecord");
+  await expect(dock).toContainText("Next → Persistence and Response (in order)");
   await expect(page.getByRole("button", { name: /No problems/ })).toBeVisible();
 });
 

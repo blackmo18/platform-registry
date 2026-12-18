@@ -17,8 +17,9 @@ describe("process flow", () => {
     expect(written(m, "student/student/register")).toEqual([
       { from: "check-duplicate", to: "reject-duplicate", when: "idNumber already registered", pass: undefined },
       { from: "check-duplicate", to: "get-additional-data", when: undefined, pass: ["ValidRequest"] },
-      { from: "build-record", to: "persistence-and-response", when: undefined, pass: ["StudentRecord"] },
     ]);
+    // Build record has no link of its own, so Persistence and Response follows Get Additional Data in order.
+    expect(feature(m, "student/student/register").flow).toContainEqual({ from: "get-additional-data", to: "persistence-and-response", implicit: true });
     const f = feature(m, "student/student/register");
     expect(f.groups.map((g) => g.id)).toEqual(["input-validation", "get-additional-data", "persistence-and-response"]);
     expect(f.groups[1]).toMatchObject({ in: { names: ["ValidRequest"] }, out: { names: ["StudentRecord"] } });
@@ -59,7 +60,7 @@ describe("process flow", () => {
   });
 
   it("reports a step nothing goes to", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "          - to: reject-duplicate                # step → step, only on this condition\n            when: idNumber already registered\n", ""));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "          - to: reject-duplicate # step → step, only on this condition\n            when: idNumber already registered\n", ""));
     expect(find(m, `step "reject-duplicate" is never reached`)).toMatchObject({ severity: "error", file: REGISTER });
   });
 
