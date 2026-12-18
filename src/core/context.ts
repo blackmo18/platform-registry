@@ -28,13 +28,18 @@ export interface Brief {
 }
 
 export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "delivery";
-export type Gap = "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description";
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
 /** A call whose `gets` names more than one result: "School | 404", "0 rows → ok · 1 row → 409". */
 const ALTERNATIVES = /\||→|\bmiss\b|\btimeout\b/i;
 const FAILURE_WORDS = /\b[45]\d\d\b|\btimeout\b|\bfail|\berror\b|\bretr|\bdown\b|\bunavailable\b/i;
+/**
+ * Text that `npm run new` writes for the author to replace. A scaffolded feature passes check on purpose,
+ * so the brief is where it shows as unfinished. tests/unit/context.test.ts scaffolds one to keep this in step.
+ */
+const PLACEHOLDERS = /^(?:What this \w+ does\.|Checks the request\.|Returns the (?:result|reply)\.|Acts on what was received\.|Checks the request really comes from the sender\.)$|\bTODO\b/;
 const ATOMIC_WORDS = /\boutbox\b|\bsame transaction\b|\btransactional(?:ly)? publish|\bCDC\b|\bdebezium\b/i;
 
 const payload = (p: Payload) => (p.names?.length ? `[${p.names.join(", ")}]` : p.text);
@@ -135,6 +140,11 @@ export function featureBrief(m: Model, address: Address): Brief {
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });
 
   // ---- Gaps in the design ----
+  const template = [["summary", f.summary], ["service owner", s.owner], ["service runtime", s.runtime], ...f.steps.map((st) => [`step "${st.id}"`, st.does ?? ""])].filter(([, v]) => PLACEHOLDERS.test(v));
+  if (template.length) gaps.push({ kind: "placeholder", text: `Still has text from npm run new in: ${template.map(([k]) => k).join(", ")}. check passes it on purpose; it is not finished.` });
+  // Some formats (.proto) cannot declare errors; then the steps should say how it fails.
+  if (f.entry.reply === "response" && !f.entry.errors.length && !f.steps.some((st) => FAILURE_WORDS.test(proseOf(st))))
+    gaps.push({ kind: "no-errors", text: "Neither the contract nor any step says how it can fail, so callers are told nothing can." });
   const writes = f.emits.filter((e) => e.effect === "write");
   const publishes = f.emits.filter((e) => e.effect === "publish");
   const atomic = f.steps.some((st) => ATOMIC_WORDS.test(proseOf(st)));

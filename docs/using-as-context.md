@@ -33,6 +33,8 @@ It prints one feature as a single document, built from the same model the app dr
 
 | Gap | Means | Usually fixed by |
 |---|---|---|
+| `placeholder` | Text written by `npm run new` is still there (summary, a step's `does:`, `TODO` owner). A scaffolded feature passes `check` on purpose, so this is the only place it shows as unfinished. | Writing the real text. |
+| `no-errors` | The entry replies, but neither the contract nor any step says how it can fail. | Error responses in the contract, or a rule in the step (a `.proto` cannot declare them). |
 | `error-not-produced` | The contract lists an error that no step says it answers. | A rule such as `404 → stop with 422`, or removing the error from the contract. |
 | `error-not-in-contract` | A step answers a status the contract does not list, so clients are never told about it. | Adding the response to the contract. A downstream answer such as `School \| 404` is not counted; only what follows the last `→`. |
 | `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule that says it expires, is rolled back, or is meant to stay. |

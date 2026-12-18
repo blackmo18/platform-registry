@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import { ArchitectureLoader } from "@/core/model/load";
+import { scaffold } from "../../scripts/scaffold";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REGISTER = "platforms/student/services/student/features/register.yaml";
@@ -61,6 +62,17 @@ describe("feature brief (npm run context)", async () => {
     const repeats = Object.values(m.entities).filter((e) => e.kind === "feature").map((f) => [f.entry.badge, f.entry.repeats] as const);
     expect(repeats.filter(([badge]) => badge === "Schedule").every(([, r]) => !r)).toBe(true);
     expect(kinds(featureBrief(m, "fees/reconciliation/nightly-reconcile"))).not.toContain("no-idempotency");
+  });
+
+  it("calls a freshly scaffolded feature unfinished, though check passes it", async () => {
+    const v = await loadVariant(async (root) => {
+      await scaffold({ kind: "feature", address: "school/roster/withdraw", entry: "http:delete", root });
+    });
+    expect(v.diagnostics).toEqual([]);
+    const gaps = featureBrief(v, "school/roster/withdraw").gaps;
+    expect(gaps.find((g) => g.kind === "placeholder")?.text).toMatch(/summary.*validate-input.*respond/);
+    expect(gaps.map((g) => g.kind)).toContain("no-errors");
+    expect(kinds(b)).not.toContain("placeholder");
   });
 
   it("renders Markdown with the checklist and the gaps, and refuses an address that is not a feature", () => {

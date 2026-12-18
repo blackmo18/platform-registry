@@ -108,3 +108,47 @@ Design choices worth a second opinion:
 5. CI workflow (4.4).
 6. `code:` and `tests:` pointers on features (1.2), shown in the brief.
 7. A Review tab on the feature page that shows the brief's checklist and gaps.
+
+## 7. Recheck on `claude/platform-registry-app` at `e106d0d`
+
+The base branch gained **saved layouts** (`e106d0d`: drag boxes, keep a draft in the browser, save `layouts/<page>.json` under `npm run dev`). This branch now merges it. With it merged: `npm run check` reports 0 errors and 0 warnings, 247 tests pass, and lint and typecheck are clean. `src/core/model`, `src/core/address.ts` and `src/core/entry` did not change in `e106d0d`, so findings 1 to 4 still hold as written. Below is what is new.
+
+### 7.1 Saved layouts, reviewed
+
+What works well:
+- The page says which layer it shows ("Draft · saved in this browser", saved, or automatic), and warns when the saved file changed under a draft. Two reviewers looking at the same commit can still see different diagrams, but each can tell that they do.
+- Pins are keyed by node id and validated with a strict schema. A bad page key cannot leave the `layouts/` folder, and a stale file is ignored rather than breaking the page.
+- Saving is refused outside `npm run dev`, and the file is written with sorted keys, so a re-save gives a clean diff.
+
+Problems:
+
+| # | Problem | Evidence | Severity |
+|---|---|---|---|
+| 7.1.1 | **A new box inside a pinned lane can land on an existing box, or outside its lane.** `applyPins` only nudges top-level boxes ("never moves children") and keeps the saved lane size. | Save the School platform page as laid out today, then add two client-facing services. `service:school/timetable` overlaps `service:school/admins`, and `service:school/grades` sits at y 282 to 370 in a lane saved as 339.6 high (the automatic layout would now make it 555.6). Reproduced with the real layout code and a throw-away copy. The overlap test in `views.test.ts` covers only automatic layouts. | High: a box hidden under another one is a wrong diagram, and the page gives no sign of it beyond "added". |
+| 7.1.2 | **A saved layout of `/` can undo the owner's chosen arrangement for everyone.** AGENTS.md fixes the home page in rows (clients, platforms, libraries). Anyone can drag a library above a platform under `npm run dev`, save, and commit. | Lines still route cleanly (the `routeLines` test moves boxes upward), but nothing keeps the rows. | Medium: needs a decision, not necessarily code. |
+| 7.1.3 | **`npm run check` does not look at `layouts/`.** An invalid file is skipped with a server log line only. A file for a page that no longer exists, after a rename, stays forever. | `scripts/check.ts` loads `architecture/` only; `readLayoutFile` returns null and logs a warning. | Low: harmless at runtime, but it builds up and hides mistakes in review. |
+
+Proposed fixes:
+- 7.1.1: grow a pinned lane to fit its unpinned children, and move an unpinned child below its pinned siblings, as top-level boxes already are. Then extend the overlap test to a saved layout plus a new service.
+- 7.1.2: either refuse to save the home page, or keep row order when pins are applied there. The owner decides.
+- 7.1.3: have `check` validate `layouts/*.json` and warn on a file whose page does not exist.
+
+### 7.2 Use case: an architect adds a feature
+
+`npm run new -- feature school/roster/withdraw --entry http:delete --path "/roster/{studentId}"`, then `npm run check`:
+
+- **The unfinished feature passes the gate.** `check` reports 0 errors and 0 warnings for a feature whose summary is "What this feature does." and whose steps say "Checks the request." and "Returns the result.". The contract also gets a placeholder `id` query parameter. The same goes for `owner: TODO team` in a scaffolded service. This is deliberate: the scaffold tests require it, and the docs promise "passes check straight away". But AGENTS.md uses "check reports 0/0" as the definition of done, so a placeholder counts as done. **Decision needed:** warn on template text in `check` (and change the scaffold tests), or keep the gate as it is and rely on the brief.
+- **The brief called it "none found".** Fixed on this branch: the brief now reports `placeholder` and `no-errors`. A test scaffolds a feature, so the brief and the templates stay in step.
+- **"Called by" lists every client app of the service for every feature.** `client/school-portal` showed as a caller of a feature created a second earlier. Clients declare services, not operations, so the brief cannot know which feature a client calls. Now worded as "client app" but still listed; a client `uses` entry that names operations would fix it at the source.
+
+### 7.3 Use case: a quality engineer runs the brief over every feature
+
+With the new gaps, six features reply without saying how they can fail: `fees/ledger/post-entry`, `school/admins/list`, `school/roster/list`, `school/schools/get-school-grpc`, `school/schools/by-address` and `school/schools/by-name`. Three are gRPC. A `.proto` cannot declare errors, so for those the steps must say how they fail, and today they don't.
+
+### 7.4 Next steps, updated
+
+1. Fix 7.1.1 (box overlap in a pinned lane). It is a wrong diagram, and the fix is contained in `applyPins`.
+2. Warn on ambiguous bare references (3.1).
+3. Decide 7.2: template text in `check`, or brief only.
+4. Decide 7.1.2: home-page saving.
+5. Then the earlier list: model diff for pull requests, Side effects wording, lists for `in`/`out`, CI, `code:` pointers.
