@@ -21,41 +21,43 @@ export interface LayoutBarProps {
 
 const CAN_SAVE = process.env.NODE_ENV === "development";
 
+const STATE_LABEL = { draft: "Draft", saved: "Saved layout", auto: "Automatic layout" } as const;
+const STATE_TIP = {
+  draft: "Your moves are kept in this browser until you save or discard them",
+  saved: "The layout saved in the repo (layouts/)",
+  auto: "Placed automatically; drag a box to start a draft",
+} as const;
+
 /**
  * Says which layer of the layout the page shows (automatic, a draft kept in this browser, or the saved
- * file) and offers the next step. Moves are a draft until Save writes `layouts/<page>.json`.
+ * file) and offers the next step, in one panel: the state on the left, the buttons on one row to its right. Moves are a draft until Save writes `layouts/<page>.json`.
  */
 export function LayoutBar({ draft, saved, changed, added, failed, saving, error, onRearrange, onSave, onDiscard }: LayoutBarProps) {
   // A draft of the automatic layout with no file to remove has nothing to save.
   const canSave = !!draft && (!draft.auto || saved);
+  const kind = draft ? "draft" : saved ? "saved" : "auto";
   return (
     <div className="lbar" data-testid="layout-bar">
       <div className="lrow">
-        {draft ? (
-          <span className="lstate" data-testid="layout-state" data-state="draft">
-            <UiIcon name="dot" /> Draft · saved in this browser
-          </span>
-        ) : saved ? (
-          <span className="lstate" data-testid="layout-state" data-state="saved">
-            <UiIcon name="check" /> Saved layout
-          </span>
-        ) : null}
-        <button type="button" className="btn rearr" data-testid="layout-rearrange" onClick={onRearrange}>
-          <UiIcon name="rearrange" /> Re-arrange
-        </button>
-      </div>
-      {draft && (
-        <div className="lrow">
-          {canSave && (
-            <button type="button" className="btn rearr" data-testid="layout-save" disabled={!CAN_SAVE || saving} title={CAN_SAVE ? undefined : "Saving needs npm run dev"} onClick={onSave}>
-              {saving ? "Saving…" : "Save layout"}
+        <span className={`lstate ${kind}`} data-testid="layout-state" data-state={kind} title={STATE_TIP[kind]}>
+          <UiIcon name={kind === "draft" ? "dot" : kind === "saved" ? "check" : "circle"} /> {STATE_LABEL[kind]}
+        </span>
+        <span className="lbtns">
+          <button type="button" className="btn rearr" data-testid="layout-rearrange" onClick={onRearrange}>
+            <UiIcon name="rearrange" /> Re-arrange
+          </button>
+          {draft && canSave && (
+            <button type="button" className="btn rearr" data-testid="layout-save" disabled={!CAN_SAVE || saving} title={CAN_SAVE ? "Write this layout to layouts/ in the repo" : "Saving needs npm run dev"} onClick={onSave}>
+              {saving ? "Saving…" : "Save"}
             </button>
           )}
-          <button type="button" className="btn rearr" data-testid="layout-discard" disabled={saving} onClick={onDiscard}>
-            Discard
-          </button>
-        </div>
-      )}
+          {draft && (
+            <button type="button" className="btn rearr" data-testid="layout-discard" disabled={saving} onClick={onDiscard}>
+              Discard
+            </button>
+          )}
+        </span>
+      </div>
       {draft?.auto && saved && <p className="lnote" data-testid="layout-note-remove">Save to remove the saved layout</p>}
       {added > 0 && (
         <p className="lnote" data-testid="layout-note-added">

@@ -38,7 +38,7 @@ const near = (a: number, b: number, tol = 3) => Math.abs(a - b) <= tol;
 
 test("a dragged box stays after a reload, and the bar says Draft (platform page)", async ({ page }) => {
   await page.goto(PLATFORM);
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
   const before = await drag(page, "service:school/roster", 120, 90);
   await expect(state(page)).toHaveAttribute("data-state", "draft");
   await expect.poll(() => stored(page, "school")).not.toBeNull();
@@ -72,7 +72,7 @@ test("Discard returns the box to its automatic place and removes the draft", asy
   const after = await settled(page, "service:school/roster");
   expect(near(after.x, before.x)).toBe(true);
   expect(near(after.y, before.y)).toBe(true);
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
   await expect.poll(() => stored(page, "school")).toBeNull();
 });
 
@@ -102,7 +102,7 @@ test("a drag on one page does not move another page", async ({ page }) => {
   await expect.poll(() => stored(page, "school")).not.toBeNull();
   expect(await stored(page, "student")).toBeNull();
   await page.goto("/platform/student");
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
   const again = await settled(page, first.find((i) => i.startsWith("service:"))!);
   expect(near(again.x, untouched.x)).toBe(true);
   expect(near(again.y, untouched.y)).toBe(true);
@@ -141,7 +141,7 @@ test("a draft that started from another saved layout says so, and Discard clears
   const note = page.getByTestId("layout-note-changed");
   await expect(note).toContainText("The saved layout changed since this draft");
   await note.getByRole("button", { name: "Discard" }).click();
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
 });
 
 test("Save is switched off outside npm run dev", async ({ page }) => {
@@ -223,4 +223,15 @@ test("no draft is written while dragging, one after the drop", async ({ page }) 
   await expect.poll(writes).toBe(1);
   await page.waitForTimeout(800);
   expect(await writes()).toBe(1);
+});
+
+test("the layout panel keeps the state and every button on one row", async ({ page }) => {
+  await page.goto(PLATFORM);
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
+  await drag(page, "service:school/roster", 60, 60);
+  await expect(state(page)).toHaveAttribute("data-state", "draft");
+  const boxes = await Promise.all(["layout-state", "layout-rearrange", "layout-save", "layout-discard"].map((t) => page.getByTestId(t).boundingBox()));
+  const mid = (b: { y: number; height: number } | null) => b!.y + b!.height / 2;
+  for (const b of boxes.slice(1)) expect(Math.abs(mid(b) - mid(boxes[0]))).toBeLessThan(3);
+  expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
 });
