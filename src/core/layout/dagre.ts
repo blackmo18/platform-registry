@@ -3,7 +3,7 @@ import type { Graph, GraphEdge, GraphNode } from "../graph/types";
 import { routeLines, type Point } from "./route";
 import { BOX, LABEL, labelHeight, rectOf } from "./sizes";
 
-const CONTROLS_ROOM = 60;
+export const CONTROLS_ROOM = 60;
 const SPACING = { ranksep: 240, nodesep: 70, edgesep: 40 };
 
 interface Item {

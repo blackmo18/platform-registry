@@ -38,6 +38,13 @@ export async function getPage(route: Route): Promise<PageView | null> {
   return page.graph ? { ...page, graph: await layoutGraph(page.graph) } : page;
 }
 
+/** Whether a layout key names a page that exists: the landing page, or an entity that has its own page. */
+export async function pageExists(key: string) {
+  if (key === "home") return true;
+  const e = (await getModel()).entities[key];
+  return !!e && (e.kind === "platform" || e.kind === "service" || e.kind === "feature" || e.kind === "function");
+}
+
 /**
  * A service's OpenAPI contract as one document, for a feature's API reference page; null when the
  * feature is unknown or not in a contract. Only what the model knows is read, so the address cannot
