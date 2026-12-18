@@ -8,6 +8,7 @@ Workflow:
 2. Fill it in. With the VS Code YAML extension, `schema/*.schema.json` gives autocomplete and inline errors.
 3. Run `npm run check` until it reports `0 error(s), 0 warning(s)`.
 4. Open the page in the app and check the diagram reads the way you meant.
+5. For a feature, run `npm run context -- <feature address>` and read its **Gaps to resolve in review**. See [Using the registry as context](using-as-context.md).
 
 ### Create a feature with its contract
 
@@ -525,6 +526,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A queue or topic whose `broker` disagrees with its channel's binding.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
+- A feature that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to functions and libraries don't count.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
@@ -535,7 +537,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
 3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Side effects counts them as writes. Side effects lists writes to a database or cache, and publishes.
 4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
-5. **`uses` matches the calls.** If a feature calls it, the service uses it.
+5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
 8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls, major for a changed entry or contract.

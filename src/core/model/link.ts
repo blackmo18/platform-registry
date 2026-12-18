@@ -489,6 +489,22 @@ export function link(files: ParsedFile[]): Model {
       s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
       if (r.to) seen.add(r.to);
     });
+    // A feature that calls a resource or another service the service does not declare: the service page
+    // and the home page then show a dependency nobody wrote down, with no `how`. Warn once per target.
+    const undeclared = new Set<Address>();
+    for (const fa of s.features) {
+      const feature = entities[fa] as Feature;
+      for (const st of feature.steps) for (const c of st.calls) {
+        const dep = c.to ? dependencyOf(c.to, entities) : null;
+        if (!dep || dep === s.address || seen.has(dep) || undeclared.has(dep)) continue;
+        undeclared.add(dep);
+        report({
+          severity: "warning", file: feature.source.file, line: c.line, col: 1,
+          message: `Step "${st.id}" calls ${c.to}, but ${s.address} does not list ${dep} under uses.`,
+          hint: `Add it to ${s.source.file}: uses: - { to: ${dep}, how: <what for> }`,
+        });
+      }
+    }
     for (const fa of s.features) {
       for (const st of (entities[fa] as Feature).steps) for (const c of st.calls) {
         if (!c.to || seen.has(c.to) || c.to === s.address) continue;
@@ -625,4 +641,16 @@ export function withoutExits(steps: StepDoc[]): StepDoc[] {
     const { next: _next, ...rest } = st; // eslint-disable-line @typescript-eslint/no-unused-vars
     return inside.length ? { ...rest, next: inside } : rest;
   });
+}
+
+/**
+ * What a call to `to` makes its service depend on, for the uses check: a resource itself, or the service
+ * behind a service, feature or event. Functions and libraries are code, not runtime dependencies: null.
+ */
+export function dependencyOf(to: Address, entities: Readonly<Record<Address, Entity>>): Address | null {
+  const t = entities[to];
+  if (!t) return null;
+  if (t.kind === "resource" || t.kind === "service") return to;
+  if (t.kind === "feature" || t.kind === "event") return serviceOf(to);
+  return null;
 }

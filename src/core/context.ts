@@ -1,0 +1,210 @@
+import type { Address } from "./address";
+import { callVerb, consumedBy } from "./model/effects";
+import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
+
+/**
+ * A feature as one brief: what a developer, a tester or a reviewer needs before touching it.
+ * Built from the linked model only, so it says exactly what the diagram says, and nothing the files don't.
+ *
+ * - `scenarios` are what to check: one per contract error, rule, branch, call outcome and one-way guarantee.
+ *   They are prompts for acceptance criteria and tests, not the tests themselves.
+ * - `gaps` are what looks missing or inconsistent in the design. They are not errors: `npm run check` passes
+ *   with them. A reviewer decides whether each one is intended.
+ */
+export interface Brief {
+  address: Address;
+  name: string;
+  summary: string;
+  version: string;
+  file: string;
+  service: { address: Address; name: string; owner: string; runtime: string; repo?: string };
+  entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
+  steps: { number: number; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[] }[];
+  sideEffects: string[];
+  callers: string[];
+  scenarios: { kind: Scenario; text: string; at?: string }[];
+  gaps: { kind: Gap; text: string; at?: string }[];
+  diagnostics: Diagnostic[];
+}
+
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "delivery";
+export type Gap = "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description";
+
+/** HTTP error statuses written in prose: 400–599. */
+const STATUS = /\b[45]\d\d\b/g;
+/** A call whose `gets` names more than one result: "School | 404", "0 rows → ok · 1 row → 409". */
+const ALTERNATIVES = /\||→|\bmiss\b|\btimeout\b/i;
+const FAILURE_WORDS = /\b[45]\d\d\b|\btimeout\b|\bfail|\berror\b|\bretr|\bdown\b|\bunavailable\b/i;
+const ATOMIC_WORDS = /\boutbox\b|\bsame transaction\b|\btransactional(?:ly)? publish|\bCDC\b|\bdebezium\b/i;
+
+const payload = (p: Payload) => (p.names?.length ? `[${p.names.join(", ")}]` : p.text);
+const proseOf = (st: Step) => [st.label, st.does ?? "", st.out.text ?? "", ...st.rules, ...st.calls.map((c) => c.gets ?? ""), ...(Array.isArray(st.next) ? st.next.map((n) => n.when ?? "") : [])].join("\n");
+const statusesIn = (s: string) => new Set(s.match(STATUS) ?? []);
+/**
+ * What a step says it answers, as opposed to what it is answered: its own words, and in a rule or a call's
+ * gets only what follows the last →. "School | 404" is the other service's answer; "404 → stop with 422" answers 422.
+ */
+const afterArrow = (x: string) => (x.includes("→") ? x.slice(x.lastIndexOf("→") + 1) : x);
+const answersOf = (st: Step) =>
+  statusesIn([st.label, st.does ?? "", st.out.text ?? "", ...st.rules.map(afterArrow), ...st.calls.map((c) => (c.gets?.includes("→") ? afterArrow(c.gets) : ""))].join("\n"));
+
+/** Every step that can run before `id` on some path: by order, a link, or a call into a group. */
+function stepsBefore(f: Feature, id: string): Set<string> {
+  const preds = new Map<string, string[]>();
+  for (const l of f.flow) preds.set(l.to, [...(preds.get(l.to) ?? []), l.from]);
+  const groupSteps = new Map(f.groups.map((g) => [g.id, g.steps]));
+  const groupOf = new Map(f.steps.map((st) => [st.id, st.group]));
+  const before = new Set<string>();
+  const seen = new Set<string>();
+  const queue = [id, ...(groupOf.get(id) ? [groupOf.get(id)!] : [])];
+  while (queue.length) {
+    const n = queue.shift()!;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    for (const p of preds.get(n) ?? []) {
+      for (const st of groupSteps.get(p) ?? [p]) before.add(st);
+      queue.push(p);
+      const g = groupOf.get(p);
+      if (g) queue.push(g);
+    }
+  }
+  before.delete(id);
+  return before;
+}
+
+export function featureBrief(m: Model, address: Address): Brief {
+  const f = m.entities[address];
+  if (!f || f.kind !== "feature") throw new Error(`${address} is not a feature. Write <platform>/<service>/<feature>, for example student/student/register.`);
+  const s = m.entities[f.service] as Service;
+  const name = (a: Address | null | undefined, ref = "") => (a && m.entities[a] ? `${m.entities[a].name} (${a})` : `${ref} (missing)`);
+  const consumed = consumedBy(f.entry, m.entities);
+  const scenarios: Brief["scenarios"] = [];
+  const gaps: Brief["gaps"] = [];
+
+  const steps: Brief["steps"] = f.steps.map((st) => ({
+    number: st.number, id: st.id, group: st.group, label: st.label, does: st.does, in: payload(st.in), out: payload(st.out), rules: st.rules,
+    next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.to)),
+    calls: st.calls.map((c) => {
+      const target = c.group ? `group ${c.group}` : name(c.to, c.ref);
+      const t = c.to ? m.entities[c.to] : undefined;
+      const verb = c.group || t?.kind === "function" ? "runs" : t ? callVerb(c, st, t as Entity, consumed) : "calls";
+      return [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
+    }),
+  }));
+
+  // ---- Scenarios: what to check ----
+  const success = f.entry.rows.find(([k]) => k === "Success")?.[1];
+  const effects = f.emits.map((e) => e.label);
+  scenarios.push({ kind: "happy-path", text: `${f.entry.label}: a valid ${f.entry.protocol === "message" ? "message" : f.entry.protocol === "schedule" ? "run" : "request"} ${success ? `gets ${success}` : "completes"}${effects.length ? `, and the feature ${effects.join(", ")}` : ""}.` });
+
+  const stepsMentioning = (code: string) => f.steps.filter((st) => answersOf(st).has(code));
+  if (f.entry.protocol === "http") {
+    for (const [code, why] of f.entry.errors) {
+      const by = stepsMentioning(code);
+      scenarios.push({ kind: "error", text: `${code} when ${why}.${by.length ? ` Produced by: ${by.map((x) => x.id).join(", ")}.` : ""}` });
+      if (!by.length) gaps.push({ kind: "error-not-produced", text: `The contract lists ${code} (${why}), but no step says when it happens.`, at: f.entry.source?.file });
+    }
+    const declared = new Set(f.entry.errors.map(([c]) => c));
+    for (const st of f.steps)
+      for (const code of answersOf(st))
+        if (!declared.has(code)) gaps.push({ kind: "error-not-in-contract", text: `Step "${st.id}" says ${code}, but the contract does not list it as a response, so clients are not told about it.`, at: `#process:${st.id}` });
+  }
+
+  for (const st of f.steps) for (const r of st.rules) scenarios.push({ kind: "rule", text: r, at: st.id });
+
+  for (const st of f.steps)
+    if (Array.isArray(st.next))
+      for (const n of st.next) if (n.when) scenarios.push({ kind: "branch", text: `When ${n.when}, ${st.id} goes to ${n.to}; otherwise it does not.`, at: st.id });
+
+  for (const st of f.steps)
+    for (const c of st.calls) {
+      if (c.group || !c.to) continue;
+      const t = m.entities[c.to];
+      if (c.gets && ALTERNATIVES.test(c.gets)) scenarios.push({ kind: "call-outcome", text: `${t?.name ?? c.ref} answers each of: ${c.gets}.`, at: st.id });
+      // Something outside this service that can fail: is it said what happens then?
+      const remote = t && (t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
+      if (remote && !FAILURE_WORDS.test(`${c.gets ?? ""}\n${st.rules.join("\n")}\n${st.does ?? ""}`))
+        gaps.push({ kind: "unhandled-failure", text: `Step "${st.id}" calls ${t.name}, but neither the call's gets nor the step's rules say what happens when it fails or times out.`, at: `#process:${st.id}` });
+    }
+
+  const outcome = f.outcome ?? [];
+  for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
+  if (f.entry.reply === "none" && f.entry.protocol !== "schedule" && !outcome.some(([k]) => /idempot/i.test(k)))
+    gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });
+
+  // ---- Gaps in the design ----
+  const writes = f.emits.filter((e) => e.effect === "write");
+  const publishes = f.emits.filter((e) => e.effect === "publish");
+  const atomic = f.steps.some((st) => ATOMIC_WORDS.test(proseOf(st)));
+  // A cache write that is lost is refilled; a database row without its event (or the reverse) is not.
+  const dbWrites = writes.filter((w) => (m.entities[w.to] as Entity | undefined)?.kind === "resource" && (m.entities[w.to] as { type?: string }).type === "database");
+  if (dbWrites.length && publishes.length && !atomic) {
+    const separate = dbWrites.some((w) => publishes.some((p) => w.calls.some((a) => p.calls.some((b) => a.step !== b.step))));
+    if (separate)
+      gaps.push({ kind: "dual-write", text: `It ${dbWrites.map((w) => w.label).join(", ")} and ${publishes.map((p) => p.label).join(", ")} in separate steps, and no step mentions an outbox or a shared transaction. A crash between them leaves one without the other.` });
+  }
+  if (f.entry.protocol === "http")
+    for (const [code] of f.entry.errors)
+      for (const st of stepsMentioning(code)) {
+        const earlier = stepsBefore(f, st.id);
+        const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step)));
+        if (before.length) gaps.push({ kind: "left-behind", text: `${code} from "${st.id}" comes after the feature ${before.map((w) => w.label).join(", ")}. Say whether that is undone, expires, or is meant to stay.`, at: `#process:${st.id}` });
+      }
+  for (const st of f.steps) if (!st.does) gaps.push({ kind: "no-description", text: `Step "${st.id}" has no does: line.`, at: `#process:${st.id}` });
+  // A reply step's out is the answer in words, which is fine. Anything else in free text is not followed by check.
+  const loose = f.steps.filter((st) => st.in.text || (st.out.text && st.kind !== "response"));
+  if (loose.length)
+    gaps.push({ kind: "unchecked-payload", text: `${loose.length} of ${f.steps.length} steps write in or out as free text (${loose.map((st) => st.id).join(", ")}), so check cannot tell whether each step gets what it needs. Write them as lists, e.g. in: [ValidRequest].` });
+
+  const callers = Object.values(m.entities).flatMap((e) => {
+    if (e.kind === "feature")
+      return (e as Feature).steps.flatMap((st) =>
+        st.calls.some((c) => c.to === address) ? [`${e.name} (${e.address}), step ${st.id}`]
+        : st.calls.some((c) => c.to === f.service) ? [`${e.name} (${e.address}), step ${st.id}: calls the service without naming the feature, so it may not be this one`]
+        : []);
+    if (e.kind === "client") return (e as Client).uses.some((u) => u.to === f.service) ? [`${e.name} (${e.address}), client app`] : [];
+    return [];
+  });
+
+  return {
+    address, name: f.name, summary: f.summary, version: f.version, file: `architecture/${f.source.file}`,
+    service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo },
+    entry: {
+      label: f.entry.label, badge: f.entry.badge, rows: f.entry.rows,
+      input: f.entry.input.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
+      output: f.entry.output.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
+      errors: f.entry.errors, outcome,
+    },
+    steps, sideEffects: f.emits.map((e) => `${e.label} (${e.detail}) at ${e.calls.map((c) => c.step).join(", ")}`), callers,
+    scenarios, gaps,
+    diagnostics: m.diagnostics.filter((d) => d.file === f.source.file),
+  };
+}
+
+/** The brief as Markdown: paste it into a ticket, a pull request or an AI assistant's prompt. */
+export function briefMarkdown(b: Brief): string {
+  const out: string[] = [];
+  const list = (title: string, items: string[], empty = "none") => out.push(`## ${title}`, "", ...(items.length ? items.map((x) => `- ${x}`) : [`_${empty}_`]), "");
+  out.push(`# ${b.name} — \`${b.address}\` v${b.version}`, "", b.summary, "");
+  out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
+  out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
+  list("Input", b.entry.input);
+  list("Output", b.entry.output);
+  if (b.entry.errors.length) list("Errors (from the contract)", b.entry.errors.map(([c, w]) => `${c}: ${w}`));
+  if (b.entry.outcome.length) list("Outcome", b.entry.outcome.map(([k, v]) => `${k}: ${v}`));
+  out.push("## Process", "");
+  for (const st of b.steps) {
+    out.push(`${st.number}. **${st.label}** \`${st.id}\`${st.group ? ` (in ${st.group})` : ""}${st.in || st.out ? ` · ${st.in ?? "–"} → ${st.out ?? "–"}` : ""}`);
+    if (st.does) out.push(`   - ${st.does}`);
+    for (const r of st.rules) out.push(`   - rule: ${r}`);
+    for (const c of st.calls) out.push(`   - ${c}`);
+    if (st.next.length) out.push(`   - next: ${st.next.join("; ")}`);
+  }
+  out.push("");
+  list("Side effects", b.sideEffects);
+  list("Called by", b.callers, "nothing in the registry calls it");
+  list("What to check (acceptance criteria prompts)", b.scenarios.map((s) => `[${s.kind}] ${s.text}${s.at && !s.text.includes(s.at) ? ` (at ${s.at})` : ""}`));
+  list("Gaps to resolve in review", b.gaps.map((g) => `[${g.kind}] ${g.text}`), "none found");
+  if (b.diagnostics.length) list("Problems from check", b.diagnostics.map((d) => `${d.severity} line ${d.line}: ${d.message}`));
+  return out.join("\n");
+}

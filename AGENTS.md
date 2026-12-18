@@ -36,4 +36,8 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel) or `schedule` (cron or every). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `asyncapi.yaml`, not in `events/*.schema.json`.
+
+## Using a feature as context for code, tests and review
+
+Before changing code behind a feature, writing its tests, or reviewing a change to it, run `npm run context -- <platform>/<service>/<feature>` and read the whole brief. Treat **What to check** as prompts for acceptance criteria and tests, not as a finished list, and raise every item under **Gaps to resolve in review** with the person instead of guessing. The brief is built from `src/core/context.ts`; see `docs/using-as-context.md`.

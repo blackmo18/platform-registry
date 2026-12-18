@@ -20,6 +20,19 @@ describe("validation", () => {
     expect(`${d!.message} ${d!.hint}`).toContain("npm run new -- resource");
   });
 
+  it("warns when a feature calls a resource its service does not list under uses, once per target, at the call", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/service.yaml", "  - to: notifications-topic\n    how: publish student-changed\n", ""));
+    const ds = m.diagnostics.filter((x) => x.message.includes("does not list student/res/notifications-topic"));
+    expect(ds).toHaveLength(1);
+    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register.yaml" });
+    expect(ds[0].hint).toContain("platforms/student/services/student/service.yaml");
+  });
+
+  it("counts a call to another service's feature as a use of that service", async () => {
+    const m = await loadVariant(async () => {});
+    expect(m.diagnostics.filter((x) => x.message.includes("under uses"))).toEqual([]);
+  });
+
   it("flags a deleted file every other file still refers to", async () => {
     const m = await loadVariant((d) => rm(path.join(d, "platforms/school/resources/roster-db.yaml")));
     const refs = m.diagnostics.filter((x) => x.message.includes("roster-db") && x.severity === "error");

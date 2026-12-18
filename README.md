@@ -63,6 +63,7 @@ The samples cover each kind:
 | `npm run new -- feature school/roster/enroll` | Creates a file from a template in the right folder. Works for every kind. |
 | `npm run new -- feature school/roster/enroll --entry http:post` | Creates a feature together with its contract. See [Create a feature with its contract](docs/architecture-dsl.md#create-a-feature-with-its-contract). |
 | `npm run check` | Validates every file and reference and prints `file:line:col` problems. Exits 1 on errors, and runs before every build. |
+| `npm run context -- student/student/register` | Prints one feature as a brief: entry, steps, side effects, callers, **what to check** and **gaps to resolve**. Add `--json` for tools. See [Using the registry as context](docs/using-as-context.md). |
 | `npm run schema` | Regenerates `schema/*.schema.json` from the Zod schemas. With the VS Code YAML extension, these give autocomplete and inline errors. |
 | `npm run docs` | Regenerates the reference section of `docs/architecture-dsl.md` from the same schemas. A unit test fails if you forget. |
 
@@ -93,6 +94,7 @@ architecture/platforms/school/services/roster/features/enroll.yaml:39:9 error: S
 - folders missing their `service.yaml`
 - files in unknown places
 - cycles and unused operations, as warnings
+- a feature calling a resource or service that its service does not list under `uses`, as a warning
 
 In the app, a broken reference is drawn as a red dashed "Missing" box, and the Problems drawer lists every problem.
 
