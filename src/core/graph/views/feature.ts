@@ -1,6 +1,6 @@
-import { consumedBy, guessEffect } from "../../model/effects";
+import { callVerb, consumedBy, emitsOf } from "../../model/effects";
 import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Model, Payload, Resource, Step } from "../../model/types";
-import { exportCommand, swapSnippet } from "../../commands";
+import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
 import { chipOf, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
@@ -141,6 +141,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   // Dependencies: every distinct target, resolved or missing.
   const deps = new Map<string, Kid>();
   for (const st of f.steps) for (const c of st.calls) {
+    if (c.group) continue; // a group of this process is drawn as its own box, not as a dependency
     const id = depId(m, c.to, c.ref);
     if (deps.has(id)) continue;
     const t = c.to ? m.entities[c.to] : null;
@@ -171,12 +172,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const verbOf = (st: Step, c: Call, t: Entity | null): string => {
     if (!t) return "call";
     if (t.kind === "function") return "runs";
-    return c.effect ?? guessEffect(c, st, t, consumed) ?? "receive";
+    return callVerb(c, st, t, consumed);
   };
   const keyOf = (c: Call) => nodeId.uses(c.to ?? `missing:${c.ref}`);
   const users = new Map<string, { st: Step; c: Call; t: Entity | null }[]>();
   for (const st of f.steps)
     for (const c of st.calls) {
+      if (c.group) continue;
       const k = keyOf(c);
       users.set(k, [...(users.get(k) ?? []), { st, c, t: c.to ? m.entities[c.to] ?? null : null }]);
       aliases[nodeId.call(st.id, c.id)] = k;
@@ -228,20 +230,24 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const links: FlowLine[] = f.flow
     .filter((l) => known(l.from) && known(l.to))
     .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass, ...(l.implicit ? { implicit: true } : {}) }));
-  const emitNames = (n: FlowNode) => n.emits.map((a) => m.entities[a]?.name ?? a).join(", ");
+  /** What a step or group publishes or writes: its own calls, and the groups it calls. */
+  const emitsFor = (n: FlowNode) => emitsOf(groupById.has(n.id) ? f.steps.filter((st) => st.group === n.id) : f.steps.filter((st) => st.id === n.id), entry, m.entities, f.steps);
   const flowRows = (n: FlowNode): [string, string][] => [
     ["Takes in", said(n.in) ?? "—"], ["Hands on", said(n.out) ?? "—"],
-    ...(n.emits.length ? [["Emits", emitNames(n)] as [string, string]] : []),
+    ...(emitsFor(n).length ? [["Emits", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
     ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : []),
   ];
   /** A group's steps' links out of it: where the feature goes once the group is done. */
   const exitsOf = (g: Group) => f.steps.filter((st) => st.group === g.id && Array.isArray(st.next)).flatMap((st) => (st.next as Exclude<Step["next"], "end" | undefined>).filter((l) => !g.steps.includes(l.to)));
   const finalRows = (g: Group): [string, string][] => [
     ...(g.final ? [["Final", "yes: settled, not to be changed for a while"] as [string, string]] : []),
-    ...(g.swap ? [["Function", g.swap.same ? `fn ${g.id}: same steps, in, out and emits; it can replace this group` : `fn ${g.id} has the same id but ${g.swap.differs.join(", ")}`] as [string, string]] : []),
+    ...(g.swap ? [["Function", g.swap.same ? `fn ${g.id}: same steps, in and out; it can replace this group` : `fn ${g.id} has the same id but ${g.swap.differs.join(", ")}`] as [string, string]] : []),
   ];
+  const isCalled = (g: Group) => f.flow.some((l) => l.call !== undefined && l.to === g.id);
   const commandOf = (g: Group): Info["command"] =>
-    g.swap?.same
+    g.swap?.same && isCalled(g)
+      ? { label: "Replace with a call", text: swapCallSnippet(g.swap.fn), note: `In ${f.source.file.split("/").at(-1)}, put this in place of "- to: ${g.id}" in the step that calls the group, then remove the group, when you choose to switch.` }
+      : g.swap?.same
       ? { label: "Replace with a call", text: swapSnippet(g, g.swap.fn, exitsOf(g)), note: `Put this step in the group's place in ${f.source.file.split("/").at(-1)} when you choose to switch.` }
       : g.final && !g.swap
         ? { label: "Export to a function", text: exportCommand(f.address, g.id), note: "Creates a private function of this service with the group's id. The feature is not changed." }
@@ -249,11 +255,11 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   /** Where a node goes next and where it is reached from, as the details box's links. */
   const linksOf = (id: string) => {
     const out = f.flow.filter((l) => l.from === id && known(l.to)).map((l) => ({
-      label: `Next → ${nameOf(l.to)}${l.when ? ` when ${l.when}` : ""}${l.pass?.length ? ` · passes ${l.pass.join(", ")}` : ""}${l.implicit ? " (in order)" : ""}`,
+      label: `${l.call !== undefined ? "Calls" : "Next"} → ${nameOf(l.to)}${l.when ? ` when ${l.when}` : ""}${l.pass?.length ? ` · passes ${l.pass.join(", ")}` : ""}${l.implicit ? " (in order)" : ""}`,
       href: `#${drawn(l.to)}`,
     }));
     const inc = f.flow.filter((l) => l.to === id && known(l.from)).map((l) => ({
-      label: `Comes from ← ${nameOf(l.from)}${l.when ? ` when ${l.when}` : ""}${l.implicit ? " (in order)" : ""}`,
+      label: `${l.call !== undefined ? "Called by" : "Comes from"} ← ${nameOf(l.from)}${l.when ? ` when ${l.when}` : ""}${l.implicit ? " (in order)" : ""}`,
       href: `#${drawn(l.from)}`,
     }));
     return out.length || inc.length ? [...out, ...inc] : undefined;
@@ -281,7 +287,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     return {
       id: g.id, boxId,
       data: {
-        variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: g.emits.length || undefined, ends: g.next === "end" || undefined,
+        variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || undefined,
         final: g.final ? "final" : undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
           variant: "branch", tag: "Group", title: g.title, description: note, source: `architecture/${f.source.file}:${g.line}`,
@@ -299,6 +305,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     // A step that uses one dependency twice draws one line, naming both verbs.
     const uses = new Map<string, string[]>();
     for (const c of st.calls) {
+      if (c.group) continue;
       const k = keyOf(c);
       const verb = verbOf(st, c, c.to ? m.entities[c.to] ?? null : null);
       uses.set(k, [...new Set([...(uses.get(k) ?? []), verb])]);
@@ -311,13 +318,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         variant: st.kind,
         label: `${st.number}. ${st.label}`,
         sub: inOut(st),
-        emits: st.emits.length || undefined,
+        emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || undefined,
         info: {
           variant: st.kind, title: `${st.number}. ${st.label}`, description: st.does, source: `${sourceOf(f)}`,
           rows: [["Step id", st.id], ...flowRows(st)],
           rules: st.rules, map: st.map,
-          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [(c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,
+          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,
           links: linksOf(st.id),
         },
       } satisfies NodeData,

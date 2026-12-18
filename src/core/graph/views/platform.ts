@@ -7,17 +7,16 @@ import { clientInfo, isServiceOnly, libraryInfo, serviceInfo, subOf } from "../i
 import type { Graph, GraphNode, Group } from "../types";
 import { depId, dependencyNode, functionNode } from "./shared";
 
-/** A lane split into one box per kind of thing it holds. The layout orders the boxes to cross few lines. */
+/** A lane replaced by one top-level box per kind of thing it holds. The layout orders the boxes to cross few lines. */
 function byKind(lane: Group, nodes: ReadonlyMap<string, GraphNode>): Group[] {
   const kindOf = (id: string) => nodes.get(id)!.data.variant;
   const sections = [...new Set(lane.items.map(kindOf))].map((v) => ({
     id: nodeId.group(`data-${v}`),
     title: v === "missing" ? KINDS[v].label : `${KINDS[v].label}s`,
     note: "",
-    parent: lane.id,
     items: lane.items.filter((id) => kindOf(id) === v),
   }));
-  return [{ ...lane, items: [] }, ...sections];
+  return sections;
 }
 
 /**

@@ -231,13 +231,15 @@ outcome:
   overlap: skip                       # schedules only: skip · queue · allow
 ```
 
-Every feature also gets an **Emits** box: what it publishes, writes or calls. Reads, such as a GET to another service, are left out. You never write Emits. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
+Every feature also gets an **Emits** box: what it publishes to an event, queue or topic, and what it writes to a database. Reads, cache access and calls to other services are left out. You never write Emits. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
 
 #### Process flow: chaining steps and groups
 
-By default, steps run top to bottom in the order written, and a feature without `next:` means exactly that. To branch, skip ahead, or hand a result from one group to another, give steps and groups ids and link them with `next:`. **Only steps link.** A step may go to a step or a group; a group never links onward itself: the step inside it that hands on says where to go. A group may only say `next: end`. Loops are not allowed (see the rules below).
+By default, steps run top to bottom in the order written, and a feature without `next:` means exactly that. To branch or skip ahead, give steps ids and link them with `next:`. **`next:` only names steps.** A group is never linked to: a step starts it by *calling* it, like a function (`calls: - to: <group id>`). Loops are not allowed (see the rules below).
 
-**A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`, what comes after it gets), publish events (`emits:`), or do none of these. Its steps run inside it. A link to a group enters at its first step. To leave a group for somewhere other than the item below it, put `next:` on the step inside it that hands on.
+**A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
+
+A call can say nothing comes back with `effect: publish` or `effect: write`, like a publish to a queue: the caller goes on, and the group's `out` is not added to what it has.
 
 ```yaml
 processes:
@@ -257,22 +259,26 @@ processes:
         next:
           - to: reject-duplicate        # step → step, only on this condition
             when: idNumber already registered
-          - to: get-additional-data     # step → group
-            pass: [ValidRequest]        # optional: narrows what goes along this link
+            pass: [idNumber]            # optional: narrows what goes along this link
+                                        # every link has a when, so the item below runs when none applies
+  - id: add-school-details
+    kind: processing
+    label: Add school details
+    in:  [ValidRequest]
+    out: [StudentRecord]
+    calls:
+      - to: get-additional-data         # a group of this process: it runs, then this step goes on
+        gets: StudentRecord
   - group: Get Additional Data
     id: get-additional-data
-    in:  [ValidRequest]                 # what its first step is given
-    out: [StudentRecord]                # what it returns to whatever runs next
+    in:  [ValidRequest]                 # what its first step is given: what the calling step has
+    out: [StudentRecord]                # what it returns to the step that calls it
     steps:
       - id: resolve-school …
-      - id: build-record
-        …
-        next:
-          - to: persistence-and-response  # step → group: the step that hands on links, not the group
+      - id: build-record …
   - group: Persistence and Response
     id: persistence-and-response
     in: [StudentRecord]
-    emits: [student-events, ev/registration-notice]
     next: end                           # stops here: the step below is only reached by its link
     steps: …
   - id: reject-duplicate                # a step on its own
@@ -284,14 +290,13 @@ processes:
 
 | Key | On | Means |
 |---|---|---|
-| `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:`, `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
+| `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:` (steps), `calls:` (groups), `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
 | `in` | step, group | What it needs. A list of payload names (`[ValidRequest, School]`) is checked. A plain string is a free-text note and is not checked. |
-| `out` | step, group | What it hands on. A group's `out` is its return value: what comes next gets what was there before the group, plus this. |
-| `emits` | step, group | Events or queues/topics it publishes, as references (`student-events`, `ev/registration-notice`). |
-| `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it. |
-| `next` | group | Only `end`: the process stops after the group. A group never links to a step or group; its step that hands on does. |
+| `out` | step, group | What it hands on. A group's `out` is its return value: the step that calls it, and what comes after that step, get what was there before plus this. |
+| `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, and so it does when every entry has a `when` and none applies. |
+| `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
-| `to` | link | A step id or a group id in this feature. |
+| `to` | link | A step id in this feature. To start a group, call it from a step: `calls: - to: <group id>`. |
 | `when` | link | The condition, in words. Always shown on the line. |
 | `pass` | link | What goes along this link. Defaults to everything available. Shown when the line is lit. |
 
@@ -299,7 +304,7 @@ processes:
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` narrows what its first step sees to those names.
 
-**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → group b → step c gives three columns). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of what it emits. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**. Among groups, a step in no group stands on its own.
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of what it emits. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
 #### Final groups and exporting them to a function
 
@@ -312,12 +317,12 @@ npm run export -- student/student/register get-additional-data [--dry-run]
 The command creates `services/<service>/functions/<group id>.yaml` and **changes nothing else**: the feature keeps its group. The new function has:
 - the group's id, and its title in camelCase as `name`; `visibility: private`; the group's description;
 - a `signature` from the group's `in` and `out` (`[ValidRequest]` → `validRequest: ValidRequest`);
-- the group's `emits`, and its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
+- its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
 - `final: { since, fingerprint }`.
 
 It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, or a step links both inside and out of the group.
 
-**Swapping.** While the group and the function have the same steps, `in`, `out` and `emits`, the group shows **⇄ fn**. Its details offer **Replace with a call**: a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out`, `emits` and its steps' links out, ready to paste in the group's place. Keeping the id keeps `next:` links and `ack: after` working. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Nothing is reported as a problem, since two things may share a name on purpose.
+**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Nothing is reported as a problem, since two things may share a name on purpose.
 
 **Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
 
@@ -344,7 +349,7 @@ You can keep the signature in a separate `<name>.contract.yaml` file next to `se
 
 Mark a function `essential` only if everyone working on the system must know it exists, such as validation, money rounding or auth checks. If too many functions are essential, the marker stops meaning anything.
 
-A **service** function may also have `processes:` (the same steps and groups as a feature), `emits:`, and `final:`. Its page then draws it like a feature: its signature on the left and its steps on the right. Its process starts from its parameters, by name or by type. A step that calls it takes on what it publishes, so the feature's **Emits** box still shows it after a swap. `npm run export` writes such functions from final groups.
+A **service** function may also have `processes:` (the same steps and groups as a feature), and `final:`. Its page then draws it like a feature: its signature on the left and its steps on the right. Its process starts from its parameters, by name or by type. A step that calls it takes on what it publishes or writes, so the feature's **Emits** box still shows it after a swap. `npm run export` writes such functions from final groups.
 
 ### Library
 
@@ -488,14 +493,15 @@ Errors stop the build. Warnings are listed but do not stop it.
 - Step ids and group ids are unique within a feature, across both. Call ids are unique within a step.
 
 **Process flow** (only for what you wrote as lists or `next:`; plain-string `in`/`out` are never checked)
-- `next: to` must name a step or group of the feature, with a "did you mean" (error).
-- Every step and group must be reachable from the first item (error).
+- `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
+- A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
 - A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
 - A group's `out` must be put out by one of its steps, or be one of its own `in` (error).
 - An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
-- An `emits` entry that none of the node's calls publishes, and a publish call that a node with `emits` leaves out (warning).
-- A group's `next:` may only be `end`; links onward go on the step inside it that hands on (error).
+- A group's `next:` may only be `end` (error).
+- A step in a group that some step calls may not link out of the group: it returns to the caller (error).
+- A call to a group with `effect: publish` or `write` while the group has an `out`: nothing comes back (warning).
 - No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
 
 **Entries and contracts**
@@ -506,10 +512,9 @@ Errors stop the build. Warnings are listed but do not stop it.
 - `outcome.ack: after <id>` must name a step or a group of the feature.
 
 **Functions with a process**
-- Only service functions may have `processes:` (error); `emits:` needs `processes:` (error).
+- Only service functions may have `processes:` (error).
 - A function's process gets the same flow checks as a feature's, starting from its parameters.
 - Each `signature.output` type should be put out by one of its steps (warning).
-- Its `emits` must match what its calls publish, both ways (warning).
 - Functions may not call each other in a loop (error).
 - A function with `final:` that changed since its fingerprint (warning, at `final:`).
 - `outcome.dead-letter` must be a queue or topic.
@@ -528,7 +533,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
-3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Emits counts them as writes.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Emits counts them as writes. Emits lists database writes and publishes only.
 4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it.
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
@@ -618,31 +623,29 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `outcome.overlap` |  | one of | `skip`, `queue`, `allow` | Schedules: what happens if the last run is still going |
 | `processes` | yes | object[] | one of 2 shapes, listed below; at least 1 | Steps in order; a step or a named group of steps |
 | `processes[]` |  | object |  | **A step**, with these keys: |
-| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id> |
+| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id> |
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
-| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one |
+| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |
 | `processes[].map[].to` | yes | string |  | Target field |
 | `processes[].calls` |  | object[] |  | Everything the step calls |
 | `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
-| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event |
+| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out. |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
@@ -675,36 +678,33 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `contract` |  | string |  | <file>#<name>: a signature in a *.contract.yaml next to service.yaml or library.yaml, e.g. shared.contract.yaml#validateUuid |
 | `processes` |  | object[] | one of 2 shapes, listed below; at least 1 | What it does, as steps: the same syntax as a feature's processes. Service functions only |
 | `processes[]` |  | object |  | **A step**, with these keys: |
-| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id> |
+| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id> |
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
-| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one |
+| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |
 | `processes[].map[].to` | yes | string |  | Target field |
 | `processes[].calls` |  | object[] |  | Everything the step calls |
 | `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
-| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event |
+| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out. |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
 | `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
-| `emits` |  | string[] |  | Events, topics or queues its process publishes |
 | `final` |  | object |  | Settled: not to be changed for a while. Written by npm run export or npm run freeze |
 | `final.since` | yes | string | matches `^\d{4}-\d{2}-\d{2}$` | When it was marked final |
 | `final.fingerprint` | yes | string | matches `^[0-9a-f]{16}$` | Of its content when frozen; npm run check warns when the content no longer matches |

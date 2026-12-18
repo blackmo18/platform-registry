@@ -93,7 +93,7 @@ export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }
 }
 
 export function featureInfo(m: Model, f: Feature): Info {
-  const deps = [...new Set(f.steps.flatMap((s) => s.calls.map((c) => c.to ?? c.ref)))];
+  const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
     variant: "feature", title: f.name, description: f.summary, source: sourceOf(f),
     rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ["Service", m.entities[f.service]?.name ?? f.service],

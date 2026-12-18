@@ -39,13 +39,14 @@ const PROCESS_TEMPLATE =
   "    does: Checks the request.\n" +
   "    in: [request]          # a list is checked against what comes before; a plain string is just a note\n" +
   "    out: [ValidRequest]\n" +
-  "    # emits: [res/<topic-id>]   # events or messages this step publishes\n" +
   "    # next:                     # leave out to go to the item below; or `end`\n" +
-  "    #   - to: <step-or-group-id>\n" +
+  "    #   - to: <step-id>\n" +
   "    #     when: <condition>\n" +
   "    #     pass: [ValidRequest]\n" +
-  "  # A group works like a function: in: is what it takes, out: what it returns. Only steps link\n" +
-  "  # onward (next:); a group may only say next: end. final: true lets npm run export copy it to a function.\n" +
+  "    # calls:\n" +
+  "    #   - to: get-additional-data  # a group below: it runs like a function, then this step goes on\n" +
+  "  # A group works like a function: in: is what it takes, out: what it returns to the step that calls it.\n" +
+  "  # final: true lets npm run export copy it to a function.\n" +
   "  # - group: Get additional data\n" +
   "  #   id: get-additional-data\n" +
   "  #   in: [ValidRequest]\n" +

@@ -99,7 +99,6 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
   }
 
   const field = (name: string) => ({ name: lower(name), type: name });
-  const emits = node.get("emits") as unknown;
   const head = {
     ...headerOf("function", group.id, camelOf(group.title)),
     version: "1.0.0",
@@ -107,7 +106,6 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
     visibility: "private",
     description: group.description ?? group.title,
     signature: { input: (group.in.names ?? []).map(field), output: (group.out.names ?? []).map(field) },
-    ...(emits && typeof emits === "object" ? { emits: (node.toJSON() as { emits: unknown }).emits } : {}),
   };
   const content = `${toYaml(head)}processes:\n${itemText(source, steps, 2, cut)}\n`;
   const final = `# Settled: npm run check warns when this changes. To accept a change: npm run freeze -- ${fnAddr}\nfinal:\n  since: ${o.today ?? today()}\n  fingerprint: ${fingerprintOf(content)}\n`;

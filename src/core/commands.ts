@@ -10,12 +10,15 @@ export const freezeCommand = (fn: Address) => `npm run freeze -- ${fn}`;
 /** A function reference as a step in its own service writes it: fn/<id>. */
 const fnRef = (fn: Address) => `fn/${fn.split("/").at(-1)}`;
 
+/** A group some step calls: swapping it is changing what that step calls to the function. */
+export const swapCallSnippet = (fn: Address) => `- to: ${fnRef(fn)}`;
+
 /**
- * The step that would replace a group by a call to its function: the same id, so `next:` links and
- * `ack: after` still point at it, with the group's in, out and emits, and the links its steps make out
- * of the group (or the group's `next: end`).
+ * The step that would replace an inline group by a call to its function: the same id, so `next:`, `calls:` and
+ * `ack: after` still point at it, with the group's in and out. A group that is run inline may have steps
+ * that link out of it: those links go on the step (or the group's `next: end`). A called group has none.
  */
-export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: string; pass?: string[] }[]): string {
+export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: string; pass?: string[] }[] = []): string {
   const lines = [`- id: ${g.id}`, "  kind: processing", `  label: ${g.title}`];
   const list = (key: string, v: { names?: string[]; text?: string }) => {
     if (v.names?.length) lines.push(`  ${key}: [${v.names.join(", ")}]`);
@@ -24,7 +27,6 @@ export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: s
   list("in", g.in);
   list("out", g.out);
   lines.push("  calls:", `    - to: ${fnRef(fn)}`);
-  if (g.emits.length) lines.push(`  emits: [${g.emits.join(", ")}]`);
   if (g.next === "end") lines.push("  next: end");
   else if (exits.length) {
     lines.push("  next:");

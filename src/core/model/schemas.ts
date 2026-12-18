@@ -52,10 +52,10 @@ export const STEP_KINDS = ["validation", "transform", "processing", "integration
 
 const call = z.strictObject({
   id: id.optional().describe("Defaults to the last segment of `to`"),
-  to: ref.describe("What is called: a resource, service, feature, function or event"),
+  to: ref.describe("What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"),
   sends: z.string().optional().describe("What goes out: a query, request or message, in a line"),
   gets: z.string().optional().describe("What comes back, including failures"),
-  effect: z.enum(["publish", "write", "read", "call"]).optional().describe("What the call does, for the feature's Emits. Guessed from the target when left out."),
+  effect: z.enum(["publish", "write", "read", "call"]).optional().describe("What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back."),
 });
 
 const duration = z.string().regex(/^\d+(?:ms|s|m|h|d)$/, "must be a number and a unit: 500ms, 30s, 15m, 2h or 1d");
@@ -77,23 +77,21 @@ const payloadName = z.string().regex(/^[A-Za-z][\w.-]*$/, "a payload name is a w
 const payloads = (what: string) =>
   z.union([z.string(), z.array(payloadName)]).describe(`${what}: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked`);
 const link = z.strictObject({
-  to: nodeIdText.describe("Id of the step or group that runs next"),
+  to: nodeIdText.describe("Id of the step that runs next. To start a group, call it from a step instead"),
   when: text.optional().describe("The condition for taking this link, in a phrase; shown on the line"),
   pass: z.array(payloadName).optional().describe("What goes along this link; defaults to everything in the sender's out"),
-}).describe("A link to the step or group that runs next");
+}).describe("A link to the step that runs next");
 const next = z
   .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end")])
-  .describe("Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one");
-const emits = z.array(ref).describe("Events, topics or queues this publishes as it runs");
+  .describe("Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies");
 
 const step = z.strictObject({
-  id: nodeIdText.describe("Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"),
+  id: nodeIdText.describe("Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id>"),
   kind: z.enum(STEP_KINDS).describe("Sets the step's colour and icon"),
   label: text.describe("Short verb phrase, e.g. Check school"),
   does: z.string().optional().describe("One sentence on what happens"),
   in: payloads("What the step receives").optional(),
   out: payloads("What the step hands on").optional(),
-  emits: emits.optional(),
   next: next.optional(),
   rules: z.array(z.string()).optional().describe("Business rules the step enforces"),
   map: z.array(z.strictObject({ from: text.describe("Source field or expression"), to: text.describe("Target field") })).optional().describe("Field mappings, from → to"),
@@ -106,7 +104,6 @@ const stepGroup = z.strictObject({
   description: text.optional().describe("Shown on the box, under its title"),
   in: payloads("What the group receives").optional(),
   out: payloads("What the group hands on when its steps finish").optional(),
-  emits: emits.optional(),
   next: z.literal("end", { error: "a group can't link to a step or group: put next: on the step inside it that hands on. A group may only say next: end" }).optional().describe("Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on"),
   final: z.boolean().optional().describe("Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export"),
   steps: z.array(step).min(1, "a group needs at least one step").describe("The steps drawn in this box"),
@@ -143,7 +140,6 @@ export const FunctionSchema = z
     signature: z.strictObject({ input: z.array(field).describe("Parameters"), output: z.array(field).describe("Results"), throws: z.array(z.string()).optional().describe("Error codes it can throw") }).optional().describe("Inputs, outputs and errors, written here"),
     contract: z.string().optional().describe("<file>#<name>: a signature in a *.contract.yaml next to service.yaml or library.yaml, e.g. shared.contract.yaml#validateUuid"),
     processes: processList.min(1, "a process needs at least one step").optional().describe("What it does, as steps: the same syntax as a feature's processes. Service functions only"),
-    emits: emits.optional().describe("Events, topics or queues its process publishes"),
     final: z.strictObject({
       since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date, YYYY-MM-DD").describe("When it was marked final"),
       fingerprint: z.string().regex(/^[0-9a-f]{16}$/, "must be 16 hex characters; run npm run freeze to write it").describe("Of its content when frozen; npm run check warns when the content no longer matches"),

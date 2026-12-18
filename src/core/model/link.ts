@@ -3,7 +3,7 @@ import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
-import { consumedBy, emitsOf, guessEffect } from "./effects";
+import { emitsOf, guessEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
@@ -305,19 +305,6 @@ export function link(files: ParsedFile[]): Model {
     const payload = (v: string | string[] | undefined): Payload => (Array.isArray(v) ? { names: v } : v ? { text: v } : {});
     const linksOf = (n: { next?: StepDoc["next"] }, path: (string | number)[]) =>
       n.next === "end" || !n.next ? n.next : n.next.map((l, k) => ({ ...l, line: src(f, [...path, "next", k]).line }));
-    const emitsOf_ = (list: string[] | undefined, path: (string | number)[], who: string) =>
-      (list ?? []).flatMap((ref, k) => {
-        const at = src(f, [...path, "emits", k]);
-        const r = resolve(ref, scope, ["event", "resource"], at, `${who} emits`);
-        if (!r.to) return [];
-        const res = entities[r.to];
-        if (res.kind === "resource" && (res as Resource).type !== "queue" && (res as Resource).type !== "topic") {
-          report({ ...at, message: `${who} emits ${res.name}, a ${(res as Resource).type}; emits: lists events, queues and topics.`, hint: "A write to a database or cache is a call, not an emit." });
-          return [];
-        }
-        checkScope(r.to, service, at, report);
-        return [r.to];
-      });
     const items: string[] = [];
     const groupIds = new Set<string>();
     const groups: Group[] = [];
@@ -336,7 +323,7 @@ export function link(files: ParsedFile[]): Model {
       groupSteps.set(gid, entry.steps);
       groups.push({
         id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: payload(entry.out), final: entry.final ?? false,
-        emits: emitsOf_(entry.emits, path, `Group "${gid}"`), next: linksOf(entry, path), line: src(f, path).line,
+        next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
       });
       return entry.steps.map((st, k) => ({ st, group: gid, path: ["processes", i, "steps", k] }));
@@ -349,31 +336,26 @@ export function link(files: ParsedFile[]): Model {
       const callIds = new Set<string>();
       const calls = (st.calls ?? []).map((c, j): Call => {
         const at = src(f, [...path, "calls", j, "to"]);
-        const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         const id = c.id ?? c.to.split("/").pop()!;
         if (callIds.has(id)) report({ ...src(f, [...path, "calls", j]), message: `Call id "${id}" is used twice in step "${st.id}".`, hint: "Give one of them an explicit `id`." });
         callIds.add(id);
+        // A group of this process is called like a function: it runs, then the step goes on.
+        if (groupIds.has(c.to)) return { id, ref: c.to, to: null, group: c.to, sends: c.sends, gets: c.gets, effect: c.effect, line: at.line };
+        const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
         return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, missing: r.missing, line: at.line };
       });
       return {
         id: st.id, number: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
-        emits: emitsOf_(st.emits, path, `Step "${st.id}"`), next: linksOf(st, path), line: src(f, path).line,
+        next: linksOf(st, path), line: src(f, path).line,
         rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
       };
     });
     const flow = flowOf(items, groups, steps);
-    /** The flow checks, run once every function's process is linked: a call into a function takes on what it publishes. */
-    const check = (entry: string[], consumed: ReadonlySet<Address>) => {
-      const publishes = (call: Call, st: Step) => !!call.to && (entities[call.to]?.kind === "function" ? fnPublishes(call.to).size > 0 : (call.effect ?? guessEffect(call, st, entities[call.to], consumed)) === "publish");
-      checkFlow({
-        items, groups, steps, at: nodeAt, report, entry, publishes,
-        publishesTo: (call, st, emit) => publishes(call, st) && (entities[call.to!]?.kind === "function" ? [...fnPublishes(call.to!)].some((p) => reaches(p, emit)) : reaches(call.to!, emit)),
-        nameOf: (a) => entities[a]?.name ?? a,
-      }, flow);
-    };
-    return { groups, steps, flow, groupSteps, check, resolveEmits: emitsOf_ };
+    /** The flow checks, run once every function's process is linked. */
+    const check = (entry: string[]) => checkFlow({ items, groups, steps, at: nodeAt, report, entry }, flow);
+    return { groups, steps, flow, groupSteps, check };
   };
 
   /** What a call to a function ends up publishing: through its own steps, and the functions they call. */
@@ -394,17 +376,13 @@ export function link(files: ParsedFile[]): Model {
     if (!seen.size || [...seen][0] === fn) published.set(fn, out);
     return out;
   }
-  /** A publish to `to` counts as emitting `emit`: the same thing, or a queue or topic and the event it carries. */
-  const reaches = (to: Address, emit: Address) => to === emit || ((entities[to] as Resource).events ?? []).includes(emit) || ((entities[emit] as Resource).events ?? []).includes(to);
-
-  /** A group against the service function with its id: same steps, in, out and emits, or what differs. */
+  /** A group against the service function with its id: same steps, in and out, or what differs. */
   const swapOf = (g: Group, raw: StepDoc[], fn: FunctionEntity): NonNullable<Group["swap"]> => {
     const fnDoc = docs.get(fn.address)?.doc as FunctionDoc | undefined;
     const differs: string[] = [];
     if (stableStringify(withoutExits(raw)) !== stableStringify(fnDoc?.processes ?? [])) differs.push("steps differ");
     if (stableStringify(g.in.names ?? []) !== stableStringify(fn.signature.input.map((x) => x.type))) differs.push("in differs from its input");
     if (stableStringify(g.out.names ?? []) !== stableStringify(fn.signature.output.map((x) => x.type))) differs.push("out differs from its output");
-    if (stableStringify([...g.emits].sort()) !== stableStringify([...fn.emits].sort())) differs.push("emits differ");
     return { fn: fn.address, same: !differs.length, differs };
   };
 
@@ -418,10 +396,7 @@ export function link(files: ParsedFile[]): Model {
       if (fn.final.changed)
         report({ ...src(f, ["final"]), severity: "warning", message: `fn ${fn.id} was marked final on ${d.final.since} and has changed since.`, hint: `Bump its version and run npm run freeze -- ${fn.address} to accept the change, or undo it.` });
     }
-    if (!d.processes) {
-      if (d.emits) report({ ...src(f, ["emits"]), message: "emits: needs a process: list what this function publishes only when it has processes:.", hint: "Add processes:, or remove emits:." });
-      continue;
-    }
+    if (!d.processes) continue;
     if (libraryOf(f.address)) {
       report({ ...src(f, ["processes"]), message: "Only service functions can have a process for now.", hint: "Move the function into a service's functions/ folder, or keep it signature-only." });
       continue;
@@ -429,23 +404,16 @@ export function link(files: ParsedFile[]): Model {
     const service = fn.owner;
     const scope = { platform: platformOf(service)!, service: service.split("/")[1] };
     const proc = linkProcess(f, d.processes, service, scope, "function");
-    fn.emits = proc.resolveEmits(d.emits, [], `fn ${fn.id}`);
     Object.assign(fn, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
     fnChecks.push(() => {
       // It starts from its parameters: by name, or by type (a group's in names types: ValidRequest).
-      proc.check([...fn.signature.input.flatMap((x) => [x.name, x.type])], new Set());
+      proc.check([...fn.signature.input.flatMap((x) => [x.name, x.type])]);
       const made = new Set(fn.steps.flatMap((st) => st.out.names ?? []));
       const free = fn.steps.some((st) => st.out.text);
       fn.signature.output.forEach((o, k) => {
         if (!free && !made.has(o.type) && !made.has(o.name))
           report({ ...src(f, ["signature", "output", k]), severity: "warning", message: `fn ${fn.id} returns ${o.name}: ${o.type}, but none of its steps puts out ${o.type}.`, hint: `Its steps put out: ${[...made].join(", ") || "nothing"}.` });
       });
-      const pubs = [...fnPublishes(fn.address)];
-      fn.emits.forEach((e, k) => {
-        if (!pubs.some((p) => reaches(p, e))) report({ ...src(f, ["emits", k]), severity: "warning", message: `fn ${fn.id} says it emits ${entities[e]?.name ?? e}, but none of its calls publishes it.`, hint: "Add a call to it in one of its steps, or drop it from emits:." });
-      });
-      if (fn.emits.length) for (const p of pubs) if (!fn.emits.some((e) => reaches(p, e)))
-        report({ ...src(f, ["emits"]), severity: "warning", message: `fn ${fn.id} publishes to ${entities[p]?.name ?? p}, which its emits: leaves out.`, hint: "Add it to emits:." });
     });
     for (const st of fn.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: fn.address, step: st.id });
   }
@@ -471,6 +439,8 @@ export function link(files: ParsedFile[]): Model {
     };
     for (const fn of Object.values(entities)) if (fn.kind === "function" && !state.has(fn.address)) visit(fn.address);
   }
+  // What a function publishes is worked out from its calls, so a group of a feature can be compared to it.
+  for (const fn of Object.values(entities)) if (fn.kind === "function" && fn.steps.length) fn.emits = [...fnPublishes(fn.address)];
   fnChecks.forEach((run) => run());
 
   // Features: entry point, steps and calls.
@@ -494,7 +464,7 @@ export function link(files: ParsedFile[]): Model {
     Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
     const proc = linkProcess(f, d.processes, service, scope);
     Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
-    proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)], consumedBy(feature.entry, entities));
+    proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)]);
     // A group with a function of the same id: could it be replaced by a call to it?
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;

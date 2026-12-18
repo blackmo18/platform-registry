@@ -2,14 +2,15 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 1.0.0
+version: 1.1.0
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
 entry:
   http: registerStudent
 processes:
-  # Steps run top to bottom unless one says where it goes next (next:). Steps and groups share one set of
-  # ids. in/out as lists are checked: everything a step takes in must be handed to it on every path.
+  # Steps run top to bottom unless one says where it goes next (next:, step to step). A step starts a group
+  # by calling it (calls:), like a function. Steps and groups share one set of ids. in/out as lists are
+  # checked: everything a step takes in must be handed to it on every path.
   - group: Input validation
     id: input-validation
     description: Checks the request and rejects a duplicate.
@@ -35,10 +36,8 @@ processes:
         in: [ValidRequest]
         out: [ValidRequest]
         next:
-          - to: reject-duplicate # step → step, only on this condition
+          - to: reject-duplicate # step → step, only on this condition; otherwise the item below runs
             when: idNumber already registered
-          - to: get-additional-data # step → group: enters at its first step
-            pass: [ValidRequest]
         calls:
           - to: res/registration-locks
             sends: SET NX lock:{idNumber} EX 30
@@ -46,7 +45,17 @@ processes:
           - to: student-db
             sends: SELECT WHERE idNumber = :idNumber
             gets: 0 rows → ok · 1 row → 409
-  # A group works like a function: in: is what it takes, out: is what it returns to what comes next.
+  - id: add-school-details
+    kind: processing
+    label: Add school details
+    does: Looks up the school and builds the student record.
+    in: [ValidRequest]
+    out: [StudentRecord]
+    calls:
+      - to: get-additional-data # a group of this process: runs like a function, then this step goes on
+        sends: "{ request }"
+        gets: StudentRecord
+  # A group works like a function: in: is what it takes, out: is what it returns to the step that calls it.
   - group: Get Additional Data
     id: get-additional-data
     final: true
@@ -78,9 +87,6 @@ processes:
         does: Maps the request and school response onto the student record.
         in: [ValidRequest, School]
         out: [StudentRecord]
-        # next:
-        #   - to: persistence-and-response        # step → group: only steps link onward, never a group
-        #     pass: [StudentRecord]
         map:
           - from: request.fullName
             to: student.fullName
@@ -107,7 +113,6 @@ processes:
     id: persistence-and-response
     description: Saves the student, tells others and replies.
     in: [StudentRecord]
-    emits: [student-events, notifications-topic, ev/registration-notice]
     next: end # the reject step below is only reached by its link
     steps:
       - id: save-student

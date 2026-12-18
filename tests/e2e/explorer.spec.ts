@@ -265,18 +265,18 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
   await expect(box.locator(".lane")).toHaveClass(/sel/);
   await expect(node(page, "process:resolve-school")).not.toHaveClass(/dim/);
   await expect(node(page, "process:validate-input")).toHaveClass(/dim/);
-  // Check duplicate links into this box, so it and its box stay lit; the step before it does not.
-  await expect(node(page, "process:check-duplicate")).not.toHaveClass(/dim/);
-  await expect(page.locator(".dock")).toContainText("3. Resolve school, 4. Build record");
+  // Add school details calls this box, so it stays lit; the step before it does not.
+  await expect(node(page, "process:add-school-details")).not.toHaveClass(/dim/);
+  await expect(page.locator(".dock")).toContainText("4. Resolve school, 5. Build record");
 });
 
-test("draws next: links one column right, with conditions, ends and where each node comes from", async ({ page }) => {
+test("draws links and calls one column right, with conditions, ends and where each node comes from", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
   await expect(node(page, "process:reject-duplicate")).toBeVisible();
   await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(2);
   await expect(page.locator(".fel.flowl", { hasText: "idNumber already registered" })).toBeVisible();
   await expect(node(page, "process:reject-duplicate").locator(".ends")).toHaveText("ends");
-  // Only steps link: check-duplicate → Get Additional Data moves it one column right and below. Persistence and
+  // Add school details calls Get Additional Data, which moves it one column right and below. Persistence and
   // Response has no written link in, so it stays in the first column, under Input validation.
   const lane = async (id: string) => (await page.locator(`.react-flow__node[data-id="group:steps-${id}"]`).boundingBox())!;
   const [a, b, c] = [await lane("input-validation"), await lane("get-additional-data"), await lane("persistence-and-response")];
@@ -287,8 +287,7 @@ test("draws next: links one column right, with conditions, ends and where each n
   await page.locator('.react-flow__node[data-id="group:steps-get-additional-data"] .lh').click();
   const dock = page.locator(".dock");
   await expect(dock).toContainText("Takes inValidRequest");
-  await expect(dock).toContainText("Comes from ← 2. Check duplicate");
-  await expect(dock).toContainText("Next → Persistence and Response (in order)");
+  await expect(dock).toContainText("Called by ← 3. Add school details");
   await expect(page.getByRole("button", { name: /No problems/ })).toBeVisible();
 });
 
@@ -303,7 +302,7 @@ test("a final group shows FINAL, can be swapped for its function, and offers the
   await expect(cmd).toContainText("Replace with a call");
   await expect(cmd.locator("pre")).toContainText("- to: fn/get-additional-data");
   await expect(cmd.getByRole("button", { name: "Copy" })).toBeVisible();
-  await expect(page.locator(".dock")).toContainText("same steps, in, out and emits");
+  await expect(page.locator(".dock")).toContainText("same steps, in and out");
   await page.locator(".dock a", { hasText: "Open fn get-additional-data" }).click();
   await expect(page).toHaveURL(/\/function\/get-additional-data/);
   // A function with a process is drawn like a feature: its steps, and the cards they use.
@@ -323,18 +322,15 @@ test("a kind box can be highlighted, with what it holds and what uses it", async
   await expect(page).toHaveURL(/#group:data-queue$/);
   await expect(box.locator(".lane")).toHaveClass(/sel/);
   await expect(lanes("group:data-database").locator(".lane")).toHaveClass(/dim/);
-  await expect(lanes("group:data").locator(".lane")).not.toHaveClass(/dim/);
 });
 
 test("a lane can be highlighted by its title", async ({ page }) => {
   await page.goto("/platform/notify");
   const lanes = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
-  const lane = lanes("group:data");
+  const lane = lanes("group:internal");
   await lane.locator(".lh").click();
-  await expect(page).toHaveURL(/#group:data$/);
+  await expect(page).toHaveURL(/#group:internal$/);
   await expect(lane.locator(".lane")).toHaveClass(/sel/);
-  await expect(lanes("group:data-queue").locator(".lane")).not.toHaveClass(/dim/);
-  await expect(lanes("group:code").locator(".lane")).toHaveClass(/dim/);
 });
 
 test("dependency cards have room between them", async ({ page }) => {
@@ -442,27 +438,14 @@ test("the home page names every connection, with no label covering a box or anot
   }
 });
 
-test("every line on the home page runs straight into the box it points at", async ({ page }) => {
-  await page.goto("/");
-  await labelToggle(page).check();
-  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
-  const sideways = await page.locator(".react-flow__edge-path").evaluateAll((paths) =>
-    paths.map((p) => {
-      const path = p as SVGPathElement;
-      const length = path.getTotalLength();
-      return Math.abs(path.getPointAtLength(length).x - path.getPointAtLength(length - 12).x);
-    }),
-  );
-  expect(sideways).toHaveLength(HOME_LINES);
-  expect(Math.max(...sideways)).toBeLessThan(0.5);
-});
-
-test("dragging a box on the home page keeps right-angle lines", async ({ page }) => {
+test("every line on the home page uses a bezier curve and updates when dragging a box", async ({ page }) => {
   await page.goto("/");
   await labelToggle(page).check();
   await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
   const paths = () => page.locator(".react-flow__edge-path").evaluateAll((els) => els.map((p) => p.getAttribute("d")!));
   const before = await paths();
+  expect(before).toHaveLength(HOME_LINES);
+  for (const d of before) expect(d).toContain("C");
   const at = (await node(page, "platform:school").boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 20);
   await page.mouse.down();
@@ -470,9 +453,7 @@ test("dragging a box on the home page keeps right-angle lines", async ({ page })
   await page.mouse.up();
   const after = await paths();
   expect(after).not.toEqual(before);
-  // Straight parts and rounded corners only: no free curves.
-  for (const d of after) expect(d).not.toContain("C");
-  await expect(page.locator(".fel.routed")).toHaveCount(HOME_LINES);
+  for (const d of after) expect(d).toContain("C");
 });
 
 test("a busy box's highlighted lines curve out of one point and their labels stay readable", async ({ page }) => {

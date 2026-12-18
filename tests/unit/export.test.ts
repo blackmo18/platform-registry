@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, FunctionEntity, Model } from "@/core/model/types";
 import { exportGroup, freeze } from "../../scripts/scaffold/export";
-import { swapSnippet } from "@/core/commands";
+import { swapCallSnippet, swapSnippet } from "@/core/commands";
 import { featureSpec } from "@/core/graph/views/feature";
 import { functionSpec } from "@/core/graph/views/function";
 import { SAMPLE, replaceIn } from "./helpers";
@@ -101,12 +101,13 @@ describe("export a final group to a function", () => {
     const box = featureSpec(m, m.entities[FEATURE] as Feature).process.groups.find((g) => g.id === GROUP)!.data;
     expect(box).toMatchObject({ final: "final", swap: "getAdditionalData" });
     expect(box.info.command?.label).toBe("Replace with a call");
-    // The group's steps don't link out of it, so the replacement step has no next: and runs on in order.
-    expect(box.info.command?.text).toBe([
+    // The group is called by a step, so switching is changing what that step calls.
+    expect(box.info.command?.text).toBe("- to: fn/get-additional-data");
+    // A group run inline is replaced by a step that carries its links out.
+    expect(swapSnippet(group(m), FN)).toBe([
       "- id: get-additional-data", "  kind: processing", "  label: Get Additional Data", "  in: [ValidRequest]", "  out: [StudentRecord]",
       "  calls:", "    - to: fn/get-additional-data",
     ].join("\n"));
-    // With a link out of the group, the step carries it.
     expect(swapSnippet(group(m), FN, [{ to: "persistence-and-response", pass: ["StudentRecord"] }])).toBe([
       "- id: get-additional-data", "  kind: processing", "  label: Get Additional Data", "  in: [ValidRequest]", "  out: [StudentRecord]",
       "  calls:", "    - to: fn/get-additional-data", "  next:", "    - to: persistence-and-response", "      pass: [StudentRecord]",
@@ -129,7 +130,7 @@ describe("functions with a process", () => {
     expect(spec.process.steps.map((s) => s.id)).toEqual(["process:resolve-school", "process:build-record"]);
   });
 
-  it("checks its process: a return type no step puts out, emits, and loops between functions", async () => {
+  it("checks its process: a return type no step puts out, and loops between functions", async () => {
     await replaceIn(dir, FN_FILE, "      type: StudentRecord\n", "      type: Receipt\n");
     let m = await load();
     expect(problems(m, FN_FILE).find((d) => d.message.includes("returns studentRecord: Receipt, but none of its steps puts out Receipt"))).toMatchObject({ severity: "warning" });
@@ -152,17 +153,17 @@ describe("functions with a process", () => {
     // The function also publishes, so the feature's Emits should credit the step that calls it.
     await replaceIn(dir, FN_FILE, "      - to: fn/build-student-record\n", "      - to: student-events\n        effect: publish\n      - to: fn/build-student-record\n");
     let m = await load();
-    const snippet = swapSnippet(group(m), FN, [{ to: "persistence-and-response", pass: ["StudentRecord"] }]);
     const file = path.join(dir, REGISTER);
     const text = await readFile(file, "utf8");
     const from = text.indexOf("  # A group works like a function");
     const to = text.indexOf("  - group: Persistence and Response");
-    await writeFile(file, text.slice(0, from) + snippet.split("\n").map((l) => `  ${l}`).join("\n") + "\n" + text.slice(to));
+    const swapped = text.slice(0, from) + text.slice(to);
+    await writeFile(file, swapped.replace("- to: get-additional-data # a group of this process: runs like a function, then this step goes on", swapCallSnippet(FN)));
     m = await load();
     expect(problems(m, REGISTER).filter((d) => d.severity === "error")).toEqual([]);
     const f = m.entities[FEATURE] as Feature;
-    expect(f.steps.find((s) => s.id === GROUP)?.calls[0].to).toBe(FN);
-    expect(f.emits.find((e) => e.to === "student/res/student-events")?.calls.map((c) => c.step)).toEqual(expect.arrayContaining([GROUP, "publish-event"]));
-    expect(fn(m).usedBy).toEqual([{ from: FEATURE, step: GROUP }]);
+    expect(f.steps.find((s) => s.id === "add-school-details")?.calls[0].to).toBe(FN);
+    expect(f.emits.find((e) => e.to === "student/res/student-events")?.calls.map((c) => c.step)).toEqual(expect.arrayContaining(["add-school-details", "publish-event"]));
+    expect(fn(m).usedBy).toEqual([{ from: FEATURE, step: "add-school-details" }]);
   });
 });

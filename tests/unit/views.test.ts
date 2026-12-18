@@ -3,7 +3,7 @@ import { libraryOf } from "@/core/address";
 import type { Graph } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
 import { routeLines, type Point, type Rect } from "@/core/layout/route";
-import { BOX, LABEL, labelHeight, rectOf } from "@/core/layout/sizes";
+import { BOX, rectOf } from "@/core/layout/sizes";
 import { layoutFeatureTree } from "@/core/layout/tree";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Model } from "@/core/model/types";
@@ -123,11 +123,12 @@ describe("views", () => {
     const boxes = g.nodes.filter(isStepBox);
     expect(boxes.map((n) => n.data.label)).toEqual(["1. Input validation", "Get Additional Data", "2. Persistence and Response"]);
     // A group entered by a step's written link (Get Additional Data) is not numbered.
-    // Among groups, a step in none (Reject duplicate) stands on its own. Process branches into the first column only:
-    // Input validation, and Persistence and Response, which no written link reaches.
-    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual([boxes[0].id, boxes[2].id]);
+    // A group a step calls (Get Additional Data) is not numbered either. Among groups, a step in none (Add school
+    // details, Reject duplicate) stands on its own. Process branches into the first column only: Input validation,
+    // Add school details and Persistence and Response, which no written link reaches.
+    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual([boxes[0].id, "process:add-school-details", boxes[2].id]);
     const all = g.nodes.filter((n) => n.id.startsWith("process:"));
-    expect(all.map((n) => n.parentId)).toEqual([...[0, 0, 1, 1, 2, 2, 2].map((i) => boxes[i].id), undefined]);
+    expect(all.map((n) => n.parentId)).toEqual([boxes[0].id, boxes[0].id, undefined, boxes[1].id, boxes[1].id, boxes[2].id, boxes[2].id, boxes[2].id, undefined]);
     const steps = all.filter((n) => n.parentId);
     for (const n of steps) {
       const box = boxes.find((b) => b.id === n.parentId)!;
@@ -169,10 +170,10 @@ describe("views", () => {
     const lit = g.focus![second.id];
     expect(lit).toEqual(expect.arrayContaining([second.id, "group:process", "process:resolve-school", "process:build-record", "uses:school/schools", "dep:school/schools"]));
     expect(lit).not.toContain("process:validate-input");
-    // The first box stays lit only around Check duplicate, whose link enters this box.
-    expect(lit).toContain("process:check-duplicate");
+    // Add school details calls this box, so it stays lit.
+    expect(lit).toContain("process:add-school-details");
     expect(first.id).toBe("group:steps-input-validation");
-    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"], ["Steps", "3. Resolve school, 4. Build record"]]));
+    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"], ["Steps", "4. Resolve school, 5. Build record"]]));
   });
 
   it("boxes functions by level on both sides, lines ending on the function cards", () => {
@@ -214,15 +215,15 @@ describe("views", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     const links = g.edges.filter((e) => e.flow);
     expect(links.map((e) => [e.source, e.target, e.label, e.quiet])).toEqual([
+      ["process:add-school-details", "group:steps-get-additional-data", undefined, true],
       ["process:check-duplicate", "process:reject-duplicate", "idNumber already registered", false],
-      ["process:check-duplicate", "group:steps-get-additional-data", "passes ValidRequest", true],
     ]);
     // Out of the sender's right, into the target's left; a box at its title.
-    expect(links[1]).toMatchObject({ sourceHandle: "sr", targetHandle: "ftl" });
+    expect(links[0]).toMatchObject({ sourceHandle: "sr", targetHandle: "ftl" });
     // Dotted and coloured like dependency lines: by the kind of the step pointed at, or a box's first step.
-    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "response"], [true, "integration"]]);
-    // Input validation → (check-duplicate) → Get Additional Data and Reject: columns 0, 1, 1. Persistence has no
-    // written link in, so it stays in the first column.
+    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "integration"], [true, "response"]]);
+    // Input validation → (check-duplicate) → Reject: columns 0, 1. Add school details → Get Additional Data: 0, 1.
+    // Persistence has no written link in, so it stays in the first column.
     const x = (id: string) => g.nodes.find((n) => n.id === id)!.position.x;
     const step = 220 + 22 * 2 + 120;
     const first = x("group:steps-input-validation");
@@ -230,10 +231,10 @@ describe("views", () => {
     expect(x("process:reject-duplicate") - 22 - first).toBe(step);
     expect(x("group:steps-persistence-and-response") - first).toBe(0);
     // Only the first column hangs off Process; the rest are reached by their links.
-    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual(["group:steps-input-validation", "group:steps-persistence-and-response"]);
+    expect(g.edges.filter((e) => e.source === "group:process").map((e) => e.target)).toEqual(["group:steps-input-validation", "process:add-school-details", "group:steps-persistence-and-response"]);
     // A link lands level with the step that sends it, or lower; every line runs left to right.
     const y = (id: string) => { const n = g.nodes.find((v) => v.id === id)!; const p = g.nodes.find((v) => v.id === n.parentId); return n.position.y + (p?.position.y ?? 0); };
-    expect(y("group:steps-get-additional-data")).toBeGreaterThanOrEqual(y("process:check-duplicate") + 43 - 30);
+    expect(y("group:steps-get-additional-data")).toBeGreaterThanOrEqual(y("process:add-school-details") + 43 - 30);
     for (const e of links) expect(x(e.target), e.id).toBeGreaterThan(x(e.source));
     // Features without next: stay in one column, as before.
     const filter = graphOf({ view: "feature", platform: "student", service: "student", feature: "filter" });
@@ -243,22 +244,24 @@ describe("views", () => {
 
   it("lights a link's other end with the step or group it leaves", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
-    expect(g.focus!["process:check-duplicate"]).toEqual(expect.arrayContaining(["process:reject-duplicate", "group:steps-get-additional-data"]));
-    expect(g.focus!["group:steps-get-additional-data"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:resolve-school"]));
+    expect(g.focus!["process:check-duplicate"]).toEqual(expect.arrayContaining(["process:reject-duplicate"]));
+    expect(g.focus!["process:add-school-details"]).toEqual(expect.arrayContaining(["group:steps-get-additional-data"]));
+    expect(g.focus!["group:steps-get-additional-data"]).toEqual(expect.arrayContaining(["process:add-school-details", "process:resolve-school"]));
     // In-order hand-ons are not links: Persistence doesn't light with Get Additional Data.
     expect(g.focus!["group:steps-get-additional-data"]).not.toContain("group:steps-persistence-and-response");
-    const lit = highlightFor(g, "process:check-duplicate", null).lit!;
-    expect(g.edges.filter((e) => e.flow && lit.has(e.id)).map((e) => e.target)).toEqual(["process:reject-duplicate", "group:steps-get-additional-data"]);
+    const lit = highlightFor(g, "process:add-school-details", null).lit!;
+    expect(g.edges.filter((e) => e.flow && lit.has(e.id)).map((e) => e.target)).toEqual(["group:steps-get-additional-data"]);
     // The lone reject step stands outside any box; the group that ends says so.
     const reject = g.nodes.find((n) => n.id === "process:reject-duplicate")!;
     expect(reject.parentId).toBeUndefined();
     expect(reject.data.ends).toBe(true);
-    expect(g.nodes.find((n) => n.id === "group:steps-persistence-and-response")!.data).toMatchObject({ ends: true, emits: 3, flow: "StudentRecord → …" });
+    expect(g.nodes.find((n) => n.id === "group:steps-persistence-and-response")!.data).toMatchObject({ ends: true, emits: 4, flow: "StudentRecord → …" });
   });
 
-  it("lights from Emits only the steps that change or send something, not lookups", () => {
+  it("lights from Emits only the steps that write to a database or publish, not lookups or cache locks", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
-    expect(g.focus!["api:emits"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student", "process:publish-event"]));
+    expect(g.focus!["api:emits"]).toEqual(expect.arrayContaining(["process:save-student", "process:publish-event"]));
+    expect(g.focus!["api:emits"]).not.toContain("process:check-duplicate");
     expect(g.focus!["api:emits"]).not.toContain("process:resolve-school");
   });
 
@@ -269,8 +272,8 @@ describe("views", () => {
     expect(lines.map((e) => [e.source, e.label, e.quiet])).toEqual([["process:check-duplicate", "read", true], ["process:save-student", "write", true]]);
     expect(g.nodes.filter((n) => n.id.startsWith("uses:")).every((n) => !n.data.io)).toBe(true);
     const db = g.nodes.find((n) => n.id === "uses:student/res/student-db")!;
-    expect(db.data.sub).toContain("steps 2, 5");
-    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["5", "write"]]);
+    expect(db.data.sub).toContain("steps 2, 6");
+    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["6", "write"]]);
     expect(g.focus!["uses:student/res/student-db"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student"]));
     expect(g.aliases?.["call:save-student:student-db"]).toBe("uses:student/res/student-db");
   });
@@ -357,9 +360,11 @@ describe("views", () => {
     }
   });
 
-  it("boxes data and messaging by kind, one column of titled boxes inside the lane", async () => {
+  it("boxes data and messaging by kind, one column of titled top-level boxes with no outer lane", async () => {
     const g = await layoutGraph(graphOf({ view: "platform", platform: "notify" }));
-    const sections = g.nodes.filter((n) => n.parentId === "group:data").sort((a, b) => a.position.y - b.position.y);
+    expect(g.nodes.some((n) => n.id === "group:data"), "no outer data lane").toBe(false);
+    const sections = g.nodes.filter((n) => n.id.startsWith("group:data-")).sort((a, b) => a.position.y - b.position.y);
+    expect(sections.every((n) => !n.parentId), "kind boxes are top level").toBe(true);
     expect(sections.map((n) => n.data.label).sort()).toEqual(["Databases", "Events", "External services", "Queues", "Topics"]);
     expect(sections.every((n) => n.type === "lane")).toBe(true);
     expect(new Set(sections.map((n) => n.position.x)).size, "sections line up").toBe(1);
@@ -389,21 +394,20 @@ describe("views", () => {
     expect([...lit!].sort()).toEqual(touching.map((e) => e.id).sort());
   });
 
-  it("lights a lane with everything in it, its kind boxes included", async () => {
+  it("lights a lane with everything in it", async () => {
     const g = await layoutGraph(graphOf({ view: "platform", platform: "notify" }));
     expect(g.nodes.filter((n) => n.type === "lane").every((n) => n.data.selectable)).toBe(true);
-    const inside = g.nodes.filter((n) => n.parentId?.startsWith("group:data")).map((n) => n.id);
-    const { keep, lit } = highlightFor(g, "group:data", null);
+    const inside = g.nodes.filter((n) => n.parentId === "group:internal").map((n) => n.id);
+    const { keep, lit } = highlightFor(g, "group:internal", null);
     expect([...keep!]).toEqual(expect.arrayContaining(inside));
-    expect(lit!.size).toBe(g.edges.filter((e) => inside.includes(e.target)).length);
-    expect(keep!.has("group:internal")).toBe(true);
+    expect(lit!.size).toBe(g.edges.filter((e) => inside.includes(e.source) || inside.includes(e.target)).length);
   });
 
   it("keeps a kind box lit when something inside it is", async () => {
     const g = await layoutGraph(graphOf({ view: "platform", platform: "notify" }));
     const queue = g.nodes.find((n) => n.parentId === "group:data-queue")!;
     const { keep } = highlightFor(g, queue.id, null);
-    expect([...keep!]).toEqual(expect.arrayContaining(["group:data-queue", "group:data"]));
+    expect([...keep!]).toEqual(expect.arrayContaining(["group:data-queue"]));
   });
 
   it("leaves the same room left and right of what every lane holds", async () => {
@@ -458,43 +462,50 @@ describe("views", () => {
     }
   }
 
-  const rectsOf = (g: Graph) => new Map(g.nodes.map((n) => [n.id, rectOf(n.position, n.data.big)]));
-
-  it("stacks the home page in tiers: clients on top, libraries at the bottom, callers above what they use", async () => {
+  it("stacks the home page in equal-width architectural bands: clients, platforms, shared libraries", async () => {
     const g = await layoutGraph(graphOf({ view: "home" }));
-    const y = new Map(g.nodes.map((n) => [n.id, n.position.y]));
-    const tops = g.nodes.filter((n) => n.data.variant === "client").map((n) => n.position.y);
-    expect(new Set(tops).size).toBe(1);
-    expect(tops[0]).toBe(Math.min(...y.values()));
-    const bottom = Math.max(...y.values());
-    for (const n of g.nodes.filter((x) => x.data.variant === "library")) expect(Math.abs(n.position.y - bottom)).toBeLessThan(BOX.bigH);
-    for (const e of g.edges) expect(y.get(e.source)!, e.id).toBeLessThan(y.get(e.target)!);
+    const lanes = g.nodes.filter((n) => n.type === "lane");
+    expect(lanes.map((n) => n.id)).toEqual(["group:clients", "group:platforms", "group:libraries"]);
+    expect(new Set(lanes.map((n) => n.width)).size).toBe(1);
+    expect(lanes[0].position.y).toBeLessThan(lanes[1].position.y);
+    expect(lanes[1].position.y).toBeLessThan(lanes[2].position.y);
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const abs = (id: string) => {
+      const n = byId.get(id)!;
+      const p = n.parentId ? byId.get(n.parentId)! : undefined;
+      return { x: n.position.x + (p?.position.x ?? 0), y: n.position.y + (p?.position.y ?? 0) };
+    };
+    for (const e of g.edges) {
+      const s = abs(e.source);
+      const t = abs(e.target);
+      expect(s.y < t.y || (s.y === t.y && s.x < t.x), e.id).toBe(true);
+    }
   });
 
-  it("draws the home page in right angles, with no line or label running into a box", async () => {
+  it("draws the home page with animated bezier edges and directional handles", async () => {
     const g = await layoutGraph(graphOf({ view: "home" }));
-    const rects = rectsOf(g);
-    expectCleanLines(g, rects);
-    const labels = g.edges.map((e) => {
-      const height = labelHeight(e.label!);
-      return { x: e.route!.label.x - LABEL.w / 2, y: e.route!.label.y - height / 2, width: LABEL.w, height };
+    expect(g.direction).toBe("DOWN");
+    for (const e of g.edges) {
+      expect(e.route, e.id).toBeUndefined();
+      expect(e.animated, e.id).toBe(true);
+      expect(e.arrow, e.id).toBe(true);
+      expect([
+        ["sb", "tt"],
+        ["sr", "tl"],
+        ["sl", "tr"],
+      ]).toContainEqual([e.sourceHandle, e.targetHandle]);
+    }
+  });
+
+  it("routeLines still routes cleanly around dragged boxes", async () => {
+    const g = await layoutGraph(graphOf({ view: "home" }));
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const boxes = g.nodes.filter((n) => n.type === "box").map((n) => {
+      const p = n.parentId ? byId.get(n.parentId)! : undefined;
+      return { ...n, position: { x: n.position.x + (p?.position.x ?? 0), y: n.position.y + (p?.position.y ?? 0) } };
     });
-    for (const [i, a] of labels.entries()) {
-      for (const r of rects.values()) expect(hits(a, r), `label of ${g.edges[i].id} on a box`).toBe(false);
-      for (const b of labels.slice(i + 1)) expect(hits(a, b), `label of ${g.edges[i].id} on a label`).toBe(false);
-    }
-    for (const [i, e] of g.edges.entries()) {
-      const { points } = e.route!;
-      const onLine = points.slice(1).some((p, k) => hits(segment(points[k], p), labels[i]));
-      expect(onLine, `label of ${e.id} floats off its line`).toBe(true);
-    }
-    for (const e of g.edges) expect([e.sourceHandle, e.targetHandle], e.id).toEqual([undefined, undefined]);
-  });
-
-  it("keeps the same style of line after a box is dragged, even above its caller", async () => {
-    const g = await layoutGraph(graphOf({ view: "home" }));
-    for (const [dx, dy] of [[260, 0], [-700, 40], [900, -500]]) {
-      const moved = g.nodes.map((n) => (n.id === "platform:school" ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n));
+    for (const [dx, dy] of [[0, 140], [-700, 40], [900, -500]]) {
+      const moved = boxes.map((n) => (n.id === "platform:school" ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n));
       const rects = new Map(moved.map((n) => [n.id, rectOf(n.position, n.data.big)]));
       const overlapped = [...rects].some(([a, r]) => [...rects].some(([b, q]) => a !== b && hits(r, q)));
       expect(overlapped, "test move must not stack boxes").toBe(false);

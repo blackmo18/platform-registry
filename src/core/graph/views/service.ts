@@ -58,7 +58,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
   const focus: Record<string, string[]> = {};
   for (const fa of s.features) {
     const f = m.entities[fa] as Feature;
-    const deps = f.steps.flatMap((st) => st.calls.map((c) => depId(m, c.to, c.ref)));
+    const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => depId(m, c.to, c.ref)));
     focus[nodeId.feature(f.id)] = [center, ...callers, ...deps];
   }
   // Function cards boxed by the level that may use them; lines still end on the cards.

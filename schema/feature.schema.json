@@ -173,7 +173,7 @@
               "id": {
                 "type": "string",
                 "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
-                "description": "Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"
+                "description": "Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id>"
               },
               "kind": {
                 "type": "string",
@@ -227,15 +227,6 @@
                 ],
                 "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
               },
-              "emits": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
-                },
-                "description": "Events, topics or queues this publishes as it runs"
-              },
               "next": {
                 "anyOf": [
                   {
@@ -251,7 +242,7 @@
                         "to": {
                           "type": "string",
                           "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
-                          "description": "Id of the step or group that runs next"
+                          "description": "Id of the step that runs next. To start a group, call it from a step instead"
                         },
                         "when": {
                           "description": "The condition for taking this link, in a phrase; shown on the line",
@@ -271,11 +262,11 @@
                         "to"
                       ],
                       "additionalProperties": false,
-                      "description": "A link to the step or group that runs next"
+                      "description": "A link to the step that runs next"
                     }
                   }
                 ],
-                "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one"
+                "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies"
               },
               "rules": {
                 "description": "Business rules the step enforces",
@@ -322,7 +313,7 @@
                     "to": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "What is called: a resource, service, feature, function or event"
+                      "description": "What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"
                     },
                     "sends": {
                       "description": "What goes out: a query, request or message, in a line",
@@ -333,7 +324,7 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does, for the feature's Emits. Guessed from the target when left out.",
+                      "description": "What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
                       "type": "string",
                       "enum": [
                         "publish",
@@ -406,15 +397,6 @@
                 ],
                 "description": "What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
               },
-              "emits": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
-                },
-                "description": "Events, topics or queues this publishes as it runs"
-              },
               "next": {
                 "description": "Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on",
                 "type": "string",
@@ -433,7 +415,7 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
-                      "description": "Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"
+                      "description": "Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id>"
                     },
                     "kind": {
                       "type": "string",
@@ -487,15 +469,6 @@
                       ],
                       "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
                     },
-                    "emits": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
-                      },
-                      "description": "Events, topics or queues this publishes as it runs"
-                    },
                     "next": {
                       "anyOf": [
                         {
@@ -511,7 +484,7 @@
                               "to": {
                                 "type": "string",
                                 "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
-                                "description": "Id of the step or group that runs next"
+                                "description": "Id of the step that runs next. To start a group, call it from a step instead"
                               },
                               "when": {
                                 "description": "The condition for taking this link, in a phrase; shown on the line",
@@ -531,11 +504,11 @@
                               "to"
                             ],
                             "additionalProperties": false,
-                            "description": "A link to the step or group that runs next"
+                            "description": "A link to the step that runs next"
                           }
                         }
                       ],
-                      "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one"
+                      "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies"
                     },
                     "rules": {
                       "description": "Business rules the step enforces",
@@ -582,7 +555,7 @@
                           "to": {
                             "type": "string",
                             "minLength": 1,
-                            "description": "What is called: a resource, service, feature, function or event"
+                            "description": "What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"
                           },
                           "sends": {
                             "description": "What goes out: a query, request or message, in a line",
@@ -593,7 +566,7 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does, for the feature's Emits. Guessed from the target when left out.",
+                            "description": "What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
                             "type": "string",
                             "enum": [
                               "publish",

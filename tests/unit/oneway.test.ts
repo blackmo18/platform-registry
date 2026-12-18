@@ -106,16 +106,17 @@ describe("emits", async () => {
     expect(emits("school/schools/by-id")).toEqual([]);
   });
 
-  it("leaves out lookups on other services: an HTTP GET or a Get/List/Find… method", () => {
+  it("lists only database writes and publishes: not cache locks, and not calls to other services", () => {
     expect(emits("student/student/register")).toEqual([
-      "write student/student/res/registration-locks", "write student/res/student-db",
+      "write student/res/student-db",
       "publish student/res/student-events", "publish student/res/notifications-topic", "publish student/student/ev/registration-notice",
     ]);
-    const t = { kind: "service", address: "x/y" } as Entity;
-    const step = { kind: "integration" } as Step;
-    const guess = (sends: string) => guessEffect({ sends } as Call, step, t, new Set());
-    expect(["GET /schools/{id}", "HEAD /x", "Ledger.ListBalances { as_of }", "GetSchool"].map(guess)).toEqual(["read", "read", "read", "read"]);
-    expect(["POST /introspect", "Ledger.PostEntry { id }", "Listener.Start", "PutEvents { channel }"].map(guess)).toEqual(["call", "call", "call", "call"]);
+    const service = { kind: "service", address: "x/y" } as Entity;
+    const cache = { kind: "resource", type: "cache", address: "x/c" } as Entity;
+    const step = { kind: "persistence" } as Step;
+    const guess = (target: Entity, sends: string) => guessEffect({ sends } as Call, step, target, new Set());
+    expect(["GET /schools/{id}", "POST /introspect", "Ledger.PostEntry { id }", "GetSchool"].map((s) => guess(service, s))).toEqual([null, null, null, null]);
+    expect(["SET NX lock:{id} EX 30", "GET school:{id}"].map((s) => guess(cache, s))).toEqual([null, null]);
   });
 
   it("still lists a GET that says it has an effect", async () => {

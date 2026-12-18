@@ -7,26 +7,28 @@ const FILTER = "platforms/student/services/student/features/filter.yaml";
 const ofFile = (m: Model, file: string) => m.diagnostics.filter((d) => d.file === file);
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
 const feature = (m: Model, address: string) => m.entities[address] as Feature;
-const written = (m: Model, id: string) => feature(m, id).flow.filter((l) => !l.implicit).map(({ from, to, when, pass }) => ({ from, to, when, pass }));
+const written = (m: Model, id: string) => feature(m, id).flow.filter((l) => !l.implicit).map(({ from, to, when, pass, call }) => ({ from, to, when, pass, call }));
 
-/** Process chaining: ids, next:, checked in/out and emits. Each broken copy must be reported at its line. */
+/** Process chaining: ids, next:, calls to groups, checked in/out. Each broken copy must be reported at its line. */
 describe("process flow", () => {
-  it("reads register's links: step → step, step → group, and end", async () => {
+  it("reads register's links: step → step, a step calling a group, and end", async () => {
     const m = await loadVariant(async () => {});
     expect(ofFile(m, REGISTER)).toEqual([]);
     expect(written(m, "student/student/register")).toEqual([
-      { from: "check-duplicate", to: "reject-duplicate", when: "idNumber already registered", pass: undefined },
-      { from: "check-duplicate", to: "get-additional-data", when: undefined, pass: ["ValidRequest"] },
+      { from: "add-school-details", to: "get-additional-data", when: undefined, pass: undefined, call: 0 },
+      { from: "check-duplicate", to: "reject-duplicate", when: "idNumber already registered", pass: undefined, call: undefined },
     ]);
-    // Build record has no link of its own, so Persistence and Response follows Get Additional Data in order.
-    expect(feature(m, "student/student/register").flow).toContainEqual({ from: "get-additional-data", to: "persistence-and-response", implicit: true });
     const f = feature(m, "student/student/register");
+    // Every link of check-duplicate has a when, so the item below runs when none applies.
+    expect(f.flow).toContainEqual({ from: "input-validation", to: "add-school-details", implicit: true });
+    // Get Additional Data is called, so it is not in the order: Add school details is followed by Persistence and Response.
+    expect(f.flow).toContainEqual({ from: "add-school-details", to: "persistence-and-response", implicit: true });
+    expect(f.flow.filter((l) => l.implicit && (l.from === "get-additional-data" || l.to === "get-additional-data"))).toEqual([]);
     expect(f.groups.map((g) => g.id)).toEqual(["input-validation", "get-additional-data", "persistence-and-response"]);
     expect(f.groups[1]).toMatchObject({ in: { names: ["ValidRequest"] }, out: { names: ["StudentRecord"] } });
     expect(f.groups[2].next).toBe("end");
+    expect(f.steps.find((s) => s.id === "add-school-details")!.calls[0]).toMatchObject({ group: "get-additional-data", to: null });
     expect(f.steps.find((s) => s.id === "reject-duplicate")).toMatchObject({ next: "end", group: undefined });
-    // Input validation's last step always leaves by its own links, so the group hands nothing on in order.
-    expect(f.flow.filter((l) => l.to === "get-additional-data").map((l) => l.from)).toEqual(["check-duplicate"]);
   });
 
   it("without next:, runs in the order written, as before", async () => {
@@ -60,7 +62,7 @@ describe("process flow", () => {
   });
 
   it("reports a step nothing goes to", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "          - to: reject-duplicate # step → step, only on this condition\n            when: idNumber already registered\n", ""));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        next:\n          - to: reject-duplicate # step → step, only on this condition; otherwise the item below runs\n            when: idNumber already registered\n", ""));
     expect(find(m, `step "reject-duplicate" is never reached`)).toMatchObject({ severity: "error", file: REGISTER });
   });
 
@@ -72,13 +74,13 @@ describe("process flow", () => {
   });
 
   it("checks pass: against what the sender has and what the receiver takes in", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "pass: [ValidRequest]", "pass: [ValidRequest, Receipt]"));
-    expect(find(m, `passes Receipt to "get-additional-data", but it doesn't have it`)).toMatchObject({ severity: "error" });
-    expect(find(m, `passes Receipt to "get-additional-data", which doesn't take it in`)).toMatchObject({ severity: "error" });
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "            when: idNumber already registered\n", "            when: idNumber already registered\n            pass: [idNumber, Receipt]\n"));
+    expect(find(m, `passes Receipt to "reject-duplicate", but it doesn't have it`)).toMatchObject({ severity: "error" });
+    expect(find(m, `passes Receipt to "reject-duplicate", which doesn't take it in`)).toMatchObject({ severity: "error" });
   });
 
   it("reports a group out: that none of its steps puts out", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "out: [StudentRecord]", "out: [StudentRecord, Receipt]"));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    out: [StudentRecord]\n    steps:", "    out: [StudentRecord, Receipt]\n    steps:"));
     expect(find(m, `group "get-additional-data" hands on Receipt, but none of its steps`)).toMatchObject({ severity: "error" });
   });
 
@@ -87,19 +89,45 @@ describe("process flow", () => {
     expect(find(m, `hands on Timetable, which nothing after it takes in`)).toMatchObject({ severity: "warning", file: REGISTER });
   });
 
-  it("keeps emits: and the publish calls in step", async () => {
-    const left = await loadVariant((d) => replaceIn(d, REGISTER, ", ev/registration-notice]", "]"));
-    expect(find(left, "which its emits: leaves out")).toMatchObject({ severity: "warning", file: REGISTER });
-    const extra = await loadVariant((d) => replaceIn(d, REGISTER, "    out: 409 Conflict\n", "    out: 409 Conflict\n    emits: [student-events]\n"));
-    expect(find(extra, `step "reject-duplicate" says it emits`)).toMatchObject({ severity: "warning", file: REGISTER });
+  it("has no emits: key: what a step publishes comes from its calls", async () => {
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    out: 409 Conflict\n", "    out: 409 Conflict\n    emits: [student-events]\n"));
+    expect(ofFile(m, REGISTER).some((d) => d.severity === "error" && d.message.includes("emits"))).toBe(true);
+  });
+
+  it("hands a group's out back to the step that calls it", async () => {
+    // Without the return the step could not put out StudentRecord, and Persistence and Response would not get it.
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        gets: StudentRecord\n", "        gets: StudentRecord\n        effect: write\n"));
+    expect(find(m, `calls group "get-additional-data" with effect write, so nothing comes back`)).toMatchObject({ severity: "warning", file: REGISTER });
+  });
+
+  it("checks what a called group takes in against what the calling step has", async () => {
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    in: [ValidRequest]\n    out: [StudentRecord]\n    steps:", "    in: [ValidRequest, Timetable]\n    out: [StudentRecord]\n    steps:"));
+    expect(find(m, `group "get-additional-data" takes in Timetable`)).toMatchObject({ severity: "error", file: REGISTER });
+  });
+
+  it("rejects a next: that names a group: it is called, not linked to", async () => {
+    const bad = await loadVariant((d) => replaceIn(d, REGISTER, "    out: [StudentRecord]\n    calls:", "    out: [StudentRecord]\n    next: [{ to: persistence-and-response }]\n    calls:"));
+    const d = find(bad, "a group is called, not linked to");
+    expect(d).toMatchObject({ severity: "error", file: REGISTER });
+    expect(d!.hint).toContain("calls");
+  });
+
+  it("does not let a called group link out of itself", async () => {
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        out: [StudentRecord]\n        map:", "        out: [StudentRecord]\n        next: [{ to: reject-duplicate }]\n        map:"));
+    expect(find(m, `is in group "get-additional-data", which is called like a function`)).toMatchObject({ severity: "error", file: REGISTER });
+  });
+
+  it("rejects a group that calls itself, naming the loop at the call", async () => {
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "            gets: registeredDay\n", "            gets: registeredDay\n          - to: get-additional-data\n"));
+    expect(m.diagnostics.find((x) => x.message.startsWith("The process loops"))).toMatchObject({ severity: "error", file: REGISTER });
   });
 
   it("rejects a loop, naming it once at the link that goes back", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        out: 201 Created with the Student\n", "        out: 201 Created with the Student\n        next: [{ to: get-additional-data }]\n"));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        out: 201 Created with the Student\n", "        out: 201 Created with the Student\n        next: [{ to: add-school-details }]\n"));
     const loops = m.diagnostics.filter((d) => d.message.startsWith("The process loops"));
     expect(loops).toHaveLength(1);
     expect(loops[0]).toMatchObject({ severity: "error", file: REGISTER });
-    expect(loops[0].message).toContain("get-additional-data → persistence-and-response → get-additional-data");
+    expect(loops[0].message).toContain("add-school-details → persistence-and-response → add-school-details");
     expect(loops[0].line).toBeGreaterThan(40);
     const self = await loadVariant((d) => replaceIn(d, REGISTER, "    next: end\n", "    next: [{ to: reject-duplicate }]\n"));
     expect(find(self, "The process loops: reject-duplicate → reject-duplicate")).toMatchObject({ severity: "error" });

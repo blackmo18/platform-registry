@@ -1,6 +1,5 @@
 import { closest } from "../text";
-import type { Address } from "../address";
-import type { Call, Diagnostic, FlowNode, Group, Link, Step } from "./types";
+import type { Diagnostic, FlowNode, Group, Link, Step } from "./types";
 
 /**
  * The process flow of a feature: which step or group runs after which, and whether what each one takes
@@ -10,7 +9,10 @@ import type { Call, Diagnostic, FlowNode, Group, Link, Step } from "./types";
  *   last step, out of the group. A group, or a step outside any group, flows to the next item in
  *   `processes`. The last item ends the process.
  * - `next:` replaces that with its own links, or `end`.
- * - A link to a group enters at its first step; a link from a group leaves once its steps are done.
+ * - A step starts a group by calling it (`calls: - to: <group id>`), like a function: the group runs, hands
+ *   its `out` back to the step, and the step goes on. A called group is not in the order of the process,
+ *   and nothing links out of it. A `next:` never names a group.
+ * - A list of `next:` links that all have a `when` also goes on to the item after it when none applies.
  * - A group is a block, like a function. With `in:` its steps see only what it takes in (its
  *   parameters). With `out:` what goes on after it is what was there before it, plus what it hands on
  *   (its return value); what its steps made along the way stays inside. Without them it is see-through.
@@ -29,14 +31,12 @@ export interface FlowContext {
   /** Where a node, or a key of it, is written. */
   at: (node: string, ...path: (string | number)[]) => Position;
   report: Report;
-  /** Does this call publish what `emit` names (the event itself, or the queue or topic carrying it)? */
-  publishesTo: (call: Call, step: Step, emit: Address) => boolean;
-  /** Does this call publish anything? */
-  publishes: (call: Call, step: Step) => boolean;
-  nameOf: (a: Address) => string;
 }
 
-/** Every link of the process: written ones, and the ones implied by the order of the list. */
+/** Written links that all have a `when`: when none applies, the item after it runs. */
+const continues = (n: FlowNode) => !n.next || (n.next !== "end" && n.next.every((l) => !!l.when));
+
+/** Every link of the process: written ones, calls to groups, and the ones implied by the order of the list. */
 export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] {
   const links: Link[] = [];
   const groupOf = new Map(groups.map((g) => [g.id, g]));
@@ -44,22 +44,26 @@ export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] 
     if (n.next === "end") return true;
     if (!n.next) return false;
     for (const l of n.next) links.push({ from: n.id, to: l.to, when: l.when, pass: l.pass, implicit: false });
-    return true;
+    return !continues(n);
   };
-  items.forEach((id, i) => {
+  for (const st of steps) st.calls.forEach((c, j) => c.group && links.push({ from: st.id, to: c.group, call: j, implicit: false }));
+  // A called group runs like a function: it is not in the order of the process.
+  const called = new Set(links.filter((l) => l.call !== undefined).map((l) => l.to));
+  const chain = items.filter((id) => !called.has(id));
+  chain.forEach((id, i) => {
     const g = groupOf.get(id);
-    const after = items[i + 1];
     const node = g ?? steps.find((s) => s.id === id)!;
     // A group whose last step leaves with its own next: never finishes, so it hands nothing on in order.
     const last = g ? steps.find((s) => s.id === g.steps.at(-1)) : undefined;
-    if (!written(node) && after && !last?.next) links.push({ from: id, to: after, implicit: true });
-    if (!g) return;
+    if (!written(node) && chain[i + 1] && !(last?.next && !continues(last))) links.push({ from: id, to: chain[i + 1], implicit: true });
+  });
+  for (const g of groups) {
     // Inside a group: each step flows to the next one; the last one hands back to the group.
     g.steps.forEach((sid, k) => {
       const st = steps.find((s) => s.id === sid)!;
       if (!written(st) && g.steps[k + 1]) links.push({ from: sid, to: g.steps[k + 1], implicit: true });
     });
-  });
+  }
   return links;
 }
 
@@ -87,25 +91,45 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     seen.add(id);
   }
 
-  // Links point at a step or group of this feature.
-  const links = flow.filter((l) => {
-    if (nodes.has(l.to)) return true;
+  /** Where a link is written: its `next:` entry, or the call that starts the group. */
+  const where = (l: Link) => {
+    if (l.call !== undefined) return at(l.from, "calls", l.call, "to");
     const n = nodes.get(l.from)!;
     const i = n.next !== "end" && n.next ? n.next.findIndex((x) => x.to === l.to) : -1;
-    const guess = closest(l.to, ids);
-    report({ ...at(l.from, "next", Math.max(i, 0), "to"), message: `${label(l.from)} goes next to "${l.to}", which is no step or group of this feature.`, hint: guess ? `Did you mean "${guess}"?` : `Ids: ${ids.join(", ")}.` });
-    return false;
+    return at(l.from, "next", Math.max(i, 0), "to");
+  };
+
+  // Links point at a step of this feature. A group is called, not linked to.
+  const links = flow.filter((l) => {
+    if (!nodes.has(l.to)) {
+      const guess = closest(l.to, ids);
+      report({ ...where(l), message: `${label(l.from)} goes next to "${l.to}", which is no step or group of this feature.`, hint: guess ? `Did you mean "${guess}"?` : `Ids: ${ids.join(", ")}.` });
+      return false;
+    }
+    if (l.call === undefined && !l.implicit && groupOf.has(l.to)) {
+      report({ ...where(l), message: `${label(l.from)} goes next to ${label(l.to)}: a group is called, not linked to.`, hint: `Remove this link and add "calls: - to: ${l.to}" to the step that starts it.` });
+      return false;
+    }
+    return true;
   });
+
+  // A called group is a function: it runs and returns, so nothing in it links out.
+  const calledGroups = new Set(links.filter((l) => l.call !== undefined).map((l) => l.to));
+  for (const l of links) {
+    const g = stepGroup.get(l.from);
+    if (l.implicit || l.call !== undefined || !g || !calledGroups.has(g) || stepGroup.get(l.to) === g) continue;
+    report({ ...where(l), message: `${label(l.from)} is in group "${g}", which is called like a function, but it links out to ${label(l.to)}.`, hint: "A called group returns to the step that called it. Link from that step instead." });
+  }
 
   // The graph the data moves through. A group has an entry (its id) and an exit, where its links leave from.
   const exit = (g: string) => `${g}#exit`;
-  const edges: { from: string; to: string; pass?: string[]; link?: Link }[] = [];
-  for (const l of links) edges.push({ from: groupOf.has(l.from) ? exit(l.from) : l.from, to: l.to, pass: l.implicit ? undefined : l.pass, link: l });
+  const edges: { from: string; to: string; pass?: string[]; link?: Link; call?: boolean }[] = [];
+  for (const l of links) edges.push({ from: groupOf.has(l.from) ? exit(l.from) : l.from, to: l.to, pass: l.implicit ? undefined : l.pass, link: l, call: l.call !== undefined });
   for (const g of groups) {
     // A group with in: hands its first step only its parameters.
     if (g.steps.length) edges.push({ from: g.id, to: g.steps[0], pass: g.in.names });
     const last = steps.find((s) => s.id === g.steps.at(-1));
-    if (last && !last.next) edges.push({ from: last.id, to: exit(g.id) });
+    if (last && !(last.next && !continues(last))) edges.push({ from: last.id, to: exit(g.id) });
   }
   const outs = (id: string): Avail | string[] => {
     if (id.endsWith("#exit")) {
@@ -113,9 +137,18 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
       return g.out.text ? "any" : [];
     }
     if (groupOf.has(id)) return [];
-    const s = nodes.get(id)!;
-    return s.out.names ?? (s.out.text ? "any" : []);
+    const s = nodes.get(id) as Step;
+    return join(s.out.names ? new Set(s.out.names) : s.out.text ? "any" : new Set(), returned(s));
   };
+  /** What the groups a step calls hand back to it, unless the call says nothing comes back. */
+  function returned(s: Step): Avail {
+    let got: Avail = new Set();
+    for (const call of s.calls ?? []) {
+      const g = call.group ? groupOf.get(call.group) : undefined;
+      if (g && call.effect !== "publish" && call.effect !== "write") got = join(got, g.out.names ?? (g.out.text ? "any" : []));
+    }
+    return got;
+  }
 
   // No loops: a step or group may not lead back to itself. Each loop is reported once, at the written link
   // that closes it, e.g. "get-additional-data → check-duplicate → get-additional-data".
@@ -137,9 +170,7 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
         const back = [...loop].reverse().map((p) => p.via!).find((x) => x.link && !x.link.implicit) ?? e;
         const l = back.link;
         const from = l?.from ?? named(id);
-        const n = nodes.get(from);
-        const i = l && n?.next && n.next !== "end" ? Math.max(0, n.next.findIndex((x) => x.to === l.to)) : undefined;
-        report({ ...(i === undefined ? at(from, "next") : at(from, "next", i, "to")), message: `The process loops: ${ids.join(" → ")}.`, hint: "A step or group may not lead back to itself. Describe a retry in the step's rules or in outcome:, or link forward to a new step." });
+        report({ ...(l ? where(l) : at(from, "next")), message: `The process loops: ${ids.join(" → ")}.`, hint: "A step or group may not lead back to itself. Describe a retry in the step's rules or in outcome:, or link forward to a new step." });
       } else if (!state.has(e.to)) visit(e.to);
     }
     path.pop();
@@ -158,7 +189,7 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
         grew = true;
       }
   }
-  for (const id of ids) if (!reached.has(id)) report({ ...at(id), message: `${label(id)} is never reached: nothing before it goes to it.`, hint: "Add it to an earlier step's or group's next:, or remove the next: that skips it." });
+  for (const id of ids) if (!reached.has(id)) report({ ...at(id), message: `${label(id)} is never reached: nothing before it goes to it.`, hint: "Add it to an earlier step's next:, call it from a step, or remove the next: that skips it." });
 
   // What is available at each node: the entry's payload, then everything handed on along every path to it.
   const availIn = new Map<string, Avail>([[start, new Set(c.entry)]]);
@@ -177,7 +208,8 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     for (const target of new Set(edges.map((e) => e.to))) {
       let a: Avail | undefined = target === start ? new Set(c.entry) : undefined;
       for (const e of edges.filter((x) => x.to === target)) {
-        const from = availOut(e.from);
+        // A call happens during the step: the group gets what the step has when it starts.
+        const from = e.call ? availIn.get(e.from) : availOut(e.from);
         if (from === undefined) continue;
         a = meet(a, e.pass ? new Set(e.pass) : from);
       }
@@ -210,12 +242,12 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     const l = e.link!;
     const n = nodes.get(l.from)!;
     const i = n.next !== "end" && n.next ? n.next.findIndex((x) => x.to === l.to) : 0;
-    const where = at(l.from, "next", i, "pass");
+    const spot = at(l.from, "next", i, "pass");
     const have = availOut(e.from);
     const takes = nodes.get(l.to)!.in.names;
     for (const name of l.pass!) {
-      if (have !== undefined && !has(have, name)) report({ ...where, message: `${label(l.from)} passes ${name} to "${l.to}", but it doesn't have it.`, hint: `It has: ${show(have)}.` });
-      if (takes && !takes.includes(name)) report({ ...where, message: `${label(l.from)} passes ${name} to "${l.to}", which doesn't take it in.`, hint: `"${l.to}" takes in: ${takes.join(", ") || "nothing"}. Add ${name} to its in:, or drop it from pass:.` });
+      if (have !== undefined && !has(have, name)) report({ ...spot, message: `${label(l.from)} passes ${name} to "${l.to}", but it doesn't have it.`, hint: `It has: ${show(have)}.` });
+      if (takes && !takes.includes(name)) report({ ...spot, message: `${label(l.from)} passes ${name} to "${l.to}", which doesn't take it in.`, hint: `"${l.to}" takes in: ${takes.join(", ") || "nothing"}. Add ${name} to its in:, or drop it from pass:.` });
     }
   }
 
@@ -243,17 +275,11 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     for (const name of n.out.names) if (!used.has(name)) report({ ...at(id, "out"), severity: "warning", message: `${label(id)} hands on ${name}, which nothing after it takes in.`, hint: "Add it to a later in:, or drop it from out:." });
   }
 
-  // emits: what a node says it publishes matches the calls of its steps.
-  for (const [id, n] of nodes) {
-    const own = groupOf.has(id) ? groupOf.get(id)!.steps.map((s) => steps.find((x) => x.id === s)!) : [steps.find((s) => s.id === id)!];
-    const calls = own.flatMap((st) => st.calls.map((call) => ({ st, call })));
-    n.emits.forEach((emit, i) => {
-      if (!calls.some(({ st, call }) => c.publishesTo(call, st, emit)))
-        report({ ...at(id, "emits", i), severity: "warning", message: `${label(id)} says it emits ${c.nameOf(emit)}, but none of its calls publishes it.`, hint: "Add a call to it in one of its steps, or drop it from emits:." });
+  // A group called with nothing coming back (publish or write) while it has an out: nobody gets it.
+  for (const st of steps)
+    st.calls.forEach((call, j) => {
+      const g = call.group ? groupOf.get(call.group) : undefined;
+      if (g?.out.names?.length && (call.effect === "publish" || call.effect === "write"))
+        report({ ...at(st.id, "calls", j), severity: "warning", message: `step "${st.id}" calls group "${g.id}" with effect ${call.effect}, so nothing comes back, but the group hands on ${g.out.names.join(", ")}.`, hint: "Drop effect: to get its out back, or drop the out from the group." });
     });
-    if (!n.emits.length) continue;
-    for (const { st, call } of calls)
-      if (c.publishes(call, st) && call.to && !n.emits.some((emit) => c.publishesTo(call, st, emit)))
-        report({ ...at(id, "emits"), severity: "warning", message: `${label(id)} publishes to ${c.nameOf(call.to)} (step "${st.id}"), which its emits: leaves out.`, hint: `Add it to emits:.` });
-  }
 }

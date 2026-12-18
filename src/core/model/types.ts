@@ -160,10 +160,15 @@ export interface Call {
   id: string;
   ref: string;
   to: Address | null;
+  /** Set when the call starts a group of this process: its id. Then `to` is null. */
+  group?: string;
   targetKind?: EntityKind;
   sends?: string;
   gets?: string;
-  /** As declared; when absent, Emits guesses it from the target. */
+  /**
+   * As declared; when absent, Emits guesses it from the target. On a call to a group, `publish` or `write`
+   * says nothing comes back: the group's `out` is not handed on to the caller.
+   */
   effect?: Effect;
   missing?: Missing;
   line: number;
@@ -175,10 +180,12 @@ export interface Payload {
   names?: string[];
 }
 
-/** A link in the process flow, from a step or group to the step or group that runs next. */
+/** A link in the process flow, from a step or group to the step or group that runs next, or from a step to a group it calls. */
 export interface Link {
   from: string;
   to: string;
+  /** Set when the step calls the group `to`, by this index in its `calls`. The group returns to the step. */
+  call?: number;
   when?: string;
   /** What goes along the link: as written, or the sender's whole out. */
   pass?: string[];
@@ -191,7 +198,6 @@ export interface FlowNode {
   id: string;
   in: Payload;
   out: Payload;
-  emits: Address[];
   /** As written: links, end, or nothing (the item after it runs next). */
   next?: { to: string; when?: string; pass?: string[]; line: number }[] | "end";
   line: number;
@@ -215,8 +221,8 @@ export interface Group extends FlowNode {
   /** Settled; may be exported to a function of the service. */
   final: boolean;
   /**
-   * The service function with this group's id, if there is one: `same` when its steps, in, out and
-   * emits match, so the group could be replaced by a call to it; otherwise what differs.
+   * The service function with this group's id, if there is one: `same` when its steps, in and out
+   * match, so the group could be replaced by a call to it; otherwise what differs.
    */
   swap?: { fn: Address; same: boolean; differs: string[] };
   /** Step ids, in order. */
