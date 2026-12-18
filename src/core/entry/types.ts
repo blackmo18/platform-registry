@@ -52,5 +52,5 @@ export interface EntryKind<V, P extends Protocol = Protocol> {
 
 /** The parts of an EntryPoint every protocol fills the same way when its contract is missing. */
 export const unresolved = (protocol: Protocol, ref: string, badge: string, label: string, missing: Missing): EntryPoint => ({
-  protocol, ref, badge, label, missing, rows: [], input: [], output: [], errors: [], inputTitle: "Inputs", outputTitle: "Outputs", reply: "none", outcome: [],
+  protocol, ref, badge, label, missing, rows: [], input: [], output: [], errors: [], inputTitle: "Inputs", outputTitle: "Outputs", reply: "none", repeats: false, outcome: [],
 });

@@ -95,16 +95,18 @@ export function featureBrief(m: Model, address: Address): Brief {
   // ---- Scenarios: what to check ----
   const success = f.entry.rows.find(([k]) => k === "Success")?.[1];
   const effects = f.emits.map((e) => e.label);
-  scenarios.push({ kind: "happy-path", text: `${f.entry.label}: a valid ${f.entry.protocol === "message" ? "message" : f.entry.protocol === "schedule" ? "run" : "request"} ${success ? `gets ${success}` : "completes"}${effects.length ? `, and the feature ${effects.join(", ")}` : ""}.` });
+  scenarios.push({ kind: "happy-path", text: `${f.entry.label}: ${f.entry.reply === "response" ? `a valid request ${success ? `gets ${success}` : "gets its response"}` : "a run with valid input completes"}${effects.length ? `, and the feature ${effects.join(", ")}` : ""}.` });
 
   const stepsMentioning = (code: string) => f.steps.filter((st) => answersOf(st).has(code));
-  if (f.entry.protocol === "http") {
-    for (const [code, why] of f.entry.errors) {
+  // Status checks apply to any entry whose contract answers with status codes, whatever its protocol.
+  const statusErrors = f.entry.errors.filter(([code]) => /^[45]\d\d$/.test(code));
+  if (statusErrors.length) {
+    for (const [code, why] of statusErrors) {
       const by = stepsMentioning(code);
       scenarios.push({ kind: "error", text: `${code} when ${why}.${by.length ? ` Produced by: ${by.map((x) => x.id).join(", ")}.` : ""}` });
       if (!by.length) gaps.push({ kind: "error-not-produced", text: `The contract lists ${code} (${why}), but no step says when it happens.`, at: f.entry.source?.file });
     }
-    const declared = new Set(f.entry.errors.map(([c]) => c));
+    const declared = new Set(statusErrors.map(([c]) => c));
     for (const st of f.steps)
       for (const code of answersOf(st))
         if (!declared.has(code)) gaps.push({ kind: "error-not-in-contract", text: `Step "${st.id}" says ${code}, but the contract does not list it as a response, so clients are not told about it.`, at: `#process:${st.id}` });
@@ -129,7 +131,7 @@ export function featureBrief(m: Model, address: Address): Brief {
 
   const outcome = f.outcome ?? [];
   for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
-  if (f.entry.reply === "none" && f.entry.protocol !== "schedule" && !outcome.some(([k]) => /idempot/i.test(k)))
+  if (f.entry.repeats && !outcome.some(([k]) => /idempot/i.test(k)))
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });
 
   // ---- Gaps in the design ----
@@ -143,8 +145,7 @@ export function featureBrief(m: Model, address: Address): Brief {
     if (separate)
       gaps.push({ kind: "dual-write", text: `It ${dbWrites.map((w) => w.label).join(", ")} and ${publishes.map((p) => p.label).join(", ")} in separate steps, and no step mentions an outbox or a shared transaction. A crash between them leaves one without the other.` });
   }
-  if (f.entry.protocol === "http")
-    for (const [code] of f.entry.errors)
+  for (const [code] of statusErrors)
       for (const st of stepsMentioning(code)) {
         const earlier = stepsBefore(f, st.id);
         const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step)));

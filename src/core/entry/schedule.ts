@@ -81,7 +81,7 @@ export const schedule: EntryKind<z.infer<typeof value>, "schedule"> = {
       rows: [[v.cron ? "Cron" : "Every", v.cron ?? v.every ?? ""], ["Runs", when], ["Time zone", v.timezone ?? "UTC"]],
       input: [], output: [], errors: [], inputTitle: "No input", outputTitle: "No reply",
       contractNote: "A scheduled job has no request: the clock starts it.",
-      reply: "none", outcome: [],
+      reply: "none", repeats: false, outcome: [],
     };
   },
 };

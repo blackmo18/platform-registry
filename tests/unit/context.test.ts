@@ -57,6 +57,12 @@ describe("feature brief (npm run context)", async () => {
     expect(kinds(featureBrief(v, "school/roster/sync-student"))).toContain("no-idempotency");
   });
 
+  it("asks for idempotency only where the entry says a start can repeat, never by protocol name", () => {
+    const repeats = Object.values(m.entities).filter((e) => e.kind === "feature").map((f) => [f.entry.badge, f.entry.repeats] as const);
+    expect(repeats.filter(([badge]) => badge === "Schedule").every(([, r]) => !r)).toBe(true);
+    expect(kinds(featureBrief(m, "fees/reconciliation/nightly-reconcile"))).not.toContain("no-idempotency");
+  });
+
   it("renders Markdown with the checklist and the gaps, and refuses an address that is not a feature", () => {
     const md = briefMarkdown(b);
     expect(md).toContain("## What to check (acceptance criteria prompts)");

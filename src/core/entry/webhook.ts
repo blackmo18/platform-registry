@@ -30,7 +30,7 @@ export const webhook: EntryKind<z.infer<typeof value>, "webhook"> = {
       input: op.input, output: [], errors: op.errors, inputTitle: "Webhook payload", outputTitle: "No reply",
       contractNote: "The payload is the operation's request body in the service contract (OpenAPI).", source: op.source,
       reference: referenceTo(op, ctx),
-      reply: "none",
+      reply: "none", repeats: true,
       outcome: [["Reply", op.ok ?? "—"], ...(v.signature ? [["Signature", v.signature] as [string, string]] : []), ...(v["sender-retries"] ? [["Sender retries", v["sender-retries"]] as [string, string]] : [])],
     };
   },

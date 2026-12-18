@@ -32,7 +32,7 @@ export const grpc: EntryKind<string, "grpc"> = {
       rows: [["Service", rpc.service], ["Method", rpc.method], ["Full name", rpc.fullName], ["Request", `${rpc.clientStream ? "stream " : ""}${rpc.request}`], ["Response", `${rpc.serverStream ? "stream " : ""}${rpc.response}`], ["Streaming", streaming(rpc)]],
       input: rpc.input, output: rpc.output, errors: [], inputTitle: `${rpc.request} fields`, outputTitle: `${rpc.response} fields`,
       contractNote: "From the service's .proto file. Edit it to change the messages.", source: { file: rpc.file, line: rpc.line },
-      reply: "response", outcome: [],
+      reply: "response", repeats: false, outcome: [],
     };
   },
   unused(used, ctx) {

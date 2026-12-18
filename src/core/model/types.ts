@@ -135,6 +135,8 @@ export interface EntryPoint {
   missing?: Missing;
   /** Whether the caller gets a response back. One-way entries show an Outcome instead. */
   reply: "response" | "none";
+  /** Whether the same start can arrive more than once (a redelivered message, a retried call or webhook), so the feature needs an idempotency key. */
+  repeats: boolean;
   /** Outcome rows the contract already says, e.g. the SQS dead-letter queue or the 202 status. */
   outcome: [string, string][];
 }

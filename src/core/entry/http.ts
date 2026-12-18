@@ -18,7 +18,7 @@ export const http: EntryKind<string, "http"> = {
       input: op.input, output: op.output, errors: op.errors, inputTitle: "Request fields", outputTitle: "Response fields",
       contractNote: "From the service contract (OpenAPI). Edit the contract file to change it.", source: op.source,
       reference: referenceTo(op, ctx),
-      reply, outcome: reply === "none" && op.ok ? [["Reply", op.ok]] : [],
+      reply, repeats: reply === "none", outcome: reply === "none" && op.ok ? [["Reply", op.ok]] : [],
     };
   },
   unused(used, ctx) {
