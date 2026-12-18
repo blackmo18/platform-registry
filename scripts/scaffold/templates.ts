@@ -1,0 +1,119 @@
+import path from "node:path";
+import { kindOf, type Address } from "../../src/core/address";
+import { ENTRY_KINDS } from "../../src/core/entry";
+import { API_VERSION } from "../../src/core/model/schemas";
+import { toYaml } from "./yaml";
+
+export const words = (id: string) => id.split("-");
+const capital = (w: string) => w[0].toUpperCase() + w.slice(1);
+export const title = (id: string) => words(id).map(capital).join(" ");
+export const pascal = (id: string) => words(id).map(capital).join("");
+export const camel = (id: string) => pascal(id)[0].toLowerCase() + pascal(id).slice(1);
+
+/** A new entity file: the editor's schema header, then the YAML. */
+export function withHeader(root: string, rel: string, kind: string, body: string): string {
+  const schema = path.relative(path.dirname(path.join(root, rel)), path.join(root, "..", "schema", `${kind}.schema.json`));
+  return `# yaml-language-server: $schema=${schema.split(path.sep).join("/")}\n${body}`;
+}
+
+export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: "0.1.0", name });
+
+/** How the feature starts: one of these, from src/core/entry. */
+const ENTRY_TEMPLATE =
+  "entry:\n" +
+  "  http: TODO-operationId   # an operationId in ../api.openapi.yaml, or one of:\n" +
+  Object.values(ENTRY_KINDS).filter((k) => k.protocol !== "http").map((k) => `  # ${k.example}\n`).join("") +
+  "# For a one-way entry (message, schedule, webhook), say how it is answered:\n" +
+  "# outcome:\n" +
+  "#   ack: after <step-or-group-id> # or on-receive, on-success\n" +
+  "#   retry: { attempts: 3, backoff: 30s }\n" +
+  "#   dead-letter: res/<queue-id>\n" +
+  "#   idempotency: <input field>\n";
+
+/** The process: one step, with the optional flow keys shown as comments (see "Process flow" in the guide). */
+const PROCESS_TEMPLATE =
+  "processes:\n" +
+  "  - id: validate-input\n" +
+  "    kind: validation\n" +
+  "    label: Validate input\n" +
+  "    does: Checks the request.\n" +
+  "    in: [request]          # a list is checked against what comes before; a plain string is just a note\n" +
+  "    out: [ValidRequest]\n" +
+  "    # emits: [res/<topic-id>]   # events or messages this step publishes\n" +
+  "    # next:                     # leave out to go to the item below; or `end`\n" +
+  "    #   - to: <step-or-group-id>\n" +
+  "    #     when: <condition>\n" +
+  "    #     pass: [ValidRequest]\n" +
+  "  # A group works like a function: in: is what it takes, out: what it returns. Only steps link\n" +
+  "  # onward (next:); a group may only say next: end. final: true lets npm run export copy it to a function.\n" +
+  "  # - group: Get additional data\n" +
+  "  #   id: get-additional-data\n" +
+  "  #   in: [ValidRequest]\n" +
+  "  #   out: [Record]\n" +
+  "  #   steps: []\n";
+
+/** The template for an entity, with TODOs for what only its author knows. */
+export function body(address: Address): string {
+  const kind = kindOf(address)!;
+  const id = address.split("/").pop()!;
+  const head = toYaml(headerOf(kind, id));
+  switch (kind) {
+    case "platform": return `${head}owner: TODO team\ndescription: What this platform is for.\n`;
+    case "service": return `${head}facing: internal\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\n`;
+    case "feature":
+      return `${head}summary: What this feature does.\n${ENTRY_TEMPLATE}${PROCESS_TEMPLATE}`;
+    case "function":
+      return `${head}type: util\nvisibility: public\nessential: false\ndescription: What this function does.\nsignature:\n  input:\n    - { name: value, type: string }\n  output:\n    - { name: ok, type: boolean }\n`;
+    case "library": return `${head}module: "@example/${id}"\nowner: TODO team\ndescription: What this library holds.\n`;
+    case "resource": return `${head}type: database\ndetail: TODO\nowner: TODO team\n`;
+    case "client": return `${head}detail: TODO\nuses:\n  - to: TODO-platform/TODO-service\n    how: HTTPS\n`;
+    default: throw new Error(`There is no file for a ${kind}.`);
+  }
+}
+
+export const asyncApiSkeleton = (service: string) => `# Message contracts of ${service} (AsyncAPI 3). Each channel is an event: ${service}/ev/<channel>.
+asyncapi: 3.0.0
+info:
+  title: ${title(service.split("/")[1])} events
+  version: 0.1.0
+channels:
+  todo-happened:
+    address: todo.happened
+    description: When this message is sent.
+    messages:
+      happened:
+        $ref: "#/components/messages/TodoHappened"
+    bindings:
+      kafka: {}   # or sqs, sns, amqp, googlepubsub, nats, mqtt, ws…
+operations:
+  sendTodoHappened:
+    action: send   # receive, when this service consumes it
+    channel:
+      $ref: "#/channels/todo-happened"
+components:
+  messages:
+    TodoHappened:
+      payload:
+        type: object
+        properties:
+          id:
+            type: string
+`;
+
+export const protoSkeleton = (name: string) => `// gRPC contract. A feature starts from an rpc with entry: { grpc: ${pascal(name)}.TodoMethod }
+syntax = "proto3";
+
+package todo.v1;
+
+service ${pascal(name)} {
+  rpc TodoMethod (TodoRequest) returns (TodoResponse);
+}
+
+message TodoRequest {
+  string id = 1;
+}
+
+message TodoResponse {
+  string id = 1;
+}
+`;

@@ -1,0 +1,647 @@
+{
+  "title": "Platform Registry feature",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "kebab-case; must match the file or folder name"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this file; bump it when the file changes"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown on boxes and cards"
+    },
+    "kind": {
+      "type": "string",
+      "const": "feature"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the feature does, in a sentence"
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "http": {
+          "type": "string",
+          "minLength": 1,
+          "description": "operationId in the service's api.openapi.yaml"
+        },
+        "grpc": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z_][\\w]*\\.)+[A-Za-z_]\\w*$",
+          "description": "Service.Method of an rpc in a .proto file in the service folder"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service"
+        },
+        "schedule": {
+          "type": "object",
+          "properties": {
+            "cron": {
+              "description": "Five-field cron: minute hour day-of-month month day-of-week",
+              "type": "string"
+            },
+            "every": {
+              "description": "A fixed interval instead of cron: a number and s, m, h or d, e.g. 15m",
+              "type": "string",
+              "pattern": "^\\d+(?:s|m|h|d)$"
+            },
+            "timezone": {
+              "description": "IANA time zone the cron is read in, e.g. Europe/London. Default UTC",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Started by the clock: exactly one of cron or every"
+        },
+        "webhook": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "minLength": 1,
+              "description": "operationId of the receiving endpoint in the service's api.openapi.yaml"
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Who pushes it: a name, or the address of a service, resource or client"
+            },
+            "event": {
+              "description": "The sender's event type, e.g. payment_intent.succeeded",
+              "type": "string",
+              "minLength": 1
+            },
+            "signature": {
+              "description": "How the request is proven to come from the sender, e.g. Stripe-Signature (HMAC-SHA256)",
+              "type": "string",
+              "minLength": 1
+            },
+            "sender-retries": {
+              "description": "What the sender does when we do not answer 2xx",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "operation",
+            "from"
+          ],
+          "additionalProperties": false,
+          "description": "Another system pushes to one of our endpoints"
+        }
+      },
+      "additionalProperties": false,
+      "description": "How the feature is started: exactly one of http, grpc, message, schedule, webhook"
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "ack": {
+          "description": "When the message is acknowledged: on-receive, on-success, or after <step-or-group-id> (after a group: once its last step is done)",
+          "type": "string",
+          "pattern": "^(?:on-receive|on-success|after [a-z0-9]+(?:[-_][a-z0-9]+)*)$"
+        },
+        "retry": {
+          "description": "{ attempts, backoff? }: how often a failed run is tried again, and how far apart (500ms, 30s, 15m, 2h, 1d)",
+          "type": "object",
+          "properties": {
+            "attempts": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Tries after the first; 0 means never retried"
+            },
+            "backoff": {
+              "description": "Wait between tries",
+              "type": "string",
+              "pattern": "^\\d+(?:ms|s|m|h|d)$"
+            }
+          },
+          "required": [
+            "attempts"
+          ],
+          "additionalProperties": false
+        },
+        "dead-letter": {
+          "description": "A queue or topic resource that failed messages go to",
+          "type": "string",
+          "minLength": 1
+        },
+        "idempotency": {
+          "description": "The payload field that makes a repeat delivery harmless",
+          "type": "string",
+          "minLength": 1
+        },
+        "overlap": {
+          "description": "Schedules: what happens if the last run is still going",
+          "type": "string",
+          "enum": [
+            "skip",
+            "queue",
+            "allow"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "How a one-way entry (message, webhook, schedule) is acknowledged, retried and dead-lettered"
+    },
+    "processes": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "description": "Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "validation",
+                  "transform",
+                  "processing",
+                  "integration",
+                  "persistence",
+                  "messaging",
+                  "response"
+                ],
+                "description": "Sets the step's colour and icon"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Short verb phrase, e.g. Check school"
+              },
+              "does": {
+                "description": "One sentence on what happens",
+                "type": "string"
+              },
+              "in": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][\\w.-]*$"
+                    }
+                  }
+                ],
+                "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+              },
+              "out": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][\\w.-]*$"
+                    }
+                  }
+                ],
+                "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+              },
+              "emits": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+                },
+                "description": "Events, topics or queues this publishes as it runs"
+              },
+              "next": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "end"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "to": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                          "description": "Id of the step or group that runs next"
+                        },
+                        "when": {
+                          "description": "The condition for taking this link, in a phrase; shown on the line",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "pass": {
+                          "description": "What goes along this link; defaults to everything in the sender's out",
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][\\w.-]*$"
+                          }
+                        }
+                      },
+                      "required": [
+                        "to"
+                      ],
+                      "additionalProperties": false,
+                      "description": "A link to the step or group that runs next"
+                    }
+                  }
+                ],
+                "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one"
+              },
+              "rules": {
+                "description": "Business rules the step enforces",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "map": {
+                "description": "Field mappings, from → to",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Source field or expression"
+                    },
+                    "to": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Target field"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "calls": {
+                "description": "Everything the step calls",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Defaults to the last segment of `to`",
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What is called: a resource, service, feature, function or event"
+                    },
+                    "sends": {
+                      "description": "What goes out: a query, request or message, in a line",
+                      "type": "string"
+                    },
+                    "gets": {
+                      "description": "What comes back, including failures",
+                      "type": "string"
+                    },
+                    "effect": {
+                      "description": "What the call does, for the feature's Emits. Guessed from the target when left out.",
+                      "type": "string",
+                      "enum": [
+                        "publish",
+                        "write",
+                        "read",
+                        "call"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false,
+            "description": "A step"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The title of the box these steps are drawn in"
+              },
+              "id": {
+                "description": "Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working",
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+              },
+              "description": {
+                "description": "Shown on the box, under its title",
+                "type": "string",
+                "minLength": 1
+              },
+              "in": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][\\w.-]*$"
+                    }
+                  }
+                ],
+                "description": "What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+              },
+              "out": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][\\w.-]*$"
+                    }
+                  }
+                ],
+                "description": "What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+              },
+              "emits": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+                },
+                "description": "Events, topics or queues this publishes as it runs"
+              },
+              "next": {
+                "description": "Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on",
+                "type": "string",
+                "const": "end"
+              },
+              "final": {
+                "description": "Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export",
+                "type": "boolean"
+              },
+              "steps": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                      "description": "Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "validation",
+                        "transform",
+                        "processing",
+                        "integration",
+                        "persistence",
+                        "messaging",
+                        "response"
+                      ],
+                      "description": "Sets the step's colour and icon"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Short verb phrase, e.g. Check school"
+                    },
+                    "does": {
+                      "description": "One sentence on what happens",
+                      "type": "string"
+                    },
+                    "in": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][\\w.-]*$"
+                          }
+                        }
+                      ],
+                      "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                    },
+                    "out": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][\\w.-]*$"
+                          }
+                        }
+                      ],
+                      "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                    },
+                    "emits": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+                      },
+                      "description": "Events, topics or queues this publishes as it runs"
+                    },
+                    "next": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "end"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "to": {
+                                "type": "string",
+                                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                                "description": "Id of the step or group that runs next"
+                              },
+                              "when": {
+                                "description": "The condition for taking this link, in a phrase; shown on the line",
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "pass": {
+                                "description": "What goes along this link; defaults to everything in the sender's out",
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][\\w.-]*$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "to"
+                            ],
+                            "additionalProperties": false,
+                            "description": "A link to the step or group that runs next"
+                          }
+                        }
+                      ],
+                      "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one"
+                    },
+                    "rules": {
+                      "description": "Business rules the step enforces",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "map": {
+                      "description": "Field mappings, from → to",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Source field or expression"
+                          },
+                          "to": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Target field"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "calls": {
+                      "description": "Everything the step calls",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "description": "Defaults to the last segment of `to`",
+                            "type": "string",
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "What is called: a resource, service, feature, function or event"
+                          },
+                          "sends": {
+                            "description": "What goes out: a query, request or message, in a line",
+                            "type": "string"
+                          },
+                          "gets": {
+                            "description": "What comes back, including failures",
+                            "type": "string"
+                          },
+                          "effect": {
+                            "description": "What the call does, for the feature's Emits. Guessed from the target when left out.",
+                            "type": "string",
+                            "enum": [
+                              "publish",
+                              "write",
+                              "read",
+                              "call"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A step"
+                },
+                "description": "The steps drawn in this box"
+              }
+            },
+            "required": [
+              "group",
+              "steps"
+            ],
+            "additionalProperties": false,
+            "description": "A named group of steps, drawn in one box"
+          }
+        ]
+      },
+      "description": "Steps in order; a step or a named group of steps"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "summary",
+    "entry",
+    "processes"
+  ],
+  "additionalProperties": false
+}

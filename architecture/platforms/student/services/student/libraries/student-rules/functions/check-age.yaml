@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../../../../../schema/function.schema.json
+apiVersion: registry/v1
+kind: function
+id: check-age
+version: 1.0.0
+name: checkAge
+type: function
+visibility: public
+description: Checks a student's age against the school's allowed range.
+signature:
+  input:
+    - name: age
+      type: integer
+    - name: schoolType
+      type: string
+  output:
+    - name: ok
+      type: boolean
+  throws:
+    - AGE_OUT_OF_RANGE

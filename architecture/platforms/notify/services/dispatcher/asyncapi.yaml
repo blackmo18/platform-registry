@@ -1,0 +1,81 @@
+# Message contracts of the dispatcher (AsyncAPI 3).
+asyncapi: 3.0.0
+info:
+  title: Dispatcher messages
+  version: 1.0.0
+servers:
+  sqs:
+    host: sqs.eu-west-1.amazonaws.com
+    protocol: sqs
+  bus:
+    host: events.eu-west-1.amazonaws.com
+    protocol: eventbridge
+channels:
+  notify-inbox:
+    address: notify-inbox
+    title: notify-inbox
+    description: Notice requests from any platform.
+    messages:
+      request:
+        $ref: "#/components/messages/NoticeRequest"
+    bindings:
+      sqs:
+        queue:
+          name: notify-inbox
+          redrivePolicy:
+            deadLetterQueue:
+              name: notify-dlq
+            maxReceiveCount: 3
+  notice-requested:
+    address: notice-bus
+    title: notice-requested
+    description: One notice to send on one channel.
+    servers:
+      - $ref: "#/servers/bus"
+    messages:
+      requested:
+        $ref: "#/components/messages/NoticeRequested"
+operations:
+  receiveRequest:
+    action: receive
+    channel:
+      $ref: "#/channels/notify-inbox"
+  putNotice:
+    action: send
+    channel:
+      $ref: "#/channels/notice-requested"
+components:
+  messages:
+    NoticeRequest:
+      name: NoticeRequest
+      payload:
+        type: object
+        required: [requestId, audience, template]
+        properties:
+          requestId:
+            type: string
+            format: uuid
+          audience:
+            type: string
+            description: a student id, or a team such as finance
+          template:
+            type: string
+          data:
+            type: object
+            x-type: Record<string, string>
+    NoticeRequested:
+      name: NoticeRequested
+      payload:
+        type: object
+        required: [noticeId, channel, to, body]
+        properties:
+          noticeId:
+            type: string
+            format: uuid
+          channel:
+            type: string
+            description: email · sms
+          to:
+            type: string
+          body:
+            type: string

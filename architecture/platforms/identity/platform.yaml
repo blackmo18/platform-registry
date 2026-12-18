@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schema/platform.schema.json
+apiVersion: registry/v1
+kind: platform
+id: identity
+version: 1.0.0
+name: Identity Platform
+code: PLT-IDN-003
+owner: Security team
+repo: github.com/example-org/identity
+description: Sign-in, tokens and staff roles for every internal app.

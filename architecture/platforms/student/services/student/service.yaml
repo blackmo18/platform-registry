@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: student
+version: 1.0.0
+name: Student Service
+code: SVC-STU
+facing: client
+owner: Platform team
+runtime: Node 22 · Fastify
+repo: github.com/example-org/student-platform/services/student
+description: "Owns the student record: registration, lookup and filtered listing."
+uses:
+  - to: student-db
+    how: read / write
+  - to: school-cache
+    how: get / set school
+  - to: school/schools
+    how: GET /schools
+  - to: identity/auth
+    how: verify staff token
+  - to: student-events
+    how: publish

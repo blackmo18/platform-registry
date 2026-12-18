@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info:
+  title: Auth Service API
+  version: 1.0.0
+paths:
+  /introspect:
+    post:
+      operationId: verifyAuth
+      summary: Verify token
+      description: Says whether a token is valid and which roles it carries.
+      x-auth: Client credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  description: required
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active:
+                    type: boolean
+                  sub:
+                    type: string
+                    description: user id
+                  roles:
+                    type: array
+                    items:
+                      type: string
+        "401":
+          description: Bad client credentials

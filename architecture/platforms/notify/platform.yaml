@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schema/platform.schema.json
+apiVersion: registry/v1
+kind: platform
+id: notify
+version: 1.0.0
+name: Notifications Platform
+code: PLT-NOT-004
+owner: Platform team
+repo: github.com/example-org/notify
+description: Sends emails and text messages for every other platform. Requests come in on a queue, fan out over EventBridge to one worker per channel, and delivery receipts come back by webhook.

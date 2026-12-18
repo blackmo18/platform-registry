@@ -1,0 +1,259 @@
+import { closest } from "../text";
+import type { Address } from "../address";
+import type { Call, Diagnostic, FlowNode, Group, Link, Step } from "./types";
+
+/**
+ * The process flow of a feature: which step or group runs after which, and whether what each one takes
+ * in is handed to it. Pure: positions and reporting come from the caller.
+ *
+ * - With no `next:`, a node flows to the item after it: the next step in its group, or, from a group's
+ *   last step, out of the group. A group, or a step outside any group, flows to the next item in
+ *   `processes`. The last item ends the process.
+ * - `next:` replaces that with its own links, or `end`.
+ * - A link to a group enters at its first step; a link from a group leaves once its steps are done.
+ * - A group is a block, like a function. With `in:` its steps see only what it takes in (its
+ *   parameters). With `out:` what goes on after it is what was there before it, plus what it hands on
+ *   (its return value); what its steps made along the way stays inside. Without them it is see-through.
+ */
+
+type Position = { file: string; line: number; col: number };
+type Report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void;
+
+export interface FlowContext {
+  /** Top-level items of `processes`, in order: step ids and group ids. */
+  items: string[];
+  groups: Group[];
+  steps: Step[];
+  /** What the entry hands the first item: request or message, and its field names. */
+  entry: string[];
+  /** Where a node, or a key of it, is written. */
+  at: (node: string, ...path: (string | number)[]) => Position;
+  report: Report;
+  /** Does this call publish what `emit` names (the event itself, or the queue or topic carrying it)? */
+  publishesTo: (call: Call, step: Step, emit: Address) => boolean;
+  /** Does this call publish anything? */
+  publishes: (call: Call, step: Step) => boolean;
+  nameOf: (a: Address) => string;
+}
+
+/** Every link of the process: written ones, and the ones implied by the order of the list. */
+export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] {
+  const links: Link[] = [];
+  const groupOf = new Map(groups.map((g) => [g.id, g]));
+  const written = (n: FlowNode) => {
+    if (n.next === "end") return true;
+    if (!n.next) return false;
+    for (const l of n.next) links.push({ from: n.id, to: l.to, when: l.when, pass: l.pass, implicit: false });
+    return true;
+  };
+  items.forEach((id, i) => {
+    const g = groupOf.get(id);
+    const after = items[i + 1];
+    const node = g ?? steps.find((s) => s.id === id)!;
+    // A group whose last step leaves with its own next: never finishes, so it hands nothing on in order.
+    const last = g ? steps.find((s) => s.id === g.steps.at(-1)) : undefined;
+    if (!written(node) && after && !last?.next) links.push({ from: id, to: after, implicit: true });
+    if (!g) return;
+    // Inside a group: each step flows to the next one; the last one hands back to the group.
+    g.steps.forEach((sid, k) => {
+      const st = steps.find((s) => s.id === sid)!;
+      if (!written(st) && g.steps[k + 1]) links.push({ from: sid, to: g.steps[k + 1], implicit: true });
+    });
+  });
+  return links;
+}
+
+/** A set of payload names, or "anything" when an unchecked (free-text) out lies on the way. */
+type Avail = Set<string> | "any";
+const meet = (a: Avail | undefined, b: Avail): Avail => (a === undefined ? b : a === "any" ? b : b === "any" ? a : new Set([...a].filter((x) => b.has(x))));
+const join = (a: Avail, add: Avail | string[]): Avail => (a === "any" || add === "any" ? "any" : new Set([...a, ...add]));
+const has = (a: Avail | undefined, name: string) => a === "any" || !!a?.has(name);
+const same = (a: Avail | undefined, b: Avail) => a !== undefined && (a === "any" ? b === "any" : b !== "any" && a.size === b.size && [...a].every((x) => b.has(x)));
+const show = (a: Avail | undefined) => (a === "any" ? "anything" : a?.size ? [...a].join(", ") : "nothing");
+
+/** Checks the flow: links point at real nodes, every node is reached, and what each one takes in is handed to it. */
+export function checkFlow(c: FlowContext, flow: Link[]) {
+  const { groups, steps, report, at } = c;
+  const nodes = new Map<string, FlowNode>([...groups.map((g): [string, FlowNode] => [g.id, g]), ...steps.map((s): [string, FlowNode] => [s.id, s])]);
+  const ids = [...nodes.keys()];
+  const groupOf = new Map(groups.map((g) => [g.id, g]));
+  const stepGroup = new Map(steps.filter((s) => s.group).map((s) => [s.id, s.group!]));
+  const label = (id: string) => (groupOf.has(id) ? `group "${id}"` : `step "${id}"`);
+
+  // Ids: unique across steps and groups.
+  const seen = new Set<string>();
+  for (const id of [...groups.map((g) => g.id), ...steps.map((s) => s.id)]) {
+    if (seen.has(id)) report({ ...at(id, "id"), message: `Id "${id}" is used by more than one step or group in this feature.`, hint: "Steps and groups share one set of ids, so next: can name either. Rename one of them." });
+    seen.add(id);
+  }
+
+  // Links point at a step or group of this feature.
+  const links = flow.filter((l) => {
+    if (nodes.has(l.to)) return true;
+    const n = nodes.get(l.from)!;
+    const i = n.next !== "end" && n.next ? n.next.findIndex((x) => x.to === l.to) : -1;
+    const guess = closest(l.to, ids);
+    report({ ...at(l.from, "next", Math.max(i, 0), "to"), message: `${label(l.from)} goes next to "${l.to}", which is no step or group of this feature.`, hint: guess ? `Did you mean "${guess}"?` : `Ids: ${ids.join(", ")}.` });
+    return false;
+  });
+
+  // The graph the data moves through. A group has an entry (its id) and an exit, where its links leave from.
+  const exit = (g: string) => `${g}#exit`;
+  const edges: { from: string; to: string; pass?: string[]; link?: Link }[] = [];
+  for (const l of links) edges.push({ from: groupOf.has(l.from) ? exit(l.from) : l.from, to: l.to, pass: l.implicit ? undefined : l.pass, link: l });
+  for (const g of groups) {
+    // A group with in: hands its first step only its parameters.
+    if (g.steps.length) edges.push({ from: g.id, to: g.steps[0], pass: g.in.names });
+    const last = steps.find((s) => s.id === g.steps.at(-1));
+    if (last && !last.next) edges.push({ from: last.id, to: exit(g.id) });
+  }
+  const outs = (id: string): Avail | string[] => {
+    if (id.endsWith("#exit")) {
+      const g = groupOf.get(id.slice(0, -5))!;
+      return g.out.text ? "any" : [];
+    }
+    if (groupOf.has(id)) return [];
+    const s = nodes.get(id)!;
+    return s.out.names ?? (s.out.text ? "any" : []);
+  };
+
+  // No loops: a step or group may not lead back to itself. Each loop is reported once, at the written link
+  // that closes it, e.g. "get-additional-data → check-duplicate → get-additional-data".
+  const state = new Map<string, "open" | "done">();
+  const path: { id: string; via?: (typeof edges)[number] }[] = [];
+  const named = (id: string) => id.replace(/#exit$/, "");
+  const visit = (id: string) => {
+    state.set(id, "open");
+    path.push({ id });
+    for (const e of edges.filter((x) => x.from === id)) {
+      path[path.length - 1].via = e;
+      if (state.get(e.to) === "open") {
+        const loop = path.slice(path.findIndex((p) => p.id === e.to));
+        // Said at the level written: a step inside a group on the loop is shown as its group.
+        const onLoop = new Set(loop.map((p) => named(p.id)));
+        const shown = (x: string) => (stepGroup.has(x) && onLoop.has(stepGroup.get(x)!) ? stepGroup.get(x)! : named(x));
+        const ids = [...loop.map((p) => shown(p.id)).filter((x, i, all) => x !== all[i - 1]), shown(e.to)];
+        // Blame a written link of the loop: the last one, which is the one that goes back.
+        const back = [...loop].reverse().map((p) => p.via!).find((x) => x.link && !x.link.implicit) ?? e;
+        const l = back.link;
+        const from = l?.from ?? named(id);
+        const n = nodes.get(from);
+        const i = l && n?.next && n.next !== "end" ? Math.max(0, n.next.findIndex((x) => x.to === l.to)) : undefined;
+        report({ ...(i === undefined ? at(from, "next") : at(from, "next", i, "to")), message: `The process loops: ${ids.join(" → ")}.`, hint: "A step or group may not lead back to itself. Describe a retry in the step's rules or in outcome:, or link forward to a new step." });
+      } else if (!state.has(e.to)) visit(e.to);
+    }
+    path.pop();
+    state.set(id, "done");
+  };
+  for (const id of [c.items[0], ...ids]) if (id && !state.has(id)) visit(id);
+
+  // Reachable from the first item.
+  const start = c.items[0];
+  const reached = new Set<string>([start]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of edges)
+      if (reached.has(e.from) && !reached.has(e.to)) {
+        reached.add(e.to);
+        grew = true;
+      }
+  }
+  for (const id of ids) if (!reached.has(id)) report({ ...at(id), message: `${label(id)} is never reached: nothing before it goes to it.`, hint: "Add it to an earlier step's or group's next:, or remove the next: that skips it." });
+
+  // What is available at each node: the entry's payload, then everything handed on along every path to it.
+  const availIn = new Map<string, Avail>([[start, new Set(c.entry)]]);
+  const availOut = (id: string): Avail | undefined => {
+    // A group with out: returns: what was there before it, plus what it hands on.
+    const g = id.endsWith("#exit") ? groupOf.get(id.slice(0, -5)) : undefined;
+    if (g?.out.names) {
+      const before = availIn.get(g.id);
+      return before === undefined ? undefined : join(before, g.out.names);
+    }
+    const a = availIn.get(id);
+    return a === undefined ? undefined : join(a, outs(id));
+  };
+  for (let changed = true, rounds = 0; changed && rounds < 50; rounds++) {
+    changed = false;
+    for (const target of new Set(edges.map((e) => e.to))) {
+      let a: Avail | undefined = target === start ? new Set(c.entry) : undefined;
+      for (const e of edges.filter((x) => x.to === target)) {
+        const from = availOut(e.from);
+        if (from === undefined) continue;
+        a = meet(a, e.pass ? new Set(e.pass) : from);
+      }
+      if (a !== undefined && !same(availIn.get(target), a)) {
+        availIn.set(target, a);
+        changed = true;
+      }
+    }
+  }
+
+  for (const [id, n] of nodes) {
+    // What a node takes in is handed to it on every path.
+    for (const name of n.in.names ?? []) {
+      const a = availIn.get(id);
+      if (a !== undefined && !has(a, name))
+        report({ ...at(id, "in"), message: `${label(id)} takes in ${name}, but not every path to it hands that on.`, hint: `Available here: ${show(a)}. Add ${name} to an earlier out:, or to the pass: of the link that comes here.` });
+    }
+    // A group hands on only what its steps produce.
+    const g = groupOf.get(id);
+    if (g?.out.names) {
+      const inner = g.steps.map((s) => nodes.get(s)!);
+      const free = inner.some((s) => s.out.text);
+      const made = new Set([...(g.in.names ?? []), ...inner.flatMap((s) => s.out.names ?? [])]);
+      for (const name of g.out.names) if (!free && !made.has(name)) report({ ...at(id, "out"), message: `group "${id}" hands on ${name}, but none of its steps puts it out.`, hint: `Its steps put out: ${[...made].join(", ") || "nothing"}.` });
+    }
+  }
+
+  // A link passes only what its sender has, and only what its receiver takes in.
+  for (const e of edges.filter((x) => x.link && x.pass)) {
+    const l = e.link!;
+    const n = nodes.get(l.from)!;
+    const i = n.next !== "end" && n.next ? n.next.findIndex((x) => x.to === l.to) : 0;
+    const where = at(l.from, "next", i, "pass");
+    const have = availOut(e.from);
+    const takes = nodes.get(l.to)!.in.names;
+    for (const name of l.pass!) {
+      if (have !== undefined && !has(have, name)) report({ ...where, message: `${label(l.from)} passes ${name} to "${l.to}", but it doesn't have it.`, hint: `It has: ${show(have)}.` });
+      if (takes && !takes.includes(name)) report({ ...where, message: `${label(l.from)} passes ${name} to "${l.to}", which doesn't take it in.`, hint: `"${l.to}" takes in: ${takes.join(", ") || "nothing"}. Add ${name} to its in:, or drop it from pass:.` });
+    }
+  }
+
+  // Something handed on that nothing after it takes in (the last steps' results are the reply, so they are fine).
+  const after = (from: string) => {
+    const out = new Set<string>();
+    const todo = edges.filter((e) => e.from === from).map((e) => e.to);
+    while (todo.length) {
+      const id = todo.pop()!;
+      if (out.has(id)) continue;
+      out.add(id);
+      todo.push(...edges.filter((e) => e.from === id).map((e) => e.to));
+    }
+    return out;
+  };
+  for (const [id, n] of nodes) {
+    if (!n.out.names) continue;
+    const src = groupOf.has(id) ? exit(id) : id;
+    const later = after(src);
+    if (![...later].some((x) => nodes.has(x))) continue;
+    const used = new Set([...later].flatMap((x) => [...(nodes.get(x)?.in.names ?? []), ...(groupOf.get(x.replace(/#exit$/, ""))?.out.names ?? [])]));
+    for (const e of edges) if (e.pass && (later.has(e.from) || e.from === src)) e.pass.forEach((p) => used.add(p));
+    const enclosing = stepGroup.get(id);
+    if (enclosing) (groupOf.get(enclosing)?.out.names ?? []).forEach((p) => used.add(p));
+    for (const name of n.out.names) if (!used.has(name)) report({ ...at(id, "out"), severity: "warning", message: `${label(id)} hands on ${name}, which nothing after it takes in.`, hint: "Add it to a later in:, or drop it from out:." });
+  }
+
+  // emits: what a node says it publishes matches the calls of its steps.
+  for (const [id, n] of nodes) {
+    const own = groupOf.has(id) ? groupOf.get(id)!.steps.map((s) => steps.find((x) => x.id === s)!) : [steps.find((s) => s.id === id)!];
+    const calls = own.flatMap((st) => st.calls.map((call) => ({ st, call })));
+    n.emits.forEach((emit, i) => {
+      if (!calls.some(({ st, call }) => c.publishesTo(call, st, emit)))
+        report({ ...at(id, "emits", i), severity: "warning", message: `${label(id)} says it emits ${c.nameOf(emit)}, but none of its calls publishes it.`, hint: "Add a call to it in one of its steps, or drop it from emits:." });
+    });
+    if (!n.emits.length) continue;
+    for (const { st, call } of calls)
+      if (c.publishes(call, st) && call.to && !n.emits.some((emit) => c.publishesTo(call, st, emit)))
+        report({ ...at(id, "emits"), severity: "warning", message: `${label(id)} publishes to ${c.nameOf(call.to)} (step "${st.id}"), which its emits: leaves out.`, hint: `Add it to emits:.` });
+  }
+}

@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schema/platform.schema.json
+apiVersion: registry/v1
+kind: platform
+id: fees
+version: 1.0.0
+name: Fees Platform
+code: PLT-FEE-003
+owner: Finance team
+repo: github.com/example-org/fees
+description: Takes school fee payments from parents, keeps the ledger of what each student owes and paid, and reconciles with the payment provider every night.

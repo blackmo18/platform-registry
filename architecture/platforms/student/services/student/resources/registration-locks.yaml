@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: registration-locks
+version: 1.0.0
+name: Registration locks
+type: cache
+detail: Redis · 30 s lock per idNumber
+owner: Student team

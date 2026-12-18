@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../../../../../../schema/function.schema.json
+apiVersion: registry/v1
+kind: function
+id: build-student-record
+version: 1.0.0
+name: buildStudentRecord
+type: function
+visibility: private
+description: Maps a valid registration request and its school onto the stored Student record.
+signature:
+  input:
+    - name: request
+      type: RegisterStudentRequest
+    - name: school
+      type: School
+  output:
+    - name: student
+      type: Student

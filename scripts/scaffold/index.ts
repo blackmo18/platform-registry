@@ -1,0 +1,118 @@
+import { ID_PATTERN, expectedFile, kindOf, libraryOf, scopeOf, type Address } from "../../src/core/address";
+import { grpc } from "./entries/grpc";
+import { http, webhook } from "./entries/http";
+import { queue, topic } from "./entries/message";
+import { cron, every } from "./entries/schedule";
+import type { EntryContext, EntryPlan } from "./entries/types";
+import { asyncApiSkeleton, body, headerOf, protoSkeleton, withHeader } from "./templates";
+import { ScaffoldError, Workspace, type Change } from "./workspace";
+import { toYaml } from "./yaml";
+
+export { ScaffoldError, type Change };
+
+export interface NewOptions {
+  kind: string;
+  address: string;
+  /** The architecture folder. */
+  root: string;
+  /** Features only: how it starts, e.g. http:post, queue:sqs, cron. */
+  entry?: string;
+  /** Create the platform, service or library above it when missing. */
+  createParent?: boolean;
+  /** http and webhook: the route. */
+  path?: string;
+  /** webhook: who sends. queue and topic: the channel to consume. */
+  from?: string;
+  dryRun?: boolean;
+}
+
+/** --entry values, by the word before the colon. */
+const ENTRIES: Record<string, (detail: string | undefined, ctx: EntryContext) => EntryPlan | Promise<EntryPlan>> = { http, grpc, cron, every, queue, topic, webhook };
+export const ENTRY_USAGE = "http:<method>, grpc, cron[:\"<expression>\"], every:<interval>, queue[:<broker>], topic[:<broker>], webhook";
+
+function normalise(kind: string, a: string): Address {
+  const p = a.split("/");
+  if (kind === "resource" && p.length === 2 && p[1] !== "res") return `${p[0]}/res/${p[1]}`;
+  // A bare `rules` is a global library; `school/lib/rules` and `school/roster/lib/rules` say their level.
+  if (kind === "library" && !p.includes("lib")) return `lib/${a}`;
+  if (kind === "client" && p[0] !== "client") return `client/${a}`;
+  return a;
+}
+
+/** What must exist above an address, outermost first. */
+function parentsOf(address: Address): Address[] {
+  const p = address.split("/");
+  const scoped = () => {
+    const sc = scopeOf(address);
+    return !sc?.owner ? [] : sc.level === "platform" ? [p[0]] : [p[0], sc.owner];
+  };
+  switch (kindOf(address)) {
+    case "service": return [p[0]];
+    case "resource":
+    case "library": return scoped();
+    case "feature": return [p[0], `${p[0]}/${p[1]}`];
+    case "function": {
+      const lib = libraryOf(address);
+      return lib ? [...parentsOf(lib), lib] : [p[0], `${p[0]}/${p[1]}`];
+    }
+    default: return [];
+  }
+}
+
+function checkIds(address: Address) {
+  const markers = new Set(["fn", "res", "lib", "client"]);
+  const bad = address.split("/").find((s) => !markers.has(s) && !ID_PATTERN.test(s));
+  if (bad !== undefined) throw new ScaffoldError(`"${bad}" is not a valid id: use lower-case letters, digits and single dashes.`);
+}
+
+function createEntity(ws: Workspace, address: Address, content = body(address)) {
+  const rel = expectedFile(address)!;
+  ws.create(rel, withHeader(ws.root, rel, kindOf(address)!, content));
+}
+
+/** A message or proto contract file on its own: not an entity, so it has no id or schema header. */
+function createContract(ws: Workspace, kind: "asyncapi" | "proto", address: string) {
+  const p = address.split("/");
+  if (p.length !== (kind === "asyncapi" ? 2 : 3) || !p.every((x) => ID_PATTERN.test(x)))
+    throw new ScaffoldError(kind === "asyncapi" ? "Usage: npm run new -- asyncapi <platform>/<service>" : "Usage: npm run new -- proto <platform>/<service>/<file-name>");
+  const rel = `platforms/${p[0]}/services/${p[1]}/${kind === "asyncapi" ? "asyncapi.yaml" : `${p[2]}.proto`}`;
+  ws.create(rel, kind === "asyncapi" ? asyncApiSkeleton(`${p[0]}/${p[1]}`) : protoSkeleton(p[2]));
+}
+
+async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOptions) {
+  const [platform, service, feature] = address.split("/");
+  const [type, ...rest] = o.entry!.split(":");
+  const make = Object.hasOwn(ENTRIES, type) ? ENTRIES[type] : undefined;
+  if (!make) throw new ScaffoldError(`Unknown entry "${o.entry}". Use one of: ${ENTRY_USAGE}.`);
+  // Fails before any contract is touched when the feature is already there.
+  const rel = expectedFile(address)!;
+  if (ws.find(rel)) throw new ScaffoldError(`architecture/${ws.find(rel)} already exists.`);
+  const ctx: EntryContext = { ws, platform, service, feature, dir: `platforms/${platform}/services/${service}`, path: o.path, from: o.from };
+  const plan = await make(rest.join(":") || undefined, ctx);
+  const { entry, outcome, processes } = plan;
+  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", entry, ...(outcome ? { outcome } : {}), processes }));
+}
+
+/** Creates the files for `npm run new`. Writes all of them or, when anything is wrong, none. */
+export async function scaffold(o: NewOptions): Promise<Change[]> {
+  const ws = new Workspace(o.root);
+  if (o.entry && o.kind !== "feature") throw new ScaffoldError("Only a feature takes --entry.");
+  if (o.kind === "asyncapi" || o.kind === "proto") {
+    createContract(ws, o.kind, o.address);
+    return ws.commit(!!o.dryRun);
+  }
+  const address = normalise(o.kind, o.address);
+  if (kindOf(address) !== o.kind || o.kind === "event")
+    throw new ScaffoldError(`"${o.address}" is not a ${o.kind} address (it reads as ${kindOf(address) ?? "nothing"}). See the examples at the top of scripts/new.ts.`);
+  checkIds(address);
+
+  for (const parent of parentsOf(address)) {
+    if (ws.find(expectedFile(parent)!)) continue;
+    if (o.createParent) createEntity(ws, parent);
+    // Without --entry the command only writes the one file it was asked for, as it always has.
+    else if (o.entry) throw new ScaffoldError(`${parent} does not exist. Create it: npm run new -- ${kindOf(parent)} ${parent}\nOr add --create-parent to this command.`);
+  }
+  if (o.entry) await createFeatureWithEntry(ws, address, o);
+  else createEntity(ws, address);
+  return ws.commit(!!o.dryRun);
+}

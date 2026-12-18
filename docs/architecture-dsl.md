@@ -1,0 +1,862 @@
+# Writing the architecture
+
+This guide is for anyone, person or AI assistant, who adds to or changes the files under `architecture/`. It covers how to declare each part of a system and how to connect the parts, and lists the rules `npm run check` enforces. The [reference](#reference) at the end lists every key and allowed value. `npm run docs` generates it from the same schemas `check` uses, so it is always current.
+
+Workflow:
+
+1. Create the file with `npm run new -- <kind> <address>`. It goes in the right folder, with the right header.
+2. Fill it in. With the VS Code YAML extension, `schema/*.schema.json` gives autocomplete and inline errors.
+3. Run `npm run check` until it reports `0 error(s), 0 warning(s)`.
+4. Open the page in the app and check the diagram reads the way you meant.
+
+### Create a feature with its contract
+
+Add `--entry` to say how a feature starts. The command writes the feature, its contract and anything else the entry needs, and the result passes `npm run check` straight away.
+
+```sh
+npm run new -- feature fees/payments/refund --entry http:post
+```
+
+| `--entry` | Contract | Also creates or updates |
+|---|---|---|
+| `http:<method>` | operation in `api.openapi.yaml` | |
+| `grpc` | rpc in a `.proto` | |
+| `cron`, `cron:"0 3 * * *"`, `every:15m` | none | `outcome` |
+| `queue`, `queue:<broker>` (default `sqs`) | channel in `asyncapi.yaml` | queue, dead-letter queue, service `uses`, `outcome` |
+| `topic`, `topic:<broker>` (default `kafka`) | channel in `asyncapi.yaml` | topic, service `uses`, `outcome` |
+| `webhook` with `--from <sender>` | operation in `api.openapi.yaml` | `outcome` |
+
+| Option | What it does |
+|---|---|
+| `--create-parent` | Creates the platform and service too, if they are missing. Ones that exist are left alone. |
+| `--path <route>` | The route for `http` and `webhook`, such as `/students/{id}`. Default `/<feature-id>`. |
+| `--from <channel>` | With `queue` or `topic`: consumes an existing channel, so no new contract or resource is made. |
+| `--dry-run` | Lists what would change and changes nothing. |
+
+It never overwrites: a feature, operationId, route, rpc, channel or resource that is already there stops the command before anything is written. Contracts start with a single `id` field for you to replace.
+
+A mistyped platform or service name with `--create-parent` creates a new one, so check the list of created files.
+
+## 1. The model
+
+```
+platform ─┬─ service ─┬─ feature ── steps ── calls ──▶ anything below
+          │           ├─ function (the service's own code)
+          │           ├─ resource  (service level: its features only)
+          │           ├─ library ── function   (service level: its features only)
+          │           └─ contracts: api.openapi.yaml · *.proto · asyncapi.yaml
+          ├─ resource (database, queue, topic, cache, external)
+          └─ library ── function   (platform level: its services only)
+library ──── function (global level: every platform)
+client ───── uses client-facing services
+```
+
+| Kind | What it is | Lives in |
+|---|---|---|
+| platform | A product area owned by one team, such as the School Directory | `platforms/<p>/platform.yaml` |
+| service | A deployable unit inside a platform | `platforms/<p>/services/<s>/service.yaml` |
+| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>.yaml` |
+| function | A piece of code important enough to draw | `.../services/<s>/functions/<fn>.yaml`, or `<library folder>/functions/<fn>.yaml` |
+| library | A package of functions, at the level it is shared at | `libraries/<l>/`, `platforms/<p>/libraries/<l>/` or `.../services/<s>/libraries/<l>/`, each with `library.yaml` |
+| resource | Something a platform or service owns but did not write: a database, queue, topic, cache, or outside system | `platforms/<p>/resources/<r>.yaml`, or `.../services/<s>/resources/<r>.yaml` for the service's own |
+| client | An app people use, such as a web app or portal | `clients/<c>.yaml` |
+| event | A message channel. It is never its own file: it comes from `asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
+
+The folder decides what a file belongs to. A feature in `platforms/school/services/roster/features/` belongs to service `school/roster`, and no key inside the file can say otherwise.
+
+```
+architecture/
+  platforms/fees/
+    platform.yaml
+    resources/
+      payments-db.yaml
+      payment-events.yaml              # topic, broker: kafka
+      payment-provider.yaml            # external
+    services/payments/
+      service.yaml
+      api.openapi.yaml                 # HTTP operations and outbound webhooks
+      asyncapi.yaml                    # message channels
+      features/create-payment.yaml
+      features/payment-confirmed.yaml
+    services/ledger/
+      service.yaml
+      ledger.proto                     # gRPC
+      features/post-entry.yaml
+  libraries/shared/
+    library.yaml
+    functions/validate-uuid.yaml
+  clients/parent-portal.yaml
+```
+
+Every file starts with the same five keys:
+
+```yaml
+# yaml-language-server: $schema=../../../schema/platform.schema.json   ← added by npm run new
+apiVersion: registry/v1
+kind: platform          # must match the folder
+id: fees                # kebab-case; must match the file or folder name
+version: 1.0.0          # semver; bump it when you change the file
+name: Fees Platform     # what boxes and cards show
+```
+
+## 2. Addresses
+
+Every reference between files is an address. Addresses are also the app's URLs: `school/roster/enroll` opens at `/platform/school/service/roster/feature/enroll`.
+
+| Address | Points at |
+|---|---|
+| `fees` | platform |
+| `fees/payments` | service |
+| `fees/payments/create-payment` | feature |
+| `fees/payments/fn/map-payment` | function of a service |
+| `fees/payments/ev/payment-recorded` | event: channel `payment-recorded` in that service's `asyncapi.yaml` |
+| `fees/res/payments-db` | resource of a platform |
+| `student/student/res/registration-locks` | resource of a service |
+| `lib/shared` · `lib/shared/validate-uuid` | global library · its function |
+| `student/lib/student-shared` · `student/lib/student-shared/school-day` | platform library · its function |
+| `student/student/lib/student-rules` · `student/student/lib/student-rules/check-age` | service library · its function |
+| `client/parent-portal` | client |
+
+Inside a platform you may write less:
+
+- `payments-db` is a bare id. It is looked up as a resource (the service's own, then the platform's), then a function or event of the current service, then a service of the platform, then a platform.
+- `fn/x` and `ev/x` mean the current service's function or event.
+- `res/x` and `lib/l/fn` look in the nearest level first: the current service, then its platform, then (libraries only) the global `libraries/` folder.
+- Anything in another platform needs the full address, for example `student/student` or `fees/res/payment-events`.
+
+If an address names nothing, `check` reports the file it expected, the closest real address ("did you mean"), and the `npm run new` command that creates it.
+
+## 3. Declaring each kind
+
+### Platform
+
+```yaml
+kind: platform
+id: fees
+version: 1.0.0
+name: Fees Platform
+code: PLT-FEE-003            # optional catalogue code, shown on cards
+owner: Finance team
+repo: github.com/example-org/fees
+description: Takes school fee payments from parents and keeps the ledger.
+```
+
+A platform with no services is a warning.
+
+### Service
+
+```yaml
+kind: service
+id: payments
+version: 1.0.0
+name: Payments Service
+facing: client               # client: apps may call it · internal: only other services
+owner: Finance team
+runtime: Kotlin · Spring Boot 3
+provides: fee payments for parents   # labels the line on the home page when another platform uses it
+description: Starts fee payments and records each paid fee.
+uses:                        # everything it depends on; draws the service page and the home page
+  - to: payments-db
+    how: read / write
+  - to: ledger
+    how: gRPC · post ledger entries
+  - to: student/student      # another platform: full address
+    how: check student exists
+```
+
+`uses` is the service's dependency list, the bird's-eye view. The calls inside its features (section 5) are the detailed view. Keep the two in step: anything a feature calls should be in `uses`.
+
+### Feature
+
+A feature has three parts: how it starts (`entry`), what it does (`processes`), and, for entries that send no reply, how it finishes (`outcome`).
+
+```yaml
+kind: feature
+id: create-payment
+version: 1.0.0
+name: Start a payment
+summary: A parent starts paying a fee; the provider gives back a checkout page.
+entry:
+  http: createPayment        # an operationId in ../api.openapi.yaml
+processes:
+  - group: Check the request          # optional: draws these steps in one numbered box
+    steps:
+      - id: validate-input
+        kind: validation
+        label: Validate input
+        does: Checks the ids, a positive amount and a known currency.
+        in: CreatePaymentRequest
+        out: valid request
+        rules:
+          - amount > 0
+        calls:
+          - to: lib/shared/validate-uuid
+            sends: studentId
+            gets: ok | 400
+  - id: save-pending
+    kind: persistence
+    label: Save pending payment
+    calls:
+      - to: payments-db
+        sends: INSERT payments (status = pending)
+        gets: paymentId
+```
+
+Inputs, outputs and error codes are never written in the feature. They come from the contract `entry` names, so you change them in the contract.
+
+#### Entry: how a feature starts
+
+`entry:` holds exactly one key:
+
+| Entry | Written | Looks up | Shows |
+|---|---|---|---|
+| HTTP | `http: createPayment` | operationId in `api.openapi.yaml` | method, path, auth, request, response, errors |
+| gRPC | `grpc: Ledger.PostEntry` | `Service.Method` in a `.proto` file of the service | request and response messages, streaming |
+| Message | `message: fees/payments/ev/payment-recorded` | a channel in some service's `asyncapi.yaml` | payload, broker, who publishes it, the queue or topic carrying it |
+| Schedule | `schedule: { cron: "30 3 * * *", timezone: Europe/London }` or `schedule: { every: 15m }` | nothing: the clock starts it | the schedule in words ("Every day at 03:30") |
+| Webhook | `webhook: { operation: providerEvents, from: fees/res/payment-provider, event: payment.succeeded, signature: …, sender-retries: … }` | the receiving operationId in `api.openapi.yaml` | payload, sender, signature, the status we answer |
+
+An inbound webhook could also be written as `http:`. Use `webhook:` when another system calls you: the diagram then shows who sends it, how the request is verified, and what the sender does if you fail.
+
+#### Outcome: entries that send no reply
+
+An HTTP or gRPC caller learns the result from the response. A message, a schedule or a webhook gets no reply worth drawing, so its feature shows an **Outcome** box instead. Some rows come from the contract: an SQS `redrivePolicy` gives retries and a dead-letter queue, a Kafka `groupId` gives the consumer group, and a webhook gives its status code. Declare the rest:
+
+```yaml
+outcome:
+  ack: after commit-offset            # on-receive · on-success · after <step-id>
+  retry: { attempts: 5, backoff: 30s }
+  dead-letter: res/notify-dlq         # a queue or topic resource
+  idempotency: paymentId              # a field of the payload
+  overlap: skip                       # schedules only: skip · queue · allow
+```
+
+Every feature also gets an **Emits** box: what it publishes, writes or calls. Reads, such as a GET to another service, are left out. You never write Emits. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
+
+#### Process flow: chaining steps and groups
+
+By default, steps run top to bottom in the order written, and a feature without `next:` means exactly that. To branch, skip ahead, or hand a result from one group to another, give steps and groups ids and link them with `next:`. **Only steps link.** A step may go to a step or a group; a group never links onward itself: the step inside it that hands on says where to go. A group may only say `next: end`. Loops are not allowed (see the rules below).
+
+**A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`, what comes after it gets), publish events (`emits:`), or do none of these. Its steps run inside it. A link to a group enters at its first step. To leave a group for somewhere other than the item below it, put `next:` on the step inside it that hands on.
+
+```yaml
+processes:
+  - group: Input validation
+    id: input-validation                # optional; defaults to the title as kebab-case
+    steps:
+      - id: validate-input
+        kind: validation
+        label: Validate input
+        in:  [request]                  # a list is checked; a plain string is a note and is not
+        out: [ValidRequest]
+      - id: check-duplicate
+        kind: persistence
+        label: Check duplicate
+        in:  [ValidRequest]
+        out: [ValidRequest]
+        next:
+          - to: reject-duplicate        # step → step, only on this condition
+            when: idNumber already registered
+          - to: get-additional-data     # step → group
+            pass: [ValidRequest]        # optional: narrows what goes along this link
+  - group: Get Additional Data
+    id: get-additional-data
+    in:  [ValidRequest]                 # what its first step is given
+    out: [StudentRecord]                # what it returns to whatever runs next
+    steps:
+      - id: resolve-school …
+      - id: build-record
+        …
+        next:
+          - to: persistence-and-response  # step → group: the step that hands on links, not the group
+  - group: Persistence and Response
+    id: persistence-and-response
+    in: [StudentRecord]
+    emits: [student-events, ev/registration-notice]
+    next: end                           # stops here: the step below is only reached by its link
+    steps: …
+  - id: reject-duplicate                # a step on its own
+    kind: response
+    label: Reject duplicate
+    in: [idNumber]
+    next: end
+```
+
+| Key | On | Means |
+|---|---|---|
+| `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:`, `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
+| `in` | step, group | What it needs. A list of payload names (`[ValidRequest, School]`) is checked. A plain string is a free-text note and is not checked. |
+| `out` | step, group | What it hands on. A group's `out` is its return value: what comes next gets what was there before the group, plus this. |
+| `emits` | step, group | Events or queues/topics it publishes, as references (`student-events`, `ev/registration-notice`). |
+| `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it. |
+| `next` | group | Only `end`: the process stops after the group. A group never links to a step or group; its step that hands on does. |
+| `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
+| `to` | link | A step id or a group id in this feature. |
+| `when` | link | The condition, in words. Always shown on the line. |
+| `pass` | link | What goes along this link. Defaults to everything available. Shown when the line is lit. |
+
+**Payload names** start with a letter and use letters, digits, `.`, `-` or `_`. The entry provides `request` (`message` for a message entry) and each field of the request, so the first step can take in `[request]` or `[idNumber]`.
+
+**What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` narrows what its first step sees to those names.
+
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → group b → step c gives three columns). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of what it emits. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**. Among groups, a step in no group stands on its own.
+
+#### Final groups and exporting them to a function
+
+When a group is settled and shouldn't be touched for a while, mark it `final: true`. Its details then show the export command with **Copy**:
+
+```bash
+npm run export -- student/student/register get-additional-data [--dry-run]
+```
+
+The command creates `services/<service>/functions/<group id>.yaml` and **changes nothing else**: the feature keeps its group. The new function has:
+- the group's id, and its title in camelCase as `name`; `visibility: private`; the group's description;
+- a `signature` from the group's `in` and `out` (`[ValidRequest]` → `validRequest: ValidRequest`);
+- the group's `emits`, and its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
+- `final: { since, fingerprint }`.
+
+It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, or a step links both inside and out of the group.
+
+**Swapping.** While the group and the function have the same steps, `in`, `out` and `emits`, the group shows **⇄ fn**. Its details offer **Replace with a call**: a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out`, `emits` and its steps' links out, ready to paste in the group's place. Keeping the id keeps `next:` links and `ack: after` working. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Nothing is reported as a problem, since two things may share a name on purpose.
+
+**Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
+
+### Function
+
+```yaml
+kind: function
+id: validate-uuid
+version: 2.1.0
+name: validateUuid
+type: util                   # function · util · class
+visibility: public           # public · internal · private
+essential: true              # draw it as a special node everywhere it is used
+description: The one place uuids are validated. Every id from outside must pass through it.
+signature:
+  input:
+    - { name: value, type: string }
+  output:
+    - { name: ok, type: boolean }
+  throws: [INVALID_ID]
+```
+
+You can keep the signature in a separate `<name>.contract.yaml` file next to `service.yaml` or `library.yaml`, and point at it with `contract: <name>.contract.yaml#validateUuid` in place of `signature:`. The contract file holds `signatures: { <name>: { input, output, throws } }`.
+
+Mark a function `essential` only if everyone working on the system must know it exists, such as validation, money rounding or auth checks. If too many functions are essential, the marker stops meaning anything.
+
+A **service** function may also have `processes:` (the same steps and groups as a feature), `emits:`, and `final:`. Its page then draws it like a feature: its signature on the left and its steps on the right. Its process starts from its parameters, by name or by type. A step that calls it takes on what it publishes, so the feature's **Emits** box still shows it after a swap. `npm run export` writes such functions from final groups.
+
+### Library
+
+```yaml
+kind: library
+id: shared
+version: 2.1.0
+name: Shared validation
+module: "@example/validation"
+owner: Platform team
+description: Validation helpers every service must use.
+```
+
+Its functions go in `functions/` inside the library folder. A library with no functions is a warning.
+
+### Levels: who may use a library or resource
+
+Where you put the folder decides who may use it. The file itself is the same at every level.
+
+| Level | Library folder | Resource file | May be used by |
+|---|---|---|---|
+| global | `libraries/<l>/` | — | every platform, service and feature |
+| platform | `platforms/<p>/libraries/<l>/` | `platforms/<p>/resources/<r>.yaml` | libraries: the platform's own services and features. Resources: anyone, since other platforms read its topics and queues |
+| service | `platforms/<p>/services/<s>/libraries/<l>/` | `platforms/<p>/services/<s>/resources/<r>.yaml` | the service and its own features only |
+
+```
+platforms/student/
+  libraries/student-shared/            platform level: Student and Reporting may both call schoolDay
+    library.yaml
+    functions/school-day.yaml
+  services/student/
+    functions/build-student-record.yaml   the service's own function (visibility: private)
+    libraries/student-rules/           service level: only Student's features may call checkAge
+      library.yaml
+      functions/check-age.yaml
+    resources/registration-locks.yaml  service level: only Student's features may use it
+```
+
+A step calls them the same way at every level: `to: lib/student-rules/check-age` or `to: res/registration-locks`. The nearest level wins.
+
+A function's `visibility` narrows access inside its level and can never widen it:
+- `public`: anyone the level allows
+- `internal`: the same platform
+- `private`: in a service's `functions/`, that service only. In a library, the library's own code only, so no step may call it.
+
+What each page shows follows the same rule:
+- Service-level libraries, resources and `private` service functions appear on their service's page, on the feature pages that use them, and on their own function page. They never appear on the platform page, the home page or in `/functions`.
+- Platform libraries get a "Platform libraries" lane on their platform page.
+- Only global libraries appear on the home page and in `/functions`.
+
+### Resource
+
+```yaml
+kind: resource
+id: payment-events
+version: 1.0.0
+name: payment-events
+type: topic                  # database · queue · topic · cache · external
+broker: kafka                # queues and topics only
+detail: 6 partitions · keyed by studentId
+events:                      # queues and topics: the channels they carry
+  - fees/payments/ev/payment-recorded
+```
+
+An `external` resource is a system outside your platforms, such as a payment provider or an SMS gateway. It needs a `url`, or a `ref` to the platform or service it really is, if that is modelled here.
+
+### Client
+
+```yaml
+kind: client
+id: parent-portal
+version: 1.0.0
+name: Parent portal
+detail: Web and mobile app · parents
+uses:
+  - to: fees/payments        # client-facing services only
+    how: HTTPS
+```
+
+## 4. Contracts
+
+Contracts sit in the service folder in their standard formats, so the code generators and linters you already use keep working on them.
+
+| File | Format | Gives |
+|---|---|---|
+| `api.openapi.yaml` | OpenAPI 3.x | operations for `entry: http` and `entry: webhook`; `webhooks:` for outbound webhooks |
+| `<any>.proto` | proto3 | rpcs for `entry: grpc` (any number of files per service) |
+| `asyncapi.yaml` | AsyncAPI 3 | channels, which become events at `<p>/<s>/ev/<channel-id>` |
+| `<name>.contract.yaml` | `signatures:` | function signatures for `contract:` |
+
+**OpenAPI.** Every operation needs an `operationId`. `x-auth` gives the auth row, and `x-type` on a schema overrides the type shown. A response with no body (202, 204) marks the entry as one that sends no reply.
+
+**Outbound webhooks.** Add an OpenAPI 3.1 `webhooks:` section. Each webhook becomes an event at `<p>/<s>/ev/<name>`, with broker `webhook`, so a step publishes it the way it publishes any message:
+
+```yaml
+webhooks:
+  notice-delivered:            # kebab-case: it becomes notify/sms/ev/notice-delivered
+    post:
+      requestBody: { content: { application/json: { schema: { … } } } }
+```
+
+**gRPC.** `entry: grpc` takes `Service.Method`, or the package-qualified name. Streaming is read from the `stream` keyword.
+
+**AsyncAPI.** Channel ids are kebab-case. The broker comes from the channel's `bindings` key or its server's `protocol` (see [Brokers](#brokers)). Operations with `action: send` or `action: receive` say which way the owning service uses the channel. Only local `$ref`s (`#/components/…`) are followed; a `$ref` to another file is an error.
+
+## 5. Connecting things
+
+| To draw… | Write | In |
+|---|---|---|
+| a service depending on something | `uses: [{ to, how }]` | `service.yaml` |
+| a client app using a service | `uses: [{ to, how }]` | `clients/<c>.yaml` |
+| a step calling something | `calls: [{ to, sends, gets }]` | the feature's step |
+| a step calling a gRPC method of another service | `calls: [{ to: <p>/<s>/<feature> }]`, the feature whose entry is that rpc | the feature's step |
+| a step publishing a message | `calls: [{ to: ev/<channel> }]`, or the queue or topic that carries it | the feature's step |
+| a feature consuming a message | `entry: { message: <p>/<s>/ev/<channel> }` | the feature |
+| a queue or topic carrying a channel | `events: [<p>/<s>/ev/<channel>]` | the resource |
+| failed messages going to a queue | `outcome: { dead-letter: res/<queue> }` | the feature |
+| a webhook sender | `entry: { webhook: { from: <name or address> } }` | the feature |
+| a function used by a step | `calls: [{ to: fn/<id> }]` or `lib/<l>/<fn>` | the feature's step |
+
+A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called.
+
+## 6. Rules
+
+### Enforced by `npm run check`
+
+Errors stop the build. Warnings are listed but do not stop it.
+
+**Files**
+- A file in an unknown place is not loaded (error).
+- A folder with files but no `platform.yaml`, `service.yaml` or `library.yaml` makes everything in it unloaded (error).
+- `kind` must match the folder. `id` must match the file or folder name, be kebab-case, and not be a reserved word.
+- Keys are strict: an unknown or misspelt key is an error. Old keys (`api:`, `trigger:`) get a hint saying what to write instead.
+- `version` is semver.
+
+**References**
+- Every address must exist, and must be a kind that key can point at (see [the reference](#what-each-reference-may-point-at)).
+- Clients may only use `facing: client` services.
+- `private` functions may only be called from their own service. `internal` service functions may only be called from their own platform. A `private` library function may not be called from a step.
+- A platform library may only be used from its own platform. A service library or service resource may only be used by its own service and features.
+- Step ids and group ids are unique within a feature, across both. Call ids are unique within a step.
+
+**Process flow** (only for what you wrote as lists or `next:`; plain-string `in`/`out` are never checked)
+- `next: to` must name a step or group of the feature, with a "did you mean" (error).
+- Every step and group must be reachable from the first item (error).
+- Everything a step or group takes `in` must be available on every path to it (error).
+- A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
+- A group's `out` must be put out by one of its steps, or be one of its own `in` (error).
+- An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
+- An `emits` entry that none of the node's calls publishes, and a publish call that a node with `emits` leaves out (warning).
+- A group's `next:` may only be `end`; links onward go on the step inside it that hands on (error).
+- No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
+
+**Entries and contracts**
+- `entry` has exactly one key. The operationId, rpc or channel must exist, and a mistyped name gets a "did you mean".
+- A schedule has exactly one of `cron` or `every`. The cron and time zone must be valid.
+- Contracts must parse and be valid OpenAPI, proto3 or AsyncAPI 3. AsyncAPI `$ref`s may not leave the file.
+- Outbound webhook names are kebab-case and may not clash with a channel id.
+- `outcome.ack: after <id>` must name a step or a group of the feature.
+
+**Functions with a process**
+- Only service functions may have `processes:` (error); `emits:` needs `processes:` (error).
+- A function's process gets the same flow checks as a feature's, starting from its parameters.
+- Each `signature.output` type should be put out by one of its steps (warning).
+- Its `emits` must match what its calls publish, both ways (warning).
+- Functions may not call each other in a loop (error).
+- A function with `final:` that changed since its fingerprint (warning, at `final:`).
+- `outcome.dead-letter` must be a queue or topic.
+- `outcome.idempotency` must be a field of the payload.
+
+**Warnings**
+- An operation, rpc or received channel that no feature starts from.
+- A queue or topic whose `broker` disagrees with its channel's binding.
+- An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
+- A cycle of services that use each other.
+- A platform with no services, or a library with no functions.
+- A function that is both `private` and `essential`.
+- A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
+
+### Conventions (not checked, but follow them)
+
+1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature.
+2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Emits counts them as writes.
+4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
+5. **`uses` matches the calls.** If a feature calls it, the service uses it.
+6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
+7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
+8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls, major for a changed entry or contract.
+9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
+10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
+
+## Reference
+
+<!-- generated:start (npm run docs) -->
+### Keys of each file
+
+Every file starts with `apiVersion: registry/v1`, its `kind`, `id`, `version` and `name`. Keys are strict: a key not listed here is an error.
+
+#### platform
+
+File: `platforms/<platform>/platform.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `platform` | Always platform |
+| `code` |  | string |  | Catalogue code, e.g. PLT-SCH-002 |
+| `owner` | yes | string |  | Team that owns it |
+| `repo` |  | string |  | Where the code lives |
+| `description` | yes | string |  | What the platform is for, in a sentence or two |
+
+#### service
+
+File: `platforms/<platform>/services/<service>/service.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `service` | Always service |
+| `code` |  | string |  | Catalogue code, e.g. SVC-SCH-STU |
+| `facing` | yes | one of | `client`, `internal` | client: client apps may call it; internal: only other services |
+| `owner` | yes | string |  | Team that owns it |
+| `runtime` | yes | string |  | Language, framework or platform it runs on |
+| `repo` |  | string |  | Where the code lives |
+| `provides` |  | string |  | What other platforms get from it; labels lines on the home page |
+| `description` | yes | string |  | What the service does |
+| `uses` |  | object[] |  | Everything it depends on: resources, services, events, functions |
+| `uses[].to` | yes | string |  | Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform |
+| `uses[].how` |  | string |  | What it is used for; shown on the line |
+
+#### feature
+
+File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `feature` | Always feature |
+| `summary` | yes | string |  | What the feature does, in a sentence |
+| `entry` | yes | object |  | How the feature is started: exactly one of http, grpc, message, schedule, webhook |
+| `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
+| `entry.grpc` |  | string | matches `^(?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*$` | Service.Method of an rpc in a .proto file in the service folder |
+| `entry.message` |  | string |  | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
+| `entry.schedule` |  | object |  | Started by the clock: exactly one of cron or every |
+| `entry.schedule.cron` |  | string |  | Five-field cron: minute hour day-of-month month day-of-week |
+| `entry.schedule.every` |  | string | matches `^\d+(?:s\|m\|h\|d)$` | A fixed interval instead of cron: a number and s, m, h or d, e.g. 15m |
+| `entry.schedule.timezone` |  | string |  | IANA time zone the cron is read in, e.g. Europe/London. Default UTC |
+| `entry.webhook` |  | object |  | Another system pushes to one of our endpoints |
+| `entry.webhook.operation` | yes | string |  | operationId of the receiving endpoint in the service's api.openapi.yaml |
+| `entry.webhook.from` | yes | string |  | Who pushes it: a name, or the address of a service, resource or client |
+| `entry.webhook.event` |  | string |  | The sender's event type, e.g. payment_intent.succeeded |
+| `entry.webhook.signature` |  | string |  | How the request is proven to come from the sender, e.g. Stripe-Signature (HMAC-SHA256) |
+| `entry.webhook.sender-retries` |  | string |  | What the sender does when we do not answer 2xx |
+| `outcome` |  | object |  | How a one-way entry (message, webhook, schedule) is acknowledged, retried and dead-lettered |
+| `outcome.ack` |  | string | matches `^(?:on-receive\|on-success\|after [a-z0-9]+(?:[-_][a-z0-9]+)*)$` | When the message is acknowledged: on-receive, on-success, or after <step-or-group-id> (after a group: once its last step is done) |
+| `outcome.retry` |  | object |  | { attempts, backoff? }: how often a failed run is tried again, and how far apart (500ms, 30s, 15m, 2h, 1d) |
+| `outcome.retry.attempts` | yes | integer | ≥ 0 | Tries after the first; 0 means never retried |
+| `outcome.retry.backoff` |  | string | matches `^\d+(?:ms\|s\|m\|h\|d)$` | Wait between tries |
+| `outcome.dead-letter` |  | string |  | A queue or topic resource that failed messages go to |
+| `outcome.idempotency` |  | string |  | The payload field that makes a repeat delivery harmless |
+| `outcome.overlap` |  | one of | `skip`, `queue`, `allow` | Schedules: what happens if the last run is still going |
+| `processes` | yes | object[] | one of 2 shapes, listed below; at least 1 | Steps in order; a step or a named group of steps |
+| `processes[]` |  | object |  | **A step**, with these keys: |
+| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id> |
+| `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
+| `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
+| `processes[].does` |  | string |  | One sentence on what happens |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
+| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one |
+| `processes[].rules` |  | string[] |  | Business rules the step enforces |
+| `processes[].map` |  | object[] |  | Field mappings, from → to |
+| `processes[].map[].from` | yes | string |  | Source field or expression |
+| `processes[].map[].to` | yes | string |  | Target field |
+| `processes[].calls` |  | object[] |  | Everything the step calls |
+| `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
+| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event |
+| `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
+| `processes[].calls[].gets` |  | string |  | What comes back, including failures |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out. |
+| `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
+| `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
+| `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
+| `processes[].description` |  | string |  | Shown on the box, under its title |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
+| `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
+| `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
+| `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
+| `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
+
+#### function
+
+File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library folder>/functions/<fn>.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `function` | Always function |
+| `type` | yes | one of | `function`, `util`, `class` | What kind of code it is |
+| `visibility` | yes | one of | `public`, `internal`, `private` | Who may call it: public anyone; internal its platform (library functions: anyone); private its own service |
+| `essential` |  | boolean |  | Everyone should know this one: drawn as a special node everywhere it is used |
+| `module` |  | string |  | Import path, if not the library's module |
+| `description` | yes | string |  | What it does and when to use it |
+| `signature` |  | object |  | Inputs, outputs and errors, written here |
+| `signature.input` | yes | object[] |  | Parameters |
+| `signature.input[].name` | yes | string |  | Parameter or result name |
+| `signature.input[].type` | yes | string |  | Its type, as written in code |
+| `signature.input[].description` |  | string |  | A note shown next to it |
+| `signature.output` | yes | object[] |  | Results |
+| `signature.output[]` |  | object | same keys as `signature.input[]` | { name, type, description? } |
+| `signature.throws` |  | string[] |  | Error codes it can throw |
+| `contract` |  | string |  | <file>#<name>: a signature in a *.contract.yaml next to service.yaml or library.yaml, e.g. shared.contract.yaml#validateUuid |
+| `processes` |  | object[] | one of 2 shapes, listed below; at least 1 | What it does, as steps: the same syntax as a feature's processes. Service functions only |
+| `processes[]` |  | object |  | **A step**, with these keys: |
+| `processes[].id` | yes | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id> |
+| `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
+| `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
+| `processes[].does` |  | string |  | One sentence on what happens |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
+| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one |
+| `processes[].rules` |  | string[] |  | Business rules the step enforces |
+| `processes[].map` |  | object[] |  | Field mappings, from → to |
+| `processes[].map[].from` | yes | string |  | Source field or expression |
+| `processes[].map[].to` | yes | string |  | Target field |
+| `processes[].calls` |  | object[] |  | Everything the step calls |
+| `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
+| `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event |
+| `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
+| `processes[].calls[].gets` |  | string |  | What comes back, including failures |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out. |
+| `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
+| `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
+| `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
+| `processes[].description` |  | string |  | Shown on the box, under its title |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].emits` |  | string[] |  | Events, topics or queues this publishes as it runs |
+| `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
+| `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
+| `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
+| `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
+| `emits` |  | string[] |  | Events, topics or queues its process publishes |
+| `final` |  | object |  | Settled: not to be changed for a while. Written by npm run export or npm run freeze |
+| `final.since` | yes | string | matches `^\d{4}-\d{2}-\d{2}$` | When it was marked final |
+| `final.fingerprint` | yes | string | matches `^[0-9a-f]{16}$` | Of its content when frozen; npm run check warns when the content no longer matches |
+
+#### library
+
+File: `libraries/<lib>/library.yaml · platforms/<platform>/libraries/<lib>/library.yaml · platforms/<platform>/services/<service>/libraries/<lib>/library.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `library` | Always library |
+| `module` | yes | string | matches `^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$` | Package name, e.g. @org/validation |
+| `owner` | yes | string |  | Team that owns it |
+| `description` | yes | string |  | What the library is for |
+
+#### resource
+
+File: `platforms/<platform>/resources/<resource>.yaml · platforms/<platform>/services/<service>/resources/<resource>.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `resource` | Always resource |
+| `type` | yes | one of | `database`, `queue`, `topic`, `cache`, `external` | What kind of resource; external is a system outside your platforms |
+| `broker` |  | one of | `sqs`, `sns`, `kafka`, `rabbitmq`, `eventbridge`, `pubsub`, `nats`, `redis`, `websocket`, `mqtt`, `pulsar`, `azure-service-bus`, `webhook` | For queues and topics: what it runs on |
+| `detail` |  | string |  | One line shown on the box, e.g. PostgreSQL 16 · table students |
+| `owner` |  | string |  | Team or vendor that runs it |
+| `url` |  | string |  | External resources: where it lives |
+| `ref` |  | string |  | External resources: the platform or service it really is, if it is modelled here |
+| `events` |  | string[] |  | For queues and topics: the AsyncAPI channels carried, as event addresses |
+
+#### client
+
+File: `clients/<client>.yaml`
+
+| Key | Required | Type | Allowed | Description |
+|---|---|---|---|---|
+| `apiVersion` | yes | literal | `registry/v1` | Always registry/v1 |
+| `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
+| `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
+| `name` | yes | string |  | Display name shown on boxes and cards |
+| `kind` | yes | literal | `client` | Always client |
+| `detail` |  | string |  | One line shown on the box, e.g. React SPA · registrar staff |
+| `uses` | yes | object[] | at least 1 | Client-facing services it calls |
+| `uses[].to` | yes | string |  | Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform |
+| `uses[].how` |  | string |  | What it is used for; shown on the line |
+
+### Entry kinds
+
+`entry:` holds exactly one of these.
+
+| Key | Example | Description |
+|---|---|---|
+| `http` | `http: registerStudent` | operationId in the service's api.openapi.yaml |
+| `grpc` | `grpc: SchoolLookup.GetSchool` | Service.Method of an rpc in a .proto file in the service folder |
+| `message` | `message: student/student/ev/student-registered` | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
+| `schedule` | `schedule: { cron: "0 2 * * *", timezone: UTC }` | Started by the clock: exactly one of cron or every |
+| `webhook` | `webhook: { operation: stripeEvents, from: Stripe, event: payment_intent.succeeded }` | Another system pushes to one of our endpoints |
+
+### Step kinds
+
+`validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response`
+
+### Call effects
+
+Write `effect:` on a call only to correct the guess. Left out, it is guessed from the target: an event, queue or topic is `publish`; a database or cache is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`; a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is none.
+
+| Effect | Meaning |
+|---|---|
+| `publish` | sends a message or event (counted in Emits) |
+| `write` | changes stored data (counted in Emits) |
+| `read` | only reads (left out of Emits) |
+| `call` | calls another service or feature (counted in Emits) |
+
+### Outcome values
+
+| Key | Values |
+|---|---|
+| `ack` | `on-receive`, `on-success`, `after <step-or-group-id>` |
+| `retry.backoff` | a number and a unit: `500ms`, `30s`, `15m`, `2h`, `1d` |
+| `overlap` | `skip`, `queue`, `allow` (schedules only) |
+| `dead-letter` | a queue or topic resource |
+| `idempotency` | a field of the entry's input |
+
+### Brokers
+
+A queue or topic's `broker:`. AsyncAPI channels get theirs from a binding key or their server's `protocol`.
+
+| broker | Shown as | AsyncAPI binding or protocol |
+|---|---|---|
+| `sqs` | SQS | `sqs` |
+| `sns` | SNS | `sns` |
+| `kafka` | Kafka | `kafka`, `kafka-secure` |
+| `rabbitmq` | RabbitMQ | `amqp`, `amqps`, `amqp1` |
+| `eventbridge` | EventBridge | `eventbridge` |
+| `pubsub` | Pub/Sub | `googlepubsub` |
+| `nats` | NATS | `nats` |
+| `redis` | Redis | `redis` |
+| `websocket` | WebSocket | `ws`, `wss` |
+| `mqtt` | MQTT | `mqtt`, `secure-mqtt`, `mqtt5` |
+| `pulsar` | Pulsar | `pulsar` |
+| `azure-service-bus` | Service Bus | `azure-service-bus` |
+| `webhook` | Webhook | OpenAPI `webhooks:` |
+
+### Addresses
+
+Every reference is an address. The file it points at:
+
+| Address | Kind | Expected file |
+|---|---|---|
+| `school` | platform | `architecture/platforms/school/platform.yaml` |
+| `school/roster` | service | `architecture/platforms/school/services/roster/service.yaml` |
+| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll.yaml` |
+| `school/roster/fn/map-enrollment` | function | `architecture/platforms/school/services/roster/functions/map-enrollment.yaml` |
+| `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/asyncapi.yaml` |
+| `school/res/roster-db` | resource | `architecture/platforms/school/resources/roster-db.yaml` |
+| `school/roster/res/cache` | resource | `architecture/platforms/school/services/roster/resources/cache.yaml` |
+| `lib/shared` | library | `architecture/libraries/shared/library.yaml` |
+| `lib/shared/validate-uuid` | function | `architecture/libraries/shared/functions/validate-uuid.yaml` |
+| `school/lib/rules` | library | `architecture/platforms/school/libraries/rules/library.yaml` |
+| `school/lib/rules/check-age` | function | `architecture/platforms/school/libraries/rules/functions/check-age.yaml` |
+| `school/roster/lib/rules` | library | `architecture/platforms/school/services/roster/libraries/rules/library.yaml` |
+| `school/roster/lib/rules/check-age` | function | `architecture/platforms/school/services/roster/libraries/rules/functions/check-age.yaml` |
+| `client/web` | client | `architecture/clients/web.yaml` |
+
+Short forms, as read inside feature `school/roster/enroll` (tried in this order; the first that exists wins):
+
+| Written | Tried |
+|---|---|
+| `roster-db` | `school/roster/res/roster-db` → `school/res/roster-db` → `school/roster/fn/roster-db` → `school/roster/ev/roster-db` → `school/roster-db` → `roster-db` |
+| `fn/map-enrollment` | `school/roster/fn/map-enrollment` |
+| `ev/roster-inbox` | `school/roster/ev/roster-inbox` |
+| `res/roster-db` | `school/roster/res/roster-db` → `school/res/roster-db` |
+| `schools` | `school/roster/res/schools` → `school/res/schools` → `school/roster/fn/schools` → `school/roster/ev/schools` → `school/schools` → `schools` |
+| `lib/shared/validate-uuid` | `school/roster/lib/shared/validate-uuid` → `school/lib/shared/validate-uuid` → `lib/shared/validate-uuid` |
+
+Reserved, so never an id: `fn`, `ev`, `res`, `lib`, `client`.
+
+### What each reference may point at
+
+| Key | Kinds |
+|---|---|
+| `processes[].calls[].to` | resource, service, function, feature, event |
+| service `uses[].to` | resource, service, function, feature, event |
+| client `uses[].to` | service |
+| resource `ref` | service, platform |
+| resource `events[]` | event |
+<!-- generated:end -->

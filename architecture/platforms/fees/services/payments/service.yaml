@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: payments
+version: 1.0.0
+name: Payments Service
+code: SVC-FEE-PAY
+facing: client
+owner: Finance team
+runtime: Kotlin · Spring Boot 3
+repo: github.com/example-org/fees/payments
+provides: fee payments for parents
+description: Starts fee payments, receives the provider's confirmations and records each paid fee.
+uses:
+  - to: payments-db
+    how: read / write
+  - to: payment-provider
+    how: create payment intents
+  - to: ledger
+    how: gRPC · post ledger entries
+  - to: payment-events
+    how: publish payment-recorded
+  - to: student/student
+    how: check student exists

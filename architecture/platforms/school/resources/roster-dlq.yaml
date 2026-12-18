@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: roster-dlq
+version: 1.0.0
+name: roster-dlq
+type: queue
+broker: sqs
+detail: failed roster-inbox messages, kept 14 days
+owner: School data team

@@ -1,0 +1,350 @@
+import { consumedBy, guessEffect } from "../../model/effects";
+import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Model, Payload, Resource, Step } from "../../model/types";
+import { exportCommand, swapSnippet } from "../../commands";
+import { urlOf } from "../../urls";
+import { nodeId } from "../ids";
+import { chipOf, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
+import type { Info, NodeData, Reach } from "../types";
+import { depId } from "./shared";
+
+/**
+ * Everything the feature tree shows, without positions. The tree is laid out by `layoutFeatureTree`,
+ * which also runs in the browser, so folding a branch re-lays the tree without a server round trip.
+ */
+/**
+ * Which column a step's call sits in, by distance from the service: 1 is code inside it (its own and its
+ * libraries' functions), 2 the data stores it reads and writes, 3 everything beyond it.
+ */
+export type Tier = 1 | 2 | 3;
+export function tierOf(t: Entity | null | undefined): Tier {
+  if (t?.kind === "function") return reachOf(t) === "service" || reachOf(t) === "library" ? 1 : 3;
+  if (t?.kind === "resource" && ((t as Resource).type === "database" || (t as Resource).type === "cache")) return 2;
+  return 3;
+}
+
+export interface FeatureSpec {
+  root: { id: string; data: NodeData };
+  /** Left of the feature: Entry (with its request, response and errors) and Dependencies. */
+  left: Branch[];
+  /**
+   * Right of the feature: the process, one row per step, and one card per dependency its steps use.
+   * Each step lists the cards it uses, with the verb its line shows when lit (read, write, publish, call, runs).
+   */
+  process: {
+    id: string; data: NodeData;
+    /** Group boxes, by group id. Steps name the group they sit in; steps in none share a plain box. */
+    groups: { id: string; boxId: string; data: NodeData }[];
+    steps: { id: string; group?: string; data: NodeData; uses: Use[] }[];
+    /**
+     * The flow, between step and box node ids. Written `next:` links are drawn and move their target a
+     * column right; the default order (implicit) is not drawn and keeps the next item in its column.
+     */
+    links: FlowLine[];
+    targets: Target[];
+  };
+  aliases: Record<string, string>;
+  focus: Record<string, string[]>;
+}
+
+/** One dependency the process uses, drawn once however many steps use it. */
+export interface Target {
+  id: string;
+  data: NodeData;
+  /** Function cards are boxed by the level that may use them. */
+  lane?: Reach;
+  tier: Tier;
+}
+
+/** A written link of the process: `when` always shows on the line, `pass` when the line is lit. */
+export interface FlowLine {
+  from: string;
+  to: string;
+  when?: string;
+  pass?: string[];
+  implicit?: boolean;
+}
+
+/** A payload as one line: the free text, or the names. */
+export const said = (p: Payload) => p.text ?? p.names?.join(", ");
+const inOut = (n: FlowNode) => (said(n.in) || said(n.out) ? `${said(n.in) ?? "…"} → ${said(n.out) ?? "…"}` : undefined);
+
+/** A step's line to a target, and what the step does with it. */
+export interface Use {
+  target: string;
+  verb: string;
+}
+
+export interface Branch {
+  id: string;
+  data: NodeData;
+  kids: Kid[];
+}
+
+/** A box under a branch, with the boxes that hang off it: an endpoint's request, response and errors. */
+export interface Kid {
+  id: string;
+  data: NodeData;
+  /** Function cards are boxed by the level that may use them. */
+  lane?: Reach;
+  kids?: { id: string; data: NodeData }[];
+}
+
+const branch = (label: string, count: number, left: boolean, title: string): NodeData => ({ variant: "branch", label, branch: true, count, left, info: { variant: "branch", title, description: "Click the box to highlight what it connects. Use the round button to fold or unfold it." } });
+
+export function featureSpec(m: Model, f: Feature): FeatureSpec {
+  const viewer = { platform: f.platform };
+  const entry = f.entry;
+  const left: Branch[] = [];
+
+  // Entry: how the feature is started, whatever the protocol.
+  const entrySrc = entry.source ? `architecture/${entry.source.file}:${entry.source.line}` : undefined;
+  const entryBox: NodeData = entry.missing
+    ? { variant: "missing", label: entry.label, sub: entry.missing.expectedFile, missing: true, info: missingInfo(entry.missing) }
+    : {
+        variant: entryVariant(entry), label: entry.label, sub: [entry.badge, ...entry.rows.filter(([k]) => k === "Auth" || k === "Streaming" || k === "Runs").map(([, v]) => v)].join(" · "),
+        info: { variant: entryVariant(entry), tag: entry.badge, title: `Entry · ${entry.badge}`, source: entrySrc, rows: entry.rows, action: entry.reference,
+          table: entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
+      };
+
+  // What goes in and comes out hangs off the endpoint it belongs to. Only what the contract has is drawn:
+  // a schedule has no request, a message no response, a call with no error codes no Errors box.
+  const schema = (variant: "input" | "output", title: string, fields: Feature["input"], head: [string, string, string]): NodeData => ({
+    variant, label: title, fields,
+    info: { variant, title, source: entrySrc, description: entry.contractNote,
+      table: { title: "Fields", head, rows: fields.map((x) => [x.name, x.type, x.rule ?? ""]) } },
+  });
+  const errorsBox = (): NodeData => ({
+    variant: "errors", label: "Errors", fields: entry.errors.map(([code, when]) => ({ name: code, type: when })),
+    info: { variant: "errors", title: "Errors", source: entrySrc, description: entry.contractNote, table: { title: "Errors", head: ["Code", "When"], rows: entry.errors } },
+  });
+  // One-way entries: how the trigger is answered, retried and dead-lettered, instead of a response.
+  const outcomeBox = (rows: [string, string][]): NodeData => ({
+    variant: "outcome", label: "Outcome", fields: rows.map(([name, type]) => ({ name, type })),
+    info: { variant: "outcome", title: "Outcome", source: `${sourceOf(f)}`, rows,
+      description: rows.length ? "How the trigger is answered, retried and dead-lettered. Rows come from the contract and the feature's outcome: block." : "Nothing declared yet. Add an outcome: block to the feature file: ack, retry, dead-letter, idempotency." },
+  });
+  // What the feature does to the world, worked out from its steps' calls.
+  const emitsBox = (): NodeData => ({
+    variant: "emits", label: "Emits", fields: f.emits.map((e) => ({ name: e.label, type: e.detail })),
+    info: { variant: "emits", title: "Emits", description: "Worked out from the steps' calls. Write effect: on a call to correct a guess.",
+      table: { title: "Effects", head: ["Effect", "Through", "Steps"], rows: f.emits.map((e) => [e.label, e.detail, [...new Set(e.calls.map((c) => f.steps.find((s) => s.id === c.step)?.number))].join(", ")]) } },
+  });
+  const contract = [
+    f.input.length ? { id: nodeId.inputFields, data: schema("input", entry.inputTitle, f.input, ["Field", "Type", "Rule"]) } : null,
+    entry.reply === "response" && f.output.length ? { id: nodeId.outputFields, data: schema("output", entry.outputTitle, f.output, ["Field", "Type", "Note"]) } : null,
+    f.outcome && !entry.missing ? { id: nodeId.apiOutcome, data: outcomeBox(f.outcome) } : null,
+    f.emits.length ? { id: nodeId.apiEmits, data: emitsBox() } : null,
+    entry.errors.length ? { id: nodeId.apiErrors, data: errorsBox() } : null,
+  ].filter((k) => k !== null);
+  left.push({ id: nodeId.api, data: branch("Entry", 1 + contract.length, true, "Entry"), kids: [{ id: nodeId.apiEndpoint, data: entryBox, kids: contract }] });
+
+  // Dependencies: every distinct target, resolved or missing.
+  const deps = new Map<string, Kid>();
+  for (const st of f.steps) for (const c of st.calls) {
+    const id = depId(m, c.to, c.ref);
+    if (deps.has(id)) continue;
+    const t = c.to ? m.entities[c.to] : null;
+    deps.set(id, {
+      id,
+      lane: t?.kind === "function" ? reachOf(t) : undefined,
+      data: t
+        ? { variant: variantOf(t, viewer), label: t.name, sub: subOf(t), essential: t.kind === "function" && (t as FunctionEntity).essential, reach: chipOf(t), final: finalOf(t), info: { ...infoOf(m, t, viewer), action: { label: `Open ${t.name}`, href: urlOf(t.address) } } }
+        : { variant: "missing", label: `Missing: ${c.ref}`, sub: c.missing?.expectedFile, missing: true, info: missingInfo(c.missing ?? { ref: c.ref, reason: "not found" }) },
+    });
+  }
+  // Resources and services first, in the order steps call them; then the functions, boxed by level, narrowest first.
+  const rank = (k: Kid) => (k.lane ? 1 + REACH_ORDER.indexOf(k.lane) : 0);
+  const kids = [...deps.values()].map((k, i) => ({ k, i })).sort((a, b) => rank(a.k) - rank(b.k) || a.i - b.i).map(({ k }) => k);
+  left.push({ id: nodeId.group("deps"), data: branch("Dependencies", deps.size, true, "Dependencies"), kids });
+
+  // Process
+  const aliases: Record<string, string> = {};
+  const focus: Record<string, string[]> = {};
+  // The contract side always lights down to the feature. The Entry branch and its endpoint light every
+  // contract box; one contract box lights only its own path.
+  const entryPath = [nodeId.feature(f.id), nodeId.api, nodeId.apiEndpoint];
+  focus[nodeId.api] = focus[nodeId.apiEndpoint] = [...entryPath, ...contract.map((k) => k.id)];
+  for (const k of contract) focus[k.id] = [...entryPath, k.id];
+  const spine = [nodeId.feature(f.id), nodeId.group("process"), nodeId.group("deps")];
+  // One card per dependency the steps use. Steps calling it draw one line each, labelled with the verb.
+  const consumed = consumedBy(entry, m.entities);
+  const verbOf = (st: Step, c: Call, t: Entity | null): string => {
+    if (!t) return "call";
+    if (t.kind === "function") return "runs";
+    return c.effect ?? guessEffect(c, st, t, consumed) ?? "receive";
+  };
+  const keyOf = (c: Call) => nodeId.uses(c.to ?? `missing:${c.ref}`);
+  const users = new Map<string, { st: Step; c: Call; t: Entity | null }[]>();
+  for (const st of f.steps)
+    for (const c of st.calls) {
+      const k = keyOf(c);
+      users.set(k, [...(users.get(k) ?? []), { st, c, t: c.to ? m.entities[c.to] ?? null : null }]);
+      aliases[nodeId.call(st.id, c.id)] = k;
+    }
+  const targets: Target[] = [...users].map(([id, list]) => {
+    const { c, t } = list[0];
+    const numbers = [...new Set(list.map((u) => u.st.number))];
+    const usedBy = `${numbers.length === 1 ? "step" : "steps"} ${numbers.join(", ")}`;
+    const own = t ? infoOf(m, t, viewer) : missingInfo(c.missing ?? { ref: c.ref, reason: "not found" });
+    return {
+      id,
+      lane: t?.kind === "function" ? reachOf(t) : undefined,
+      tier: tierOf(t),
+      data: {
+        variant: t ? variantOf(t, viewer) : "missing",
+        label: t?.name ?? `Missing: ${c.ref}`,
+        sub: [t ? subOf(t) : c.ref, usedBy].filter(Boolean).join(" · "),
+        star: t?.kind === "function" && (t as FunctionEntity).essential,
+        reach: t ? chipOf(t) : undefined,
+        missing: !t,
+        uses: true,
+        info: {
+          ...own,
+          title: t?.name ?? `Missing: ${c.ref}`,
+          description: `Used by ${usedBy}. ${own.description ?? ""}`.trim(),
+          rows: [["Target", c.to ?? c.ref], ...(own.rows ?? []).slice(0, 3)] as [string, string][],
+          table: {
+            title: "Calls", head: ["Step", "Does", "Sends", "Gets back"],
+            rows: list.map((u) => [String(u.st.number), verbOf(u.st, u.c, u.t), u.c.sends ?? "", u.c.gets ?? ""]),
+          },
+          action: t ? { label: `Open ${t.name}`, href: urlOf(t.address) } : undefined,
+        },
+      } satisfies NodeData,
+    };
+  });
+  const depOf = new Map([...users].map(([id, list]) => [id, depId(m, list[0].c.to, list[0].c.ref)]));
+  for (const [id, list] of users) focus[id] = [...spine, id, depOf.get(id)!, ...new Set(list.map((u) => nodeId.process(u.st.id)))];
+
+  // Emits also lights the steps behind each row, and the cards they reach.
+  focus[nodeId.apiEmits] = [...entryPath, ...spine, nodeId.apiEmits,
+    ...f.emits.flatMap((e) => [...e.calls.flatMap((c) => [nodeId.process(c.step), aliases[nodeId.call(c.step, c.call)]]), depId(m, e.to, e.to)])];
+  // The flow between steps and groups. A link names ids; a group is drawn as its box.
+  const boxOf = (gid: string) => nodeId.group(`steps-${gid}`);
+  const groupById = new Map(f.groups.map((g) => [g.id, g]));
+  const stepById = new Map(f.steps.map((st) => [st.id, st]));
+  const drawn = (id: string) => (groupById.has(id) ? boxOf(id) : nodeId.process(id));
+  const nameOf = (id: string) => groupById.get(id)?.title ?? (stepById.has(id) ? `${stepById.get(id)!.number}. ${stepById.get(id)!.label}` : id);
+  const known = (id: string) => groupById.has(id) || stepById.has(id);
+  const links: FlowLine[] = f.flow
+    .filter((l) => known(l.from) && known(l.to))
+    .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass, ...(l.implicit ? { implicit: true } : {}) }));
+  const emitNames = (n: FlowNode) => n.emits.map((a) => m.entities[a]?.name ?? a).join(", ");
+  const flowRows = (n: FlowNode): [string, string][] => [
+    ["Takes in", said(n.in) ?? "—"], ["Hands on", said(n.out) ?? "—"],
+    ...(n.emits.length ? [["Emits", emitNames(n)] as [string, string]] : []),
+    ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : []),
+  ];
+  /** A group's steps' links out of it: where the feature goes once the group is done. */
+  const exitsOf = (g: Group) => f.steps.filter((st) => st.group === g.id && Array.isArray(st.next)).flatMap((st) => (st.next as Exclude<Step["next"], "end" | undefined>).filter((l) => !g.steps.includes(l.to)));
+  const finalRows = (g: Group): [string, string][] => [
+    ...(g.final ? [["Final", "yes: settled, not to be changed for a while"] as [string, string]] : []),
+    ...(g.swap ? [["Function", g.swap.same ? `fn ${g.id}: same steps, in, out and emits; it can replace this group` : `fn ${g.id} has the same id but ${g.swap.differs.join(", ")}`] as [string, string]] : []),
+  ];
+  const commandOf = (g: Group): Info["command"] =>
+    g.swap?.same
+      ? { label: "Replace with a call", text: swapSnippet(g, g.swap.fn, exitsOf(g)), note: `Put this step in the group's place in ${f.source.file.split("/").at(-1)} when you choose to switch.` }
+      : g.final && !g.swap
+        ? { label: "Export to a function", text: exportCommand(f.address, g.id), note: "Creates a private function of this service with the group's id. The feature is not changed." }
+        : undefined;
+  /** Where a node goes next and where it is reached from, as the details box's links. */
+  const linksOf = (id: string) => {
+    const out = f.flow.filter((l) => l.from === id && known(l.to)).map((l) => ({
+      label: `Next → ${nameOf(l.to)}${l.when ? ` when ${l.when}` : ""}${l.pass?.length ? ` · passes ${l.pass.join(", ")}` : ""}${l.implicit ? " (in order)" : ""}`,
+      href: `#${drawn(l.to)}`,
+    }));
+    const inc = f.flow.filter((l) => l.to === id && known(l.from)).map((l) => ({
+      label: `Comes from ← ${nameOf(l.from)}${l.when ? ` when ${l.when}` : ""}${l.implicit ? " (in order)" : ""}`,
+      href: `#${drawn(l.from)}`,
+    }));
+    return out.length || inc.length ? [...out, ...inc] : undefined;
+  };
+  /** Each end of a written link lights the other. */
+  const linkedTo = (id: string) => [...links.filter((l) => !l.implicit).flatMap((l) => (l.from === id ? [l.to] : l.to === id ? [l.from] : [])), ...upstream(id)];
+  /**
+   * The written links back to the first column: what links here, what links to that, and so on. A step
+   * is also reached through a link to its group. Lit with the node, so its path to the feature stays lit.
+   */
+  const boxOfStep = new Map(f.steps.filter((st) => st.group).map((st) => [nodeId.process(st.id), boxOf(st.group!)]));
+  function upstream(id: string, seen = new Set<string>()): string[] {
+    for (const to of [id, boxOfStep.get(id)])
+      for (const l of links)
+        if (to && !l.implicit && l.to === to && !seen.has(l.from)) {
+          seen.add(l.from);
+          upstream(l.from, seen);
+        }
+    return [...seen];
+  }
+  const groups = f.groups.map((g) => {
+    const boxId = boxOf(g.id);
+    const note = g.description ?? `${g.steps.length} step${g.steps.length === 1 ? "" : "s"}`;
+    focus[boxId] = [boxId, ...linkedTo(boxId)];
+    return {
+      id: g.id, boxId,
+      data: {
+        variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: g.emits.length || undefined, ends: g.next === "end" || undefined,
+        final: g.final ? "final" : undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
+        info: {
+          variant: "branch", tag: "Group", title: g.title, description: note, source: `architecture/${f.source.file}:${g.line}`,
+          rows: [["Group id", g.id], ["Steps", g.steps.map((s) => nameOf(s)).join(", ")], ...flowRows(g), ...finalRows(g)],
+          links: [...(linksOf(g.id) ?? []), ...(g.swap ? [{ label: `Open fn ${g.id}`, href: urlOf(g.swap.fn) }] : [])],
+          command: commandOf(g),
+        },
+      } satisfies NodeData,
+    };
+  });
+  const steps = f.steps.map((st) => {
+    const sid = nodeId.process(st.id);
+    aliases[`process_${st.number}_${st.id}`] = sid;
+    aliases[`process_${st.number}_${st.id.replace(/-/g, "_")}`] = sid;
+    // A step that uses one dependency twice draws one line, naming both verbs.
+    const uses = new Map<string, string[]>();
+    for (const c of st.calls) {
+      const k = keyOf(c);
+      const verb = verbOf(st, c, c.to ? m.entities[c.to] ?? null : null);
+      uses.set(k, [...new Set([...(uses.get(k) ?? []), verb])]);
+    }
+    focus[sid] = [...spine, sid, ...uses.keys(), ...[...uses.keys()].map((k) => depOf.get(k)!), ...linkedTo(sid)];
+    return {
+      id: sid,
+      group: st.group,
+      data: {
+        variant: st.kind,
+        label: `${st.number}. ${st.label}`,
+        sub: inOut(st),
+        emits: st.emits.length || undefined,
+        ends: st.next === "end" || undefined,
+        info: {
+          variant: st.kind, title: `${st.number}. ${st.label}`, description: st.does, source: `${sourceOf(f)}`,
+          rows: [["Step id", st.id], ...flowRows(st)],
+          rules: st.rules, map: st.map,
+          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [(c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,
+          links: linksOf(st.id),
+        },
+      } satisfies NodeData,
+      uses: [...uses].map(([target, verbs]) => ({ target, verb: verbs.join(" · ") })),
+    };
+  });
+  // A card lights the steps using it and, so their path to the feature stays lit, the links up to them.
+  for (const [id, list] of users) focus[id].push(...new Set(list.flatMap((u) => upstream(nodeId.process(u.st.id)))));
+  // A dependency on the left lights its card on the right, and the steps using it.
+  for (const d of deps.keys()) {
+    const cards = [...depOf].filter(([, dep]) => dep === d).map(([id]) => id);
+    focus[d] = [...spine, d, ...cards.flatMap((id) => focus[id])];
+  }
+  for (const io of ["input", "output"] as const)
+    for (const fld of f[io]) aliases[`${io}:${fld.name}`] = io === "input" ? nodeId.inputFields : nodeId.outputFields;
+
+  return {
+    root: { id: nodeId.feature(f.id), data: { variant: "feature", label: f.name, sub: subOf(f), big: true, info: featureInfo(m, f) } },
+    left,
+    process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets },
+    aliases,
+    focus,
+  };
+}
+
+/** A function's FINAL chip: settled, or settled but changed since. */
+function finalOf(t: Entity): NodeData["final"] {
+  const fin = t.kind === "function" ? (t as FunctionEntity).final : undefined;
+  return fin ? (fin.changed ? "changed" : "final") : undefined;
+}

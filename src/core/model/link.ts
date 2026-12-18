@@ -1,0 +1,658 @@
+import { addr, candidates, ID_PATTERN, createCommand, expectedFile, kindOf, libraryDir, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
+import { BROKER_LABEL, brokerOf } from "../brokers";
+import type { GrpcContract } from "../contracts/types";
+import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
+import { closest, slug } from "../text";
+import { consumedBy, emitsOf, guessEffect } from "./effects";
+import { functionFingerprint, stableStringify } from "./fingerprint";
+import { checkFlow, flowOf } from "./flow";
+import { requiredParents } from "./files";
+import type { ParsedFile } from "./parse";
+import { positionOf } from "./positions";
+import type { ClientDoc, FeatureDoc, OutcomeDoc, FunctionDoc, LibraryDoc, PlatformDoc, ResourceDoc, ServiceDoc, StepDoc } from "./schemas";
+import type { Call, Client, Diagnostic, Entity, EventEntity, Feature, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
+
+type EntityFile = Extract<ParsedFile, { role: "entity" }>;
+
+/** The order rows read in an Outcome box, whichever source they come from. */
+const OUTCOME_ORDER = ["Reply", "Signature", "Ack", "Idempotency", "Retry", "Sender retries", "Dead letter", "Consumer group", "If still running"];
+
+/** Which kinds each kind of reference may point at. */
+export const TARGETS = {
+  call: ["resource", "service", "function", "feature", "event"],
+  use: ["resource", "service", "function", "feature", "event"],
+  clientUse: ["service"],
+  resourceRef: ["service", "platform"],
+  queueEvent: ["event"],
+} satisfies Record<string, EntityKind[]>;
+
+/**
+ * Builds the linked model from every parsed file: folders give parents, references are resolved,
+ * and every problem becomes a diagnostic with a file and line. Pure: no file system access.
+ */
+export function link(files: ParsedFile[]): Model {
+  const diagnostics: Diagnostic[] = files.flatMap((f) => f.diagnostics);
+  const present = new Set(files.map((f) => f.file));
+  const entities: Record<Address, Entity> = {};
+  const rejected = new Map<string, string>(); // address → file, for entity files that failed validation (keyed by file while collecting)
+  const docs = new Map<Address, EntityFile>();
+
+  // Folders without their entity file: report once, and leave their children out of the model.
+  const orphaned = new Set<string>();
+  const reportedMissingParents = new Set<string>();
+  for (const f of files) {
+    for (const parent of requiredParents(f.file)) {
+      if (present.has(parent) || present.has(parent.replace(/\.yaml$/, ".yml"))) continue;
+      orphaned.add(f.file);
+      if (reportedMissingParents.has(parent)) continue;
+      reportedMissingParents.add(parent);
+      const children = files.filter((x) => requiredParents(x.file).includes(parent)).map((x) => x.file);
+      diagnostics.push({
+        severity: "error", group: "Missing files", file: parent, line: 1, col: 1,
+        message: `Missing ${parent}. The folder has files but no entity file, so ${children.length} file(s) in it are not loaded: ${children.slice(0, 4).join(", ")}${children.length > 4 ? ", …" : ""}.`,
+        hint: `Create it: ${createCommandForFile(parent) ?? "add the file"}`,
+      });
+    }
+  }
+
+  for (const f of files) {
+    if (f.role !== "entity" || orphaned.has(f.file)) continue;
+    if (!f.doc) rejected.set(f.file, f.address);
+  }
+  // Files whose parent entity file was rejected are left out too: a service cannot exist without its platform.
+  const rejectedFiles = new Map(rejected); // file → address
+  rejected.clear();
+  for (const [file, address] of rejectedFiles) rejected.set(address, file);
+  const blockedBy = new Map<string, string[]>();
+  for (const f of files) {
+    if (orphaned.has(f.file)) continue;
+    const bad = requiredParents(f.file).find((p) => rejectedFiles.has(p));
+    if (bad) {
+      orphaned.add(f.file);
+      blockedBy.set(bad, [...(blockedBy.get(bad) ?? []), f.file]);
+    } else if (f.role === "entity" && f.doc) docs.set(f.address, f);
+  }
+  const blockedEntities = new Map<Address, string>();
+  for (const f of files) if (f.role === "entity" && orphaned.has(f.file)) blockedEntities.set(f.address, f.file);
+  for (const [parent, children] of blockedBy)
+    diagnostics.push({ severity: "error", group: "Invalid files", file: parent, line: 1, col: 1, message: `${children.length} file(s) in this folder are not loaded until ${parent} is fixed.`, hint: children.slice(0, 4).join(", ") + (children.length > 4 ? ", …" : "") });
+  const loaded = <R extends ParsedFile["role"]>(role: R) => files.filter((f): f is Extract<ParsedFile, { role: R }> => f.role === role && !orphaned.has(f.file));
+  const openapi = new Map(loaded("openapi").map((f) => [f.service, f]));
+  const asyncapi = loaded("asyncapi");
+  const signatureFiles = new Map(files.filter((f) => f.role === "signatures").map((f) => [f.file, f as Extract<ParsedFile, { role: "signatures" }>]));
+
+  const src = (f: EntityFile, path: (string | number)[] = []) => {
+    const [line, col] = positionOf(f.positions, path);
+    return { file: f.file, line, col };
+  };
+  const report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) =>
+    diagnostics.push({ severity: "error", group: "Consistency", ...d });
+
+  // ---- 1. Entities, without references resolved yet ----
+  const of = <K extends string>(kind: K) => [...docs.values()].filter((f) => f.kind === kind).sort((a, b) => a.address.localeCompare(b.address));
+
+  for (const f of of("platform")) {
+    const d = f.doc as PlatformDoc;
+    entities[f.address] = { address: f.address, kind: "platform", id: d.id, version: d.version, name: d.name, source: src(f), code: d.code, owner: d.owner, repo: d.repo, description: d.description, services: [], resources: [], libraries: [] } satisfies Platform;
+  }
+  for (const f of of("resource")) {
+    const d = f.doc as ResourceDoc;
+    entities[f.address] = { address: f.address, kind: "resource", id: d.id, version: d.version, name: d.name, source: src(f), platform: platformOf(f.address)!, service: serviceOf(f.address) ?? undefined, type: d.type, broker: d.broker, detail: d.detail, owner: d.owner, url: d.url, events: [] } satisfies Resource;
+  }
+  for (const f of of("service")) {
+    const d = f.doc as ServiceDoc;
+    entities[f.address] = {
+      address: f.address, kind: "service", id: d.id, version: d.version, name: d.name, source: src(f), platform: platformOf(f.address)!, code: d.code, facing: d.facing, owner: d.owner,
+      runtime: d.runtime, repo: d.repo, provides: d.provides, description: d.description, features: [], functions: [], events: [], resources: [], libraries: [], uses: [],
+      contracts: files.filter((x) => (x.role === "openapi" || x.role === "grpc" || x.role === "asyncapi") && x.service === f.address).map((x) => x.file).sort(),
+    } satisfies Service;
+  }
+  for (const f of of("library")) {
+    const d = f.doc as LibraryDoc;
+    const scope = scopeOf(f.address)!;
+    entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, description: d.description, functions: [] } satisfies Library;
+  }
+  // Each AsyncAPI channel is an event, owned by the service whose folder holds the file.
+  for (const f of asyncapi) {
+    const [p, s] = f.service.split("/");
+    for (const ch of Object.values(f.contract?.channels ?? {})) {
+      const address = addr.event(p, s, ch.id);
+      const broker = brokerOf(ch.protocol);
+      if (ch.protocol && !broker) diagnostics.push({ severity: "warning", group: "Contracts", file: f.file, line: ch.line, col: 1, message: `Channel "${ch.id}" uses protocol "${ch.protocol}", which the registry does not know, so it shows no broker.`, hint: `Known: ${Object.values(BROKER_LABEL).join(", ")}.` });
+      entities[address] = {
+        address, kind: "event", id: ch.id, version: "contract", name: ch.title ?? ch.address, source: { file: f.file, line: ch.line }, service: f.service, description: ch.description,
+        fields: ch.fields, channel: ch.address, broker, messages: ch.messages, sends: ch.sends, receives: ch.receives, delivery: ch.delivery,
+      } satisfies EventEntity;
+    }
+  }
+  // Outbound webhooks (OpenAPI 3.1 `webhooks:`) are events too, so a step publishes one the way it publishes a message.
+  for (const f of openapi.values()) {
+    const [p, s] = f.service.split("/");
+    for (const wh of Object.values(f.contract?.webhooks ?? {})) {
+      const address = addr.event(p, s, wh.name);
+      if (!ID_PATTERN.test(wh.name)) {
+        diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: wh.line, col: 1, message: `Webhook name "${wh.name}" must be kebab-case, because it becomes the event id (…/ev/${wh.name}).` });
+        continue;
+      }
+      const clash = entities[address];
+      if (clash) {
+        diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: wh.line, col: 1, message: `Webhook "${wh.name}" has the same id as a channel in ${clash.source.file}.`, hint: "Rename one: both would be " + address + "." });
+        continue;
+      }
+      entities[address] = {
+        address, kind: "event", id: wh.name, version: "contract", name: wh.name, source: { file: f.file, line: wh.line }, service: f.service, description: wh.description,
+        fields: wh.fields, channel: `${wh.method} to subscribers`, broker: "webhook", messages: [], sends: true, receives: false, delivery: [],
+      } satisfies EventEntity;
+    }
+  }
+  // Every .proto of a service is one contract; an rpc declared twice is reported.
+  const grpc: Contracts["grpc"] = new Map();
+  for (const f of loaded("grpc")) {
+    if (!f.contract) continue;
+    const into = grpc.get(f.service) ?? { files: [], contract: { rpcs: {} } as GrpcContract };
+    for (const [key, rpc] of Object.entries(f.contract.rpcs)) {
+      const before = into.contract.rpcs[key];
+      if (before) diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: rpc.line, col: 1, message: `rpc "${key}" is also declared in ${before.file}.`, hint: "Each Service.Method may be declared once per service." });
+      else into.contract.rpcs[key] = rpc;
+    }
+    grpc.set(f.service, { files: [...into.files, f.file], contract: into.contract });
+  }
+  const contracts: Contracts = { openapi, grpc };
+  for (const f of of("function")) {
+    const d = f.doc as FunctionDoc;
+    const owner = libraryOf(f.address) ?? serviceOf(f.address)!;
+    let signature = d.signature ? { input: d.signature.input.map(toField), output: d.signature.output.map(toField), throws: d.signature.throws ?? [] } : null;
+    if (d.contract) {
+      const [fileName, name] = d.contract.split("#");
+      const ownerDir = libraryOf(f.address) ? libraryDir(owner) : f.file.split("/").slice(0, 4).join("/");
+      const contractFile = `${ownerDir}/${fileName}`;
+      const sig = signatureFiles.get(contractFile)?.contract?.signatures[name ?? ""];
+      if (sig) signature = { input: sig.input, output: sig.output, throws: sig.throws };
+      else {
+        const s = src(f, ["contract"]);
+        report({ ...s, group: "Missing files", message: signatureFiles.has(contractFile) ? `Signature "${name}" is not in ${contractFile}.` : `Contract file ${contractFile} does not exist.`, hint: `contract is written as <file>#<name>, relative to ${ownerDir}/.` });
+      }
+    }
+    entities[f.address] = {
+      address: f.address, kind: "function", id: d.id, version: d.version, name: d.name, source: src(f), owner, type: d.type, visibility: d.visibility, essential: d.essential ?? false,
+      module: d.module, description: d.description, signature: signature ?? { input: [], output: [], throws: [] }, usedBy: [],
+      groups: [], steps: [], flow: [], emits: [], fingerprint: functionFingerprint(d as Record<string, unknown>),
+    } satisfies FunctionEntity;
+  }
+
+  // ---- 2. Reference resolution, shared by every kind of reference ----
+  const resolve = (ref: string, scope: RefScope, allowed: EntityKind[], at: { file: string; line: number; col: number }, what: string): { to: Address | null; targetKind?: EntityKind; missing?: Missing } => {
+    const list = candidates(ref, scope);
+    for (const c of list) {
+      const hit = entities[c];
+      if (hit && (allowed as string[]).includes(hit.kind)) return { to: c, targetKind: hit.kind };
+      if (hit) {
+        report({ ...at, message: `${what} "${ref}" points at a ${hit.kind}, which it cannot use.`, hint: `It may point at: ${allowed.join(", ")}.` });
+        return { to: null, missing: { ref, reason: `points at a ${hit.kind}` } };
+      }
+    }
+    const blockedHit = list.find((c) => blockedEntities.has(c));
+    if (blockedHit) {
+      const file = blockedEntities.get(blockedHit)!;
+      report({ ...at, group: "Missing files", message: `${what} "${ref}" points at ${blockedHit}, but ${file} is not loaded because its parent folder's entity file is missing or rejected.`, hint: "Fix the parent file reported above." });
+      return { to: null, missing: { ref, reason: "parent not loaded", expectedFile: file } };
+    }
+    const rejectedHit = list.find((c) => rejected.has(c));
+    if (rejectedHit) {
+      const file = rejected.get(rejectedHit)!;
+      report({ ...at, group: "Missing files", message: `${what} "${ref}" points at ${rejectedHit}, but ${file} was rejected, so it is not loaded.`, hint: `Fix the errors reported for ${file}.` });
+      return { to: null, missing: { ref, reason: `${file} was rejected`, expectedFile: file } };
+    }
+    // For a missing target, suggest the shared place first: a short `roster-db` most likely means the platform's resource.
+    const fits = list.filter((c) => (allowed as string[]).includes(kindOf(c) ?? ""));
+    const expectedAddr = fits.find((c) => scopeOf(c)?.level !== "service") ?? fits[0] ?? list[0];
+    const expected = expectedFile(expectedAddr) ?? undefined;
+    const create = createCommand(expectedAddr) ?? undefined;
+    const pool = Object.values(entities).filter((e) => (allowed as string[]).includes(e.kind)).map((e) => e.address);
+    const guess = closest(expectedAddr, pool) ?? closest(ref, pool.map((p) => p.split("/").pop()!).filter(Boolean));
+    const didYouMean = guess ? pool.find((p) => p === guess || p.endsWith(`/${guess}`)) : undefined;
+    report({
+      ...at, group: "Missing files",
+      message: `${what} "${ref}"${ref === expectedAddr ? "" : ` → ${expectedAddr}`} not found${expected ? ` (expected ${expected})` : ""}.`,
+      hint: [didYouMean ? `Did you mean "${didYouMean}"?` : "", create ? `Create it: ${create}` : ""].filter(Boolean).join(" ") || undefined,
+    });
+    return { to: null, missing: { ref, reason: "not found", expectedFile: expected, createCommand: create, didYouMean } };
+  };
+
+  // Resources: owner platform, external refs, queue events.
+  for (const f of of("resource")) {
+    const r = entities[f.address] as Resource;
+    const d = f.doc as ResourceDoc;
+    if (r.service) (entities[r.service] as Service | undefined)?.resources.push(r.address);
+    else (entities[r.platform] as Platform | undefined)?.resources.push(r.address);
+    if (d.ref) r.ref = resolve(d.ref, { platform: r.platform }, TARGETS.resourceRef, src(f, ["ref"]), "ref").to;
+    d.events?.forEach((e, i) => {
+      const at = src(f, ["events", i]);
+      const res = resolve(e, { platform: r.platform }, TARGETS.queueEvent, at, "Event");
+      if (!res.to) return;
+      r.events.push(res.to);
+      const ev = entities[res.to] as EventEntity;
+      if (r.broker && ev.broker && r.broker !== ev.broker)
+        report({ ...at, severity: "warning", message: `${r.name} runs on ${BROKER_LABEL[r.broker]}, but channel "${ev.id}" is bound to ${BROKER_LABEL[ev.broker]} in ${ev.source.file}.`, hint: "Make the resource's broker and the channel's binding agree." });
+    });
+  }
+  for (const s of Object.values(entities).filter((e): e is Service => e.kind === "service")) (entities[s.platform] as Platform).services.push(s.address);
+  for (const fn of Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function")) {
+    const owner = entities[fn.owner];
+    if (owner?.kind === "service") owner.functions.push(fn.address);
+    if (owner?.kind === "library") owner.functions.push(fn.address);
+  }
+  for (const l of Object.values(entities).filter((e): e is Library => e.kind === "library")) {
+    const holder = l.scope ? entities[l.scope] : undefined;
+    if (holder?.kind === "platform" || holder?.kind === "service") holder.libraries.push(l.address);
+  }
+  for (const ev of Object.values(entities).filter((e): e is EventEntity => e.kind === "event")) (entities[ev.service] as Service | undefined)?.events.push(ev.address);
+
+  /**
+   * The Outcome box: rows the contract gives, with the feature's own `outcome:` on top. Each declared
+   * value is checked: the ack step exists, the dead letter is a queue or topic, the idempotency key is in the payload.
+   */
+  const linkOutcome = (o: OutcomeDoc | undefined, feature: Feature, f: EntityFile, scope: RefScope): [string, string][] | null => {
+    const entry = feature.entry;
+    const at = (...path: (string | number)[]) => src(f, ["outcome", ...path]);
+    if (o && entry.reply === "response")
+      report({ ...at(), severity: "warning", message: `This ${entry.badge} entry replies with a response, so the caller already learns the outcome.`, hint: "outcome is for one-way entries: message, webhook, schedule, or an endpoint with no response body." });
+    if (!o && entry.reply === "response") return null;
+    const rows = new Map<string, string>(entry.outcome);
+    if (o?.ack) {
+      const step = /^after (.+)$/.exec(o.ack)?.[1];
+      // A step or a whole group: after a group means once its last step is done.
+      const ids = [...feature.steps.map((s) => s.id), ...feature.groups.map((g) => g.id)];
+      if (step && !ids.includes(step)) {
+        const guess = closest(step, ids);
+        report({ ...at("ack"), message: `ack waits for step or group "${step}", which is not in this feature.`, hint: guess ? `Did you mean "after ${guess}"?` : `Steps and groups: ${ids.join(", ")}.` });
+      }
+      const label = step ? feature.steps.find((s) => s.id === step) : undefined;
+      const group = step ? feature.groups.find((g) => g.id === step) : undefined;
+      rows.set("Ack", o.ack === "on-receive" ? "as soon as it arrives" : o.ack === "on-success" ? "when every step succeeds" : `after ${label ? `${label.number}. ${label.label}` : group ? `the ${group.title} group` : step}`);
+    }
+    if (o?.retry) rows.set("Retry", o.retry.attempts === 0 ? "never" : `${o.retry.attempts} ×${o.retry.backoff ? `, ${o.retry.backoff} apart` : ""}`);
+    if (o?.["dead-letter"]) {
+      const r = resolve(o["dead-letter"], scope, ["resource"], at("dead-letter"), "dead-letter");
+      if (r.to) checkScope(r.to, feature.service, at("dead-letter"), report);
+      const res = r.to ? (entities[r.to] as Resource) : null;
+      if (res && res.type !== "queue" && res.type !== "topic") report({ ...at("dead-letter"), message: `dead-letter points at ${res.name}, a ${res.type}; it must be a queue or a topic.` });
+      rows.set("Dead letter", res ? `${res.name}${res.broker ? ` · ${BROKER_LABEL[res.broker]}` : ""}` : o["dead-letter"]);
+    }
+    if (o?.idempotency) {
+      const names = entry.input.map((x) => x.name);
+      if (entry.input.length && !names.includes(o.idempotency)) {
+        const guess = closest(o.idempotency, names);
+        report({ ...at("idempotency"), message: `idempotency key "${o.idempotency}" is not a field of the ${entry.inputTitle.toLowerCase()}.`, hint: guess ? `Did you mean "${guess}"?` : `Fields: ${names.join(", ") || "none"}.` });
+      }
+      rows.set("Idempotency", `by ${o.idempotency}`);
+    }
+    if (o?.overlap) {
+      if (entry.protocol !== "schedule") report({ ...at("overlap"), severity: "warning", message: "overlap only applies to a schedule entry." });
+      rows.set("If still running", { skip: "skip this run", queue: "run after it", allow: "run alongside" }[o.overlap]);
+    }
+    return [...rows].sort(([a], [b]) => OUTCOME_ORDER.indexOf(a) - OUTCOME_ORDER.indexOf(b));
+  };
+
+  /**
+   * A process: steps in order, alone or in groups, with their calls, links and payloads. The body of a
+   * feature or of a service function; `what` names the holder in messages.
+   */
+  const linkProcess = (f: EntityFile, processes: NonNullable<FunctionDoc["processes"]>, service: Address, scope: RefScope, what = "feature") => {
+    // `processes` lists steps, alone or in named groups. Flatten them, remembering where each one is in the file.
+    const paths = new Map<string, (string | number)[]>();
+    const nodeAt = (id: string, ...more: (string | number)[]) => src(f, [...(paths.get(id) ?? ["processes"]), ...more]);
+    const payload = (v: string | string[] | undefined): Payload => (Array.isArray(v) ? { names: v } : v ? { text: v } : {});
+    const linksOf = (n: { next?: StepDoc["next"] }, path: (string | number)[]) =>
+      n.next === "end" || !n.next ? n.next : n.next.map((l, k) => ({ ...l, line: src(f, [...path, "next", k]).line }));
+    const emitsOf_ = (list: string[] | undefined, path: (string | number)[], who: string) =>
+      (list ?? []).flatMap((ref, k) => {
+        const at = src(f, [...path, "emits", k]);
+        const r = resolve(ref, scope, ["event", "resource"], at, `${who} emits`);
+        if (!r.to) return [];
+        const res = entities[r.to];
+        if (res.kind === "resource" && (res as Resource).type !== "queue" && (res as Resource).type !== "topic") {
+          report({ ...at, message: `${who} emits ${res.name}, a ${(res as Resource).type}; emits: lists events, queues and topics.`, hint: "A write to a database or cache is a call, not an emit." });
+          return [];
+        }
+        checkScope(r.to, service, at, report);
+        return [r.to];
+      });
+    const items: string[] = [];
+    const groupIds = new Set<string>();
+    const groups: Group[] = [];
+    const groupSteps = new Map<string, StepDoc[]>();
+    const listed = processes.flatMap((entry, i): { st: StepDoc; group?: string; path: (string | number)[] }[] => {
+      if (!("steps" in entry)) {
+        items.push(entry.id);
+        return [{ st: entry, group: undefined, path: ["processes", i] }];
+      }
+      const gid = entry.id ?? slug(entry.group);
+      if (groupIds.has(gid)) report({ ...src(f, ["processes", i, entry.id ? "id" : "group"]), message: `Group "${entry.group}" (id ${gid}) is used twice in this ${what}.`, hint: "A group is drawn as one box: move its steps under one entry, or give it another id." });
+      groupIds.add(gid);
+      items.push(gid);
+      paths.set(gid, ["processes", i]);
+      const path = ["processes", i];
+      groupSteps.set(gid, entry.steps);
+      groups.push({
+        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: payload(entry.out), final: entry.final ?? false,
+        emits: emitsOf_(entry.emits, path, `Group "${gid}"`), next: linksOf(entry, path), line: src(f, path).line,
+        steps: entry.steps.map((st) => st.id),
+      });
+      return entry.steps.map((st, k) => ({ st, group: gid, path: ["processes", i, "steps", k] }));
+    });
+    const stepIds = new Set<string>();
+    const steps = listed.map(({ st, group, path }, i): Step => {
+      if (stepIds.has(st.id)) report({ ...src(f, [...path, "id"]), message: `Step id "${st.id}" is used twice in this ${what}.`, hint: "Step ids must be unique: links like #process:" + st.id + " depend on it." });
+      stepIds.add(st.id);
+      paths.set(st.id, path);
+      const callIds = new Set<string>();
+      const calls = (st.calls ?? []).map((c, j): Call => {
+        const at = src(f, [...path, "calls", j, "to"]);
+        const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
+        const id = c.id ?? c.to.split("/").pop()!;
+        if (callIds.has(id)) report({ ...src(f, [...path, "calls", j]), message: `Call id "${id}" is used twice in step "${st.id}".`, hint: "Give one of them an explicit `id`." });
+        callIds.add(id);
+        if (r.to) checkScope(r.to, service, at, report);
+        if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
+        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, missing: r.missing, line: at.line };
+      });
+      return {
+        id: st.id, number: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
+        emits: emitsOf_(st.emits, path, `Step "${st.id}"`), next: linksOf(st, path), line: src(f, path).line,
+        rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
+      };
+    });
+    const flow = flowOf(items, groups, steps);
+    /** The flow checks, run once every function's process is linked: a call into a function takes on what it publishes. */
+    const check = (entry: string[], consumed: ReadonlySet<Address>) => {
+      const publishes = (call: Call, st: Step) => !!call.to && (entities[call.to]?.kind === "function" ? fnPublishes(call.to).size > 0 : (call.effect ?? guessEffect(call, st, entities[call.to], consumed)) === "publish");
+      checkFlow({
+        items, groups, steps, at: nodeAt, report, entry, publishes,
+        publishesTo: (call, st, emit) => publishes(call, st) && (entities[call.to!]?.kind === "function" ? [...fnPublishes(call.to!)].some((p) => reaches(p, emit)) : reaches(call.to!, emit)),
+        nameOf: (a) => entities[a]?.name ?? a,
+      }, flow);
+    };
+    return { groups, steps, flow, groupSteps, check, resolveEmits: emitsOf_ };
+  };
+
+  /** What a call to a function ends up publishing: through its own steps, and the functions they call. */
+  const published = new Map<Address, Set<Address>>();
+  function fnPublishes(fn: Address, seen = new Set<Address>()): Set<Address> {
+    if (published.has(fn)) return published.get(fn)!;
+    const out = new Set<Address>();
+    const e = entities[fn] as FunctionEntity;
+    if (seen.has(fn) || !e?.steps) return out;
+    seen.add(fn);
+    for (const st of e.steps)
+      for (const c of st.calls) {
+        const t = c.to ? entities[c.to] : undefined;
+        if (!t) continue;
+        if (t.kind === "function") fnPublishes(t.address, seen).forEach((p) => out.add(p));
+        else if ((c.effect ?? guessEffect(c, st, t, new Set())) === "publish") out.add(t.address);
+      }
+    if (!seen.size || [...seen][0] === fn) published.set(fn, out);
+    return out;
+  }
+  /** A publish to `to` counts as emitting `emit`: the same thing, or a queue or topic and the event it carries. */
+  const reaches = (to: Address, emit: Address) => to === emit || ((entities[to] as Resource).events ?? []).includes(emit) || ((entities[emit] as Resource).events ?? []).includes(to);
+
+  /** A group against the service function with its id: same steps, in, out and emits, or what differs. */
+  const swapOf = (g: Group, raw: StepDoc[], fn: FunctionEntity): NonNullable<Group["swap"]> => {
+    const fnDoc = docs.get(fn.address)?.doc as FunctionDoc | undefined;
+    const differs: string[] = [];
+    if (stableStringify(withoutExits(raw)) !== stableStringify(fnDoc?.processes ?? [])) differs.push("steps differ");
+    if (stableStringify(g.in.names ?? []) !== stableStringify(fn.signature.input.map((x) => x.type))) differs.push("in differs from its input");
+    if (stableStringify(g.out.names ?? []) !== stableStringify(fn.signature.output.map((x) => x.type))) differs.push("out differs from its output");
+    if (stableStringify([...g.emits].sort()) !== stableStringify([...fn.emits].sort())) differs.push("emits differ");
+    return { fn: fn.address, same: !differs.length, differs };
+  };
+
+  // Service functions with a process: linked like a feature's, then checked once all are linked.
+  const fnChecks: (() => void)[] = [];
+  for (const f of of("function")) {
+    const d = f.doc as FunctionDoc;
+    const fn = entities[f.address] as FunctionEntity;
+    if (d.final) {
+      fn.final = { since: d.final.since, fingerprint: d.final.fingerprint, changed: d.final.fingerprint !== fn.fingerprint };
+      if (fn.final.changed)
+        report({ ...src(f, ["final"]), severity: "warning", message: `fn ${fn.id} was marked final on ${d.final.since} and has changed since.`, hint: `Bump its version and run npm run freeze -- ${fn.address} to accept the change, or undo it.` });
+    }
+    if (!d.processes) {
+      if (d.emits) report({ ...src(f, ["emits"]), message: "emits: needs a process: list what this function publishes only when it has processes:.", hint: "Add processes:, or remove emits:." });
+      continue;
+    }
+    if (libraryOf(f.address)) {
+      report({ ...src(f, ["processes"]), message: "Only service functions can have a process for now.", hint: "Move the function into a service's functions/ folder, or keep it signature-only." });
+      continue;
+    }
+    const service = fn.owner;
+    const scope = { platform: platformOf(service)!, service: service.split("/")[1] };
+    const proc = linkProcess(f, d.processes, service, scope, "function");
+    fn.emits = proc.resolveEmits(d.emits, [], `fn ${fn.id}`);
+    Object.assign(fn, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
+    fnChecks.push(() => {
+      // It starts from its parameters: by name, or by type (a group's in names types: ValidRequest).
+      proc.check([...fn.signature.input.flatMap((x) => [x.name, x.type])], new Set());
+      const made = new Set(fn.steps.flatMap((st) => st.out.names ?? []));
+      const free = fn.steps.some((st) => st.out.text);
+      fn.signature.output.forEach((o, k) => {
+        if (!free && !made.has(o.type) && !made.has(o.name))
+          report({ ...src(f, ["signature", "output", k]), severity: "warning", message: `fn ${fn.id} returns ${o.name}: ${o.type}, but none of its steps puts out ${o.type}.`, hint: `Its steps put out: ${[...made].join(", ") || "nothing"}.` });
+      });
+      const pubs = [...fnPublishes(fn.address)];
+      fn.emits.forEach((e, k) => {
+        if (!pubs.some((p) => reaches(p, e))) report({ ...src(f, ["emits", k]), severity: "warning", message: `fn ${fn.id} says it emits ${entities[e]?.name ?? e}, but none of its calls publishes it.`, hint: "Add a call to it in one of its steps, or drop it from emits:." });
+      });
+      if (fn.emits.length) for (const p of pubs) if (!fn.emits.some((e) => reaches(p, e)))
+        report({ ...src(f, ["emits"]), severity: "warning", message: `fn ${fn.id} publishes to ${entities[p]?.name ?? p}, which its emits: leaves out.`, hint: "Add it to emits:." });
+    });
+    for (const st of fn.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: fn.address, step: st.id });
+  }
+  // A function may not lead back to itself through the functions its steps call.
+  {
+    const state = new Map<Address, "open" | "done">();
+    const stack: Address[] = [];
+    const visit = (a: Address) => {
+      state.set(a, "open");
+      stack.push(a);
+      const fn = entities[a] as FunctionEntity;
+      for (const st of fn.steps)
+        for (const c of st.calls) {
+          if (!c.to || entities[c.to]?.kind !== "function") continue;
+          if (state.get(c.to) === "open") {
+            const loop = [...stack.slice(stack.indexOf(c.to)), c.to].map((x) => (entities[x] as FunctionEntity).id);
+            const at = docs.get(a)!;
+            report({ ...src(at, [...pathOfStep(at.doc as FunctionDoc, st.id), "calls", st.calls.indexOf(c), "to"]), message: `Functions call each other in a loop: ${loop.join(" → ")}.`, hint: "A function may not lead back to itself. Move the shared part into a function both call." });
+          } else if (!state.has(c.to)) visit(c.to);
+        }
+      stack.pop();
+      state.set(a, "done");
+    };
+    for (const fn of Object.values(entities)) if (fn.kind === "function" && !state.has(fn.address)) visit(fn.address);
+  }
+  fnChecks.forEach((run) => run());
+
+  // Features: entry point, steps and calls.
+  const usedEntries = new Set<string>();
+  for (const f of of("feature")) {
+    const d = f.doc as FeatureDoc;
+    const service = serviceOf(f.address)!;
+    const platform = platformOf(f.address)!;
+    const scope = { platform: platform, service: service.split("/")[1] };
+    const feature: Feature = {
+      address: f.address, kind: "feature", id: d.id, version: d.version, name: d.name, source: src(f), platform, service, summary: d.summary,
+      entry: undefined!, outcome: null, emits: [], input: [], output: [], errors: [], groups: [], steps: [], flow: [],
+    };
+    const protocol = protocolOf(d.entry);
+    const at = src(f, ["entry", protocol]);
+    const entry = ENTRY_KINDS[protocol].resolve(d.entry[protocol] as never, {
+      feature: f.address, service, file: f.file, at, entities, contracts, report,
+      resolve: (ref, allowed, what) => resolve(ref, scope, allowed, at, what),
+    });
+    if (!entry.missing) usedEntries.add(`${service}#${entry.event ?? entry.ref}`);
+    Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
+    const proc = linkProcess(f, d.processes, service, scope);
+    Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
+    proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)], consumedBy(feature.entry, entities));
+    // A group with a function of the same id: could it be replaced by a call to it?
+    for (const g of feature.groups) {
+      const fnAddr = `${service}/fn/${g.id}`;
+      const fn = entities[fnAddr];
+      if (fn?.kind === "function") g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
+    }
+    feature.emits = emitsOf(feature.steps, feature.entry, entities);
+    feature.outcome = linkOutcome(d.outcome, feature, f, scope);
+    entities[f.address] = feature;
+    (entities[service] as Service | undefined)?.features.push(f.address);
+    for (const st of feature.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: f.address, step: st.id });
+  }
+
+  // Service uses: declared ones, plus whatever its features call.
+  for (const f of of("service")) {
+    const s = entities[f.address] as Service;
+    const scope = { platform: s.platform, service: s.id };
+    const seen = new Set<string>();
+    (f.doc as ServiceDoc).uses?.forEach((u, i) => {
+      const r = resolve(u.to, scope, TARGETS.use, src(f, ["uses", i, "to"]), "uses");
+      if (r.to) checkScope(r.to, s.address, src(f, ["uses", i, "to"]), report);
+      s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
+      if (r.to) seen.add(r.to);
+    });
+    for (const fa of s.features) {
+      for (const st of (entities[fa] as Feature).steps) for (const c of st.calls) {
+        if (!c.to || seen.has(c.to) || c.to === s.address) continue;
+        seen.add(c.to);
+        s.uses.push({ ref: c.ref, to: c.to, origin: "feature" });
+      }
+    }
+  }
+
+  for (const f of of("client")) {
+    const d = f.doc as ClientDoc;
+    const uses: Use[] = d.uses.map((u, i) => {
+      const at = src(f, ["uses", i, "to"]);
+      const r = resolve(u.to, {}, TARGETS.clientUse, at, "Client uses");
+      if (r.to && (entities[r.to] as Service).facing !== "client") report({ ...at, message: `Client uses ${r.to}, which is internal.`, hint: "Clients may only use client-facing services; set facing: client on the service or remove the use." });
+      return { ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing };
+    });
+    entities[f.address] = { address: f.address, kind: "client", id: d.id, version: d.version, name: d.name, source: src(f), detail: d.detail, uses } satisfies Client;
+  }
+
+  // ---- 3. Whole-model checks ----
+  const modelCtx: ModelContext = { entities, contracts, report };
+  for (const fa of Object.values(entities).filter((e): e is Feature => e.kind === "feature")) {
+    const complete = ENTRY_KINDS[fa.entry.protocol].complete;
+    if (complete) fa.entry = complete(fa.entry, fa.address, modelCtx);
+  }
+  for (const kind of Object.values(ENTRY_KINDS)) kind.unused?.(usedEntries, modelCtx);
+  for (const p of Object.values(entities).filter((e): e is Platform => e.kind === "platform"))
+    if (!p.services.length) report({ file: p.source.file, line: p.source.line, col: 1, message: `Platform "${p.id}" has no services.`, hint: `Add one: npm run new -- service ${p.id}/<service-id>` });
+  for (const l of Object.values(entities).filter((e): e is Library => e.kind === "library"))
+    if (!l.functions.length) report({ severity: "warning", file: l.source.file, line: l.source.line, col: 1, message: `Library "${l.id}" has no functions in ${libraryDir(l.address)}/functions/.` });
+  for (const fn of Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function"))
+    if (fn.visibility === "private" && fn.essential)
+      report({ severity: "warning", file: fn.source.file, line: fn.source.line, col: 1, message: `${fn.name} is private, so it can't also be essential: nobody outside ${entities[fn.owner]?.name ?? fn.owner} sees it.`, hint: "Make it internal so others can see it, or drop essential." });
+  // A library or resource declared in a service or platform with the same id as one a level up hides that one for short references.
+  for (const e of Object.values(entities).filter((x) => x.kind === "library" || x.kind === "resource")) {
+    const sc = scopeOf(e.address)!;
+    const up = [
+      ...(sc.level === "service" && e.kind === "library" ? [addr.platformLibrary(platformOf(e.address)!, e.id), addr.library(e.id)] : []),
+      ...(sc.level === "service" && e.kind === "resource" ? [addr.resource(platformOf(e.address)!, e.id)] : []),
+      ...(sc.level === "platform" && e.kind === "library" ? [addr.library(e.id)] : []),
+    ].find((a) => entities[a]);
+    if (up) report({ severity: "warning", file: e.source.file, line: e.source.line, col: 1, message: `${e.kind === "library" ? "Library" : "Resource"} "${e.id}" shadows ${up}: inside ${sc.owner}, short references now mean this one.`, hint: "Rename one of them, or write the full address where you mean the other." });
+  }
+  for (const cycle of serviceCycles(entities)) report({ severity: "warning", file: (entities[cycle[0]] as Service).source.file, line: 1, col: 1, message: `Services depend on each other in a cycle: ${cycle.join(" → ")}.` });
+
+  diagnostics.sort((a, b) => (a.severity === b.severity ? a.file.localeCompare(b.file) || a.line - b.line : a.severity === "error" ? -1 : 1));
+  const list = (k: Entity["kind"]) => Object.values(entities).filter((e) => e.kind === k).map((e) => e.address).sort();
+  return { entities, platforms: list("platform"), libraries: list("library"), clients: list("client"), diagnostics, stale: false };
+}
+
+const toField = (f: { name: string; type: string; description?: string }): Field => ({ name: f.name, type: f.type, rule: f.description });
+
+type At = { file: string; line: number; col: number };
+type Report = (d: Omit<Diagnostic, "severity" | "group">) => void;
+
+/**
+ * A library or library function may only be used from inside the platform or service whose folder declares it.
+ * Resources: platform ones stay shared (other platforms read their topics), service ones are private to the service.
+ */
+function checkScope(target: Address, callerService: Address, at: At, report: Report) {
+  const sc = scopeOf(target);
+  if (!sc || sc.level === "global" || (sc.level === "platform" && kindOf(target) === "resource")) return;
+  if (sc.level === "platform" && platformOf(callerService) !== sc.owner)
+    report({ ...at, message: `${target} belongs to platform ${sc.owner} and can't be used from ${callerService}.`, hint: `Move it up to the top-level libraries/ folder, or use it from inside ${sc.owner}.` });
+  if (sc.level === "service" && callerService !== sc.owner)
+    report({ ...at, message: `${target} belongs to service ${sc.owner} and can't be used from ${callerService}.`, hint: `Move it up to platforms/${platformOf(sc.owner!)}/${kindOf(target) === "resource" ? "resources" : "libraries"}/, or use it from inside ${sc.owner}.` });
+}
+
+function checkVisibility(fn: FunctionEntity, callerService: Address, at: At, report: Report) {
+  if (fn.visibility === "private" && libraryOf(fn.address))
+    report({ ...at, message: `${fn.address} is private to its library and can't be called from a step.`, hint: "Make it internal or public, or call a public function of the library instead." });
+  else if (fn.visibility === "private" && fn.owner !== callerService)
+    report({ ...at, message: `${fn.address} is private to ${fn.owner} and cannot be called from ${callerService}.`, hint: "Make it internal or public, or move the call into its own service." });
+  if (fn.visibility === "internal" && scopeOf(fn.address)?.level !== "global" && platformOf(fn.owner) !== platformOf(callerService))
+    report({ ...at, message: `${fn.address} is internal to platform ${platformOf(fn.owner)} and cannot be called from ${callerService}.`, hint: "Make it public, or call it from inside its platform." });
+}
+
+/** Simple cycles between services through their uses. */
+function serviceCycles(entities: Record<Address, Entity>): Address[][] {
+  const services = Object.values(entities).filter((e): e is Service => e.kind === "service");
+  const next = (a: Address) => (entities[a] as Service).uses.map((u) => u.to).filter((t): t is Address => !!t && entities[t]?.kind === "service");
+  const cycles: Address[][] = [];
+  const seen = new Set<string>();
+  const visit = (a: Address, path: Address[]) => {
+    for (const n of next(a)) {
+      const i = path.indexOf(n);
+      if (i >= 0) {
+        const cyc = [...path.slice(i), n];
+        const key = [...cyc].slice(0, -1).sort().join(",");
+        if (!seen.has(key)) {
+          seen.add(key);
+          cycles.push(cyc);
+        }
+      } else if (path.length < 12) visit(n, [...path, n]);
+    }
+  };
+  services.forEach((s) => visit(s.address, [s.address]));
+  return cycles;
+}
+
+function createCommandForFile(file: string): string | undefined {
+  const p = file.split("/");
+  if (p[0] === "platforms" && p.length === 3) return createCommand(addr.platform(p[1])) ?? undefined;
+  if (p[0] === "platforms" && p[2] === "services" && p[4] === "libraries") return createCommand(addr.serviceLibrary(p[1], p[3], p[5])) ?? undefined;
+  if (p[0] === "platforms" && p[2] === "services") return createCommand(addr.service(p[1], p[3])) ?? undefined;
+  if (p[0] === "libraries") return createCommand(addr.library(p[1])) ?? undefined;
+  if (p[0] === "platforms" && p[2] === "libraries") return createCommand(addr.platformLibrary(p[1], p[3])) ?? undefined;
+  return undefined;
+}
+
+/** Where a step is in a process list: alone, or inside a group. */
+function pathOfStep(doc: { processes?: FunctionDoc["processes"] }, id: string): (string | number)[] {
+  for (const [i, entry] of (doc.processes ?? []).entries()) {
+    if (!("steps" in entry)) {
+      if (entry.id === id) return ["processes", i];
+    } else {
+      const k = entry.steps.findIndex((st) => st.id === id);
+      if (k >= 0) return ["processes", i, "steps", k];
+    }
+  }
+  return ["processes"];
+}
+
+/**
+ * A group's steps without their links out of the group: those say where the feature goes after the
+ * group, which is the caller's business, not part of what a function made from the group does.
+ */
+export function withoutExits(steps: StepDoc[]): StepDoc[] {
+  const ids = new Set(steps.map((st) => st.id));
+  return steps.map((st) => {
+    if (!Array.isArray(st.next)) return st;
+    const inside = st.next.filter((l) => ids.has(l.to));
+    const { next: _next, ...rest } = st; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return inside.length ? { ...rest, next: inside } : rest;
+  });
+}

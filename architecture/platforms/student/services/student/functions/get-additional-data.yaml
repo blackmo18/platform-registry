@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../../../../../../schema/function.schema.json
+# Exported from group "Get Additional Data" of student/student/register.
+apiVersion: registry/v1
+kind: function
+id: get-additional-data
+version: 1.0.0
+name: getAdditionalData
+type: function
+visibility: private
+description: Looks up the school and builds the record.
+signature:
+  input:
+    - name: validRequest
+      type: ValidRequest
+  output:
+    - name: studentRecord
+      type: StudentRecord
+processes:
+  - id: resolve-school
+    kind: integration
+    label: Resolve school
+    does: Gets the school from cache, or from the School Directory on a miss.
+    in: [ValidRequest]
+    out: [School]
+    rules:
+      - Cache hit → use it
+      - Miss → GET /schools/{id}, then cache for 10 min
+      - 404 → stop with 422
+      - Timeout 2 s → stop with 503
+    calls:
+      - to: school-cache
+        sends: GET school:{schoolId}
+        gets: School | miss
+      - to: school/schools
+        sends: "GET /schools/{id} · { id: schoolId }"
+        gets: School { id, name, address } | 404
+  - id: build-record
+    kind: transform
+    label: Build record
+    does: Maps the request and school response onto the student record.
+    in: [ValidRequest, School]
+    out: [StudentRecord]
+    map:
+      - from: request.fullName
+        to: student.fullName
+      - from: request.idNumber
+        to: student.idNumber
+      - from: request.age
+        to: student.age
+      - from: school.id
+        to: student.school.id
+      - from: school.name
+        to: student.school.name
+      - from: uuid()
+        to: student.studentId
+      - from: now()
+        to: student.createdAt
+    calls:
+      - to: fn/build-student-record
+        sends: "{ request, school }"
+        gets: Student
+      - to: lib/student-shared/school-day
+        sends: "{ at: now(), schoolId }"
+        gets: registeredDay
+# Settled: npm run check warns when this changes. To accept a change: npm run freeze -- student/student/fn/get-additional-data
+final:
+  since: 2026-12-18
+  fingerprint: b0383ad70a6f61c4

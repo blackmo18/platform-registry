@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schema/platform.schema.json
+apiVersion: registry/v1
+kind: platform
+id: student
+version: 1.0.0
+name: Student Platform
+code: PLT-STU-001
+owner: Platform team
+repo: github.com/example-org/student-platform
+description: Registers students and lets staff look them up and filter them. Gets school data and sign-in from other platforms.

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: list
+version: 1.0.0
+name: List students of a school
+summary: Lists a school's enrolled students, by grade.
+entry:
+  http: listRoster
+processes:
+  - id: query-roster
+    kind: persistence
+    label: Query roster
+    does: Reads enrollments.
+    in: schoolId + grade
+    out: Rows
+    calls:
+      - to: roster-db
+        sends: SELECT WHERE school_id = :id [AND grade = :g]
+        gets: Rows
+  - id: respond
+    kind: response
+    label: Respond
+    does: 200 with the list.
+    in: Rows
+    out: Enrollment[]

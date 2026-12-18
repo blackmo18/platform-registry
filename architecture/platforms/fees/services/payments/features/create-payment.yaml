@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: create-payment
+version: 1.0.0
+name: Start a payment
+summary: A parent starts paying a fee; the provider gives back a checkout page.
+entry:
+  http: createPayment
+processes:
+  - group: Check the request
+    steps:
+      - id: validate-input
+        kind: validation
+        label: Validate input
+        does: Checks the ids, a positive amount and a known currency.
+        in: CreatePaymentRequest
+        out: valid request
+        rules:
+          - amount > 0
+          - currency is EUR, GBP or USD
+        calls:
+          - to: lib/shared/validate-uuid
+            sends: studentId
+            gets: ok | 400
+      - id: check-student
+        kind: integration
+        label: Check student
+        does: Asks the Student Service whether the student exists.
+        in: studentId
+        out: student
+        calls:
+          - to: student/student
+            sends: GET /students/{studentId}
+            gets: Student | 404
+  - group: Take the payment
+    steps:
+      - id: save-pending
+        kind: persistence
+        label: Save pending payment
+        does: Stores the payment as pending before calling out.
+        in: valid request
+        out: payment row
+        calls:
+          - to: payments-db
+            sends: INSERT payments (status = pending)
+            gets: paymentId
+      - id: create-intent
+        kind: integration
+        label: Create payment intent
+        does: Asks the provider for a payment intent and checkout page.
+        in: payment row
+        out: "{ intentId, checkoutUrl }"
+        calls:
+          - to: payment-provider
+            sends: POST /v1/intents { amount, currency, metadata.paymentId }
+            gets: "{ intentId, checkoutUrl }"
+      - id: respond
+        kind: response
+        label: Respond
+        does: Returns the checkout page; the result arrives later by webhook.
+        in: intent
+        out: 201 Created

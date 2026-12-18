@@ -1,0 +1,67 @@
+{
+  "title": "Platform Registry client",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "kebab-case; must match the file or folder name"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this file; bump it when the file changes"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown on boxes and cards"
+    },
+    "kind": {
+      "type": "string",
+      "const": "client"
+    },
+    "detail": {
+      "description": "One line shown on the box, e.g. React SPA · registrar staff",
+      "type": "string"
+    },
+    "uses": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+          },
+          "how": {
+            "description": "What it is used for; shown on the line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Client-facing services it calls"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "uses"
+  ],
+  "additionalProperties": false
+}

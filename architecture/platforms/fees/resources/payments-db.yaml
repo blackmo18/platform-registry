@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: payments-db
+version: 1.0.0
+name: Payments DB
+type: database
+detail: PostgreSQL 16 · table payments
+owner: Finance team

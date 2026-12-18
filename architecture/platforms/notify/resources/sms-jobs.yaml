@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: sms-jobs
+version: 1.0.0
+name: sms-jobs
+type: queue
+broker: sqs
+detail: EventBridge rule channel = sms
+owner: Platform team
+events:
+  - notify/sms/ev/sms-jobs

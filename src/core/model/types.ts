@@ -1,0 +1,333 @@
+import type { Address, EntityKind, ScopeLevel } from "../address";
+import type { Broker } from "../brokers";
+import type { STEP_KINDS } from "./schemas";
+
+/** Everything here is plain data, so the model can be cached and sent from server to client as is. */
+
+export type Severity = "error" | "warning";
+
+export interface Diagnostic {
+  severity: Severity;
+  /** Path relative to the architecture folder. */
+  file: string;
+  line: number;
+  col: number;
+  message: string;
+  hint?: string;
+  /** Groups problems in the UI, e.g. "Missing files". */
+  group: "Missing files" | "Invalid files" | "Contracts" | "Consistency";
+}
+
+/** A reference that points at nothing, kept so the UI can draw a "missing" node. */
+export interface Missing {
+  ref: string;
+  reason: string;
+  expectedFile?: string;
+  createCommand?: string;
+  didYouMean?: Address;
+}
+
+export interface Field {
+  name: string;
+  type: string;
+  rule?: string;
+}
+
+export interface SourceRef {
+  file: string;
+  line: number;
+}
+
+interface Base {
+  address: Address;
+  kind: EntityKind;
+  id: string;
+  version: string;
+  name: string;
+  source: SourceRef;
+}
+
+export interface Platform extends Base {
+  kind: "platform";
+  code?: string;
+  owner: string;
+  repo?: string;
+  description: string;
+  services: Address[];
+  resources: Address[];
+  /** Libraries declared in platforms/<p>/libraries/: usable by this platform's services only. */
+  libraries: Address[];
+}
+
+export interface Use {
+  ref: string;
+  to: Address | null;
+  how?: string;
+  /** Declared in service.yaml, or derived from a feature's calls. */
+  origin: "declared" | "feature";
+  missing?: Missing;
+}
+
+export interface Service extends Base {
+  kind: "service";
+  platform: Address;
+  code?: string;
+  facing: "client" | "internal";
+  owner: string;
+  runtime: string;
+  repo?: string;
+  provides?: string;
+  description: string;
+  features: Address[];
+  functions: Address[];
+  events: Address[];
+  /** Resources and libraries declared inside the service folder: usable by its own features only. */
+  resources: Address[];
+  libraries: Address[];
+  uses: Use[];
+  /** Contract files in the service folder: OpenAPI, .proto, AsyncAPI. */
+  contracts: string[];
+}
+
+export interface Operation {
+  operationId: string;
+  /** The first tag, which the API reference files it under. */
+  tag: string;
+  method: string;
+  path: string;
+  auth?: string;
+  ok?: string;
+  input: Field[];
+  output: Field[];
+  errors: [string, string][];
+  source: SourceRef;
+}
+
+/** How a feature is started. One module per protocol in src/core/entry. */
+export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook";
+
+/**
+ * What starts a feature, in a shape every protocol shares, so views never branch on the protocol.
+ * Built at link time by the protocol's module from its contract (OpenAPI, .proto, AsyncAPI) or from the feature file.
+ */
+export interface EntryPoint {
+  protocol: Protocol;
+  /** As written in the feature file, e.g. "registerStudent" or "SchoolLookup.GetSchool". */
+  ref: string;
+  /** One line: "POST /students", "rpc SchoolLookup.GetSchool", "consume student.registered", "cron 0 2 * * *". */
+  label: string;
+  /** Short protocol name for the badge: HTTP, gRPC, Kafka, SQS, Schedule… */
+  badge: string;
+  rows: [string, string][];
+  input: Field[];
+  output: Field[];
+  errors: [string, string][];
+  inputTitle: string;
+  outputTitle: string;
+  /** Where the fields come from, shown under the Inputs and Outputs boxes. */
+  contractNote?: string;
+  source?: SourceRef;
+  /** A page that shows the whole contract at this entry. */
+  reference?: { label: string; href: string };
+  /** For a message entry: the event (AsyncAPI channel) it consumes. */
+  event?: Address | null;
+  /** Set when the entry points at nothing: the contract or the name in it is missing. */
+  missing?: Missing;
+  /** Whether the caller gets a response back. One-way entries show an Outcome instead. */
+  reply: "response" | "none";
+  /** Outcome rows the contract already says, e.g. the SQS dead-letter queue or the 202 status. */
+  outcome: [string, string][];
+}
+
+/** What a step's call does to the world. Declared with `effect:` on the call, or guessed. */
+export type Effect = "publish" | "write" | "read" | "call";
+
+/** One thing a feature does outside itself: publishes, writes or calls. Reads are left out. */
+export interface Emit {
+  effect: Exclude<Effect, "read">;
+  to: Address;
+  /** "publishes student.registered", "writes Roster DB", "calls Schools Service". */
+  label: string;
+  /** Broker, or the target's kind. */
+  detail: string;
+  /** The steps and calls that do it, for highlighting. */
+  calls: { step: string; call: string }[];
+}
+
+export type StepKind = (typeof STEP_KINDS)[number];
+
+export interface Call {
+  id: string;
+  ref: string;
+  to: Address | null;
+  targetKind?: EntityKind;
+  sends?: string;
+  gets?: string;
+  /** As declared; when absent, Emits guesses it from the target. */
+  effect?: Effect;
+  missing?: Missing;
+  line: number;
+}
+
+/** What a step or group takes in or hands on: named payloads (checked), or a free-text note (not checked). */
+export interface Payload {
+  text?: string;
+  names?: string[];
+}
+
+/** A link in the process flow, from a step or group to the step or group that runs next. */
+export interface Link {
+  from: string;
+  to: string;
+  when?: string;
+  /** What goes along the link: as written, or the sender's whole out. */
+  pass?: string[];
+  /** Left out in the file: the item after the sender in the list. Not drawn. */
+  implicit: boolean;
+}
+
+/** Shared by steps and groups: the parts of the flow you can link to by id. */
+export interface FlowNode {
+  id: string;
+  in: Payload;
+  out: Payload;
+  emits: Address[];
+  /** As written: links, end, or nothing (the item after it runs next). */
+  next?: { to: string; when?: string; pass?: string[]; line: number }[] | "end";
+  line: number;
+}
+
+export interface Step extends FlowNode {
+  number: number;
+  kind: StepKind;
+  label: string;
+  /** Id of the group it is drawn in. */
+  group?: string;
+  does?: string;
+  rules: string[];
+  map: [string, string][];
+  calls: Call[];
+}
+
+export interface Group extends FlowNode {
+  title: string;
+  description?: string;
+  /** Settled; may be exported to a function of the service. */
+  final: boolean;
+  /**
+   * The service function with this group's id, if there is one: `same` when its steps, in, out and
+   * emits match, so the group could be replaced by a call to it; otherwise what differs.
+   */
+  swap?: { fn: Address; same: boolean; differs: string[] };
+  /** Step ids, in order. */
+  steps: string[];
+}
+
+export interface Feature extends Base {
+  kind: "feature";
+  platform: Address;
+  service: Address;
+  summary: string;
+  entry: EntryPoint;
+  /** How a one-way trigger is acknowledged, retried and dead-lettered: the contract's rows with the feature's `outcome:` on top. Null when the entry replies and nothing is declared. */
+  outcome: [string, string][] | null;
+  emits: Emit[];
+  input: Field[];
+  output: Field[];
+  errors: [string, string][];
+  groups: Group[];
+  steps: Step[];
+  /** Every link of the process, written or implied, worked out from steps' and groups' next. */
+  flow: Link[];
+}
+
+export interface FunctionEntity extends Base {
+  kind: "function";
+  /** The service or library that owns the function. */
+  owner: Address;
+  type: "function" | "util" | "class";
+  visibility: "public" | "internal" | "private";
+  essential: boolean;
+  module?: string;
+  description: string;
+  signature: { input: Field[]; output: Field[]; throws: string[] };
+  /** Steps that call it: in a feature, or in another function's process. */
+  usedBy: { from: Address; step: string }[];
+  /** Its process, when it has one: the same shape as a feature's. Empty for a signature-only function. */
+  groups: Group[];
+  steps: Step[];
+  flow: Link[];
+  emits: Address[];
+  /** Of its content now (without final and version); what npm run freeze writes. */
+  fingerprint: string;
+  /** Marked final: since when, and whether its content changed since. */
+  final?: { since: string; fingerprint: string; changed: boolean };
+}
+
+export interface Library extends Base {
+  kind: "library";
+  /** Where it is declared, which sets who may use it. */
+  level: ScopeLevel;
+  /** The platform or service it belongs to; null for a global library. */
+  scope: Address | null;
+  module: string;
+  owner: string;
+  description: string;
+  functions: Address[];
+}
+
+export interface Resource extends Base {
+  kind: "resource";
+  platform: Address;
+  /** Set when declared inside a service folder: only that service may use it. */
+  service?: Address;
+  type: ResourceType;
+  broker?: Broker;
+  detail?: string;
+  owner?: string;
+  url?: string;
+  ref?: Address | null;
+  events: Address[];
+}
+
+export interface Client extends Base {
+  kind: "client";
+  detail?: string;
+  uses: Use[];
+}
+
+export type ResourceType = "database" | "queue" | "topic" | "cache" | "external";
+export type { Broker };
+
+/** A channel in a service's asyncapi.yaml: one kind of message, on one topic or queue. */
+export interface EventEntity extends Base {
+  kind: "event";
+  service: Address;
+  description?: string;
+  fields: Field[];
+  /** The topic or queue name. */
+  channel: string;
+  /** From the channel's bindings or its server's protocol. */
+  broker?: Broker;
+  /** Messages the channel carries, by name. */
+  messages: string[];
+  /** AsyncAPI operations of the owning service on this channel. */
+  sends: boolean;
+  receives: boolean;
+  /** Outcome rows a consumer starts from, from the channel's bindings. */
+  delivery: [string, string][];
+}
+
+export type Entity = Platform | Service | Feature | FunctionEntity | Library | Resource | Client | EventEntity;
+
+export interface Model {
+  entities: Record<Address, Entity>;
+  platforms: Address[];
+  libraries: Address[];
+  clients: Address[];
+  diagnostics: Diagnostic[];
+  /** True when the server kept the last good model because the files on disk have errors. */
+  stale: boolean;
+}
+
+export type EntityOf<K extends Entity["kind"]> = Extract<Entity, { kind: K }>;

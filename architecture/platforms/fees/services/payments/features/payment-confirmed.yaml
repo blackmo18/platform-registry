@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: payment-confirmed
+version: 1.0.0
+name: Record confirmed payment
+summary: The provider confirms a payment; it is posted to the ledger and announced on Kafka.
+entry:
+  webhook:
+    operation: providerEvents
+    from: fees/res/payment-provider
+    event: payment.succeeded
+    signature: Provider-Signature (HMAC-SHA256, 5 min tolerance)
+    sender-retries: up to 3 days with exponential backoff
+outcome:
+  ack: on-success
+  idempotency: paymentId
+processes:
+  - id: verify-signature
+    kind: validation
+    label: Verify signature
+    does: Checks the HMAC over the raw body; answers 400 if it does not match.
+    in: raw body + header
+    out: trusted event
+  - id: mark-paid
+    kind: persistence
+    label: Mark paid
+    does: Moves the payment from pending to paid; a repeat delivery changes nothing.
+    in: trusted event
+    out: payment row
+    calls:
+      - to: payments-db
+        sends: UPDATE payments SET status = paid WHERE id = :paymentId AND status = pending
+        gets: rows updated
+  - id: post-ledger
+    kind: integration
+    label: Post to ledger
+    does: Credits the student's fee account over gRPC.
+    in: payment row
+    out: entry id
+    calls:
+      - to: fees/ledger/post-entry
+        sends: Ledger.PostEntry { paymentId, studentId, amount }
+        gets: PostEntryResponse { entryId }
+  - id: publish-recorded
+    kind: messaging
+    label: Publish payment-recorded
+    does: Tells other platforms the fee is paid.
+    in: payment row
+    out: event
+    calls:
+      - to: ev/payment-recorded
+        sends: PaymentRecorded { paymentId, studentId, amount, currency, paidAt }
+        gets: offset

@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: finance-alerts
+version: 1.0.0
+name: finance-alerts
+type: topic
+broker: kafka
+detail: alerts for the finance team
+owner: Finance team
+events:
+  - fees/reconciliation/ev/reconcile-mismatch

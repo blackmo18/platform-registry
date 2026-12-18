@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: payment-receipt
+version: 1.0.0
+name: Send payment receipt
+summary: When a fee is paid, sends the parent a receipt.
+entry:
+  message: fees/payments/ev/payment-recorded
+outcome:
+  ack: after commit-offset
+  retry: { attempts: 5, backoff: 30s }
+  dead-letter: res/notify-dlq
+  idempotency: paymentId
+processes:
+  - id: read-event
+    kind: messaging
+    label: Read event
+    does: Reads the next payment event in group notify-receipts.
+    in: poll
+    out: PaymentRecorded
+    calls:
+      - to: fees/res/payment-events
+        sends: "poll fees.payment.recorded (group: notify-receipts)"
+        gets: PaymentRecorded
+  - id: build-notice
+    kind: transform
+    label: Build receipt
+    does: Makes an email receipt for the student's parent.
+    in: PaymentRecorded
+    out: notice
+    map:
+      - from: event.amount + event.currency
+        to: data.total
+      - from: event.studentId
+        to: notice.audience
+  - id: put-event
+    kind: messaging
+    label: Put on bus
+    does: Sends the receipt to the email worker.
+    in: notice
+    out: event id
+    calls:
+      - to: ev/notice-requested
+        sends: "PutEvents { channel: email, template: fee-receipt }"
+        gets: EventId
+  - id: commit-offset
+    kind: messaging
+    label: Commit offset
+    does: Marks the event as handled.
+    in: offset
+    out: ack
+    calls:
+      - to: fees/res/payment-events
+        sends: commit offset
+        gets: ok

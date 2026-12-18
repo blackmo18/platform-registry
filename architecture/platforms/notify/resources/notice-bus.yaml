@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: notice-bus
+version: 1.0.0
+name: notice-bus
+type: topic
+broker: eventbridge
+detail: "rules route by channel: email or sms"
+owner: Platform team
+events:
+  - notify/dispatcher/ev/notice-requested

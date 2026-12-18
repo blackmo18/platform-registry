@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../../../schema/function.schema.json
+apiVersion: registry/v1
+kind: function
+id: school-day
+version: 1.0.0
+name: schoolDay
+type: util
+visibility: public
+description: Turns a moment into the calendar day at the school, in the school's own time zone, so daily counts agree across services.
+signature:
+  input:
+    - name: at
+      type: timestamp
+    - name: schoolId
+      type: string
+  output:
+    - name: day
+      type: date
+  throws:
+    - UNKNOWN_SCHOOL

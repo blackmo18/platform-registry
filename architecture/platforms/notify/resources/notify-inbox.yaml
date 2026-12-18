@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: notify-inbox
+version: 1.0.0
+name: notify-inbox
+type: queue
+broker: sqs
+detail: "subscribed to SNS student-changed; other platforms send to it"
+owner: Platform team
+events:
+  - notify/dispatcher/ev/notify-inbox

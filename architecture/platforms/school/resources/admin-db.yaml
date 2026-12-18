@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: admin-db
+version: 1.0.0
+name: Admin DB
+type: database
+detail: PostgreSQL · school_admins
+owner: School data team

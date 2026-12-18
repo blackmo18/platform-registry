@@ -1,0 +1,205 @@
+import { z } from "zod";
+import { ID_PATTERN, RESERVED_IDS } from "../address";
+import { BROKERS } from "../brokers";
+import { EntrySchema } from "../entry";
+
+/**
+ * One strict schema per entity kind. Strict means an unknown or misspelt key is an error,
+ * so a wrong file is rejected instead of being half-understood.
+ */
+export const API_VERSION = "registry/v1";
+
+const id = z
+  .string()
+  .regex(ID_PATTERN, "must be kebab-case: lower-case letters, digits and single dashes")
+  .refine((v) => !RESERVED_IDS.has(v), "is a reserved word (fn, ev, res, lib, client)");
+const semver = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/, "must be a semantic version such as 1.2.0");
+const text = z.string().min(1);
+const ref = z.string().min(1).describe("Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform");
+
+const header = {
+  apiVersion: z.literal(API_VERSION, { error: `apiVersion must be "${API_VERSION}"` }).describe(`Always ${API_VERSION}`),
+  id: id.describe("kebab-case; must match the file or folder name"),
+  version: semver.describe("Semantic version of this file; bump it when the file changes"),
+  name: text.describe("Display name shown on boxes and cards"),
+};
+
+const use = z.strictObject({ to: ref, how: z.string().optional().describe("What it is used for; shown on the line") });
+
+export const PlatformSchema = z.strictObject({
+  ...header,
+  kind: z.literal("platform"),
+  code: z.string().optional().describe("Catalogue code, e.g. PLT-SCH-002"),
+  owner: text.describe("Team that owns it"),
+  repo: z.string().optional().describe("Where the code lives"),
+  description: text.describe("What the platform is for, in a sentence or two"),
+});
+
+export const ServiceSchema = z.strictObject({
+  ...header,
+  kind: z.literal("service"),
+  code: z.string().optional().describe("Catalogue code, e.g. SVC-SCH-STU"),
+  facing: z.enum(["client", "internal"]).describe("client: client apps may call it; internal: only other services"),
+  owner: text.describe("Team that owns it"),
+  runtime: text.describe("Language, framework or platform it runs on"),
+  repo: z.string().optional().describe("Where the code lives"),
+  provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
+  description: text.describe("What the service does"),
+  uses: z.array(use).optional().describe("Everything it depends on: resources, services, events, functions"),
+});
+
+export const STEP_KINDS = ["validation", "transform", "processing", "integration", "persistence", "messaging", "response"] as const;
+
+const call = z.strictObject({
+  id: id.optional().describe("Defaults to the last segment of `to`"),
+  to: ref.describe("What is called: a resource, service, feature, function or event"),
+  sends: z.string().optional().describe("What goes out: a query, request or message, in a line"),
+  gets: z.string().optional().describe("What comes back, including failures"),
+  effect: z.enum(["publish", "write", "read", "call"]).optional().describe("What the call does, for the feature's Emits. Guessed from the target when left out."),
+});
+
+const duration = z.string().regex(/^\d+(?:ms|s|m|h|d)$/, "must be a number and a unit: 500ms, 30s, 15m, 2h or 1d");
+
+/** How a one-way entry is acknowledged, retried and dead-lettered. Anything left out comes from the contract. */
+const outcome = z
+  .strictObject({
+    ack: z.string().regex(/^(?:on-receive|on-success|after [a-z0-9]+(?:[-_][a-z0-9]+)*)$/, "must be on-receive, on-success or after <step-or-group-id>").optional().describe("When the message is acknowledged: on-receive, on-success, or after <step-or-group-id> (after a group: once its last step is done)"),
+    retry: z.strictObject({ attempts: z.number().int().min(0).describe("Tries after the first; 0 means never retried"), backoff: duration.optional().describe("Wait between tries") }).optional().describe("{ attempts, backoff? }: how often a failed run is tried again, and how far apart (500ms, 30s, 15m, 2h, 1d)"),
+    "dead-letter": ref.optional().describe("A queue or topic resource that failed messages go to"),
+    idempotency: z.string().min(1).optional().describe("The payload field that makes a repeat delivery harmless"),
+    overlap: z.enum(["skip", "queue", "allow"]).optional().describe("Schedules: what happens if the last run is still going"),
+  })
+  .describe("How a one-way entry (message, webhook, schedule) is acknowledged, retried and dead-lettered");
+
+const nodeIdText = z.string().regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/, "step and group ids use lower-case letters, digits, - or _");
+const payloadName = z.string().regex(/^[A-Za-z][\w.-]*$/, "a payload name is a word such as ValidRequest, school or Student.v2");
+/** A list is a contract and is checked; a string is a free-text note and is not. */
+const payloads = (what: string) =>
+  z.union([z.string(), z.array(payloadName)]).describe(`${what}: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked`);
+const link = z.strictObject({
+  to: nodeIdText.describe("Id of the step or group that runs next"),
+  when: text.optional().describe("The condition for taking this link, in a phrase; shown on the line"),
+  pass: z.array(payloadName).optional().describe("What goes along this link; defaults to everything in the sender's out"),
+}).describe("A link to the step or group that runs next");
+const next = z
+  .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end")])
+  .describe("Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one");
+const emits = z.array(ref).describe("Events, topics or queues this publishes as it runs");
+
+const step = z.strictObject({
+  id: nodeIdText.describe("Unique in the feature, across steps and groups; used in next: to, links (#process:<id>) and ack: after <id>"),
+  kind: z.enum(STEP_KINDS).describe("Sets the step's colour and icon"),
+  label: text.describe("Short verb phrase, e.g. Check school"),
+  does: z.string().optional().describe("One sentence on what happens"),
+  in: payloads("What the step receives").optional(),
+  out: payloads("What the step hands on").optional(),
+  emits: emits.optional(),
+  next: next.optional(),
+  rules: z.array(z.string()).optional().describe("Business rules the step enforces"),
+  map: z.array(z.strictObject({ from: text.describe("Source field or expression"), to: text.describe("Target field") })).optional().describe("Field mappings, from → to"),
+  calls: z.array(call).optional().describe("Everything the step calls"),
+}).describe("A step");
+
+const stepGroup = z.strictObject({
+  group: text.describe("The title of the box these steps are drawn in"),
+  id: nodeIdText.optional().describe("Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working"),
+  description: text.optional().describe("Shown on the box, under its title"),
+  in: payloads("What the group receives").optional(),
+  out: payloads("What the group hands on when its steps finish").optional(),
+  emits: emits.optional(),
+  next: z.literal("end", { error: "a group can't link to a step or group: put next: on the step inside it that hands on. A group may only say next: end" }).optional().describe("Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on"),
+  final: z.boolean().optional().describe("Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export"),
+  steps: z.array(step).min(1, "a group needs at least one step").describe("The steps drawn in this box"),
+}).describe("A named group of steps, drawn in one box");
+
+/** Steps in order, alone or in groups: the body of a feature, or of a function. */
+const processList = z.array(z.union([step, stepGroup]));
+
+export const FeatureSchema = z.strictObject({
+  ...header,
+  kind: z.literal("feature"),
+  summary: text.describe("What the feature does, in a sentence"),
+  entry: EntrySchema,
+  outcome: outcome.optional(),
+  processes: processList.min(1, "a feature needs at least one step").describe("Steps in order; a step or a named group of steps"),
+});
+
+/** Keys that older feature files used, and what replaced them. */
+export const RENAMED_KEYS: Partial<Record<FileKind, Record<string, string>>> = {
+  feature: { api: "Write entry: { http: <operationId> } instead of api.", trigger: "Write entry: { message: <event address> } instead of trigger: { event }." },
+};
+
+const field = z.strictObject({ name: text.describe("Parameter or result name"), type: text.describe("Its type, as written in code"), description: z.string().optional().describe("A note shown next to it") }).describe("{ name, type, description? }");
+
+export const FunctionSchema = z
+  .strictObject({
+    ...header,
+    kind: z.literal("function"),
+    type: z.enum(["function", "util", "class"]).describe("What kind of code it is"),
+    visibility: z.enum(["public", "internal", "private"]).describe("Who may call it: public anyone; internal its platform (library functions: anyone); private its own service"),
+    essential: z.boolean().optional().describe("Everyone should know this one: drawn as a special node everywhere it is used"),
+    module: z.string().optional().describe("Import path, if not the library's module"),
+    description: text.describe("What it does and when to use it"),
+    signature: z.strictObject({ input: z.array(field).describe("Parameters"), output: z.array(field).describe("Results"), throws: z.array(z.string()).optional().describe("Error codes it can throw") }).optional().describe("Inputs, outputs and errors, written here"),
+    contract: z.string().optional().describe("<file>#<name>: a signature in a *.contract.yaml next to service.yaml or library.yaml, e.g. shared.contract.yaml#validateUuid"),
+    processes: processList.min(1, "a process needs at least one step").optional().describe("What it does, as steps: the same syntax as a feature's processes. Service functions only"),
+    emits: emits.optional().describe("Events, topics or queues its process publishes"),
+    final: z.strictObject({
+      since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date, YYYY-MM-DD").describe("When it was marked final"),
+      fingerprint: z.string().regex(/^[0-9a-f]{16}$/, "must be 16 hex characters; run npm run freeze to write it").describe("Of its content when frozen; npm run check warns when the content no longer matches"),
+    }).optional().describe("Settled: not to be changed for a while. Written by npm run export or npm run freeze"),
+  })
+  .refine((f) => Boolean(f.signature) !== Boolean(f.contract), { message: "a function needs exactly one of `signature` or `contract`", path: ["signature"] });
+
+export const LibrarySchema = z.strictObject({
+  ...header,
+  kind: z.literal("library"),
+  module: z.string().regex(/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/, "must be a valid package name such as @org/validation").describe("Package name, e.g. @org/validation"),
+  owner: text.describe("Team that owns it"),
+  description: text.describe("What the library is for"),
+});
+
+export const ResourceSchema = z
+  .strictObject({
+    ...header,
+    kind: z.literal("resource"),
+    type: z.enum(["database", "queue", "topic", "cache", "external"]).describe("What kind of resource; external is a system outside your platforms"),
+    broker: z.enum(BROKERS).optional().describe("For queues and topics: what it runs on"),
+    detail: z.string().optional().describe("One line shown on the box, e.g. PostgreSQL 16 · table students"),
+    owner: z.string().optional().describe("Team or vendor that runs it"),
+    url: z.string().optional().describe("External resources: where it lives"),
+    ref: ref.optional().describe("External resources: the platform or service it really is, if it is modelled here"),
+    events: z.array(ref).optional().describe("For queues and topics: the AsyncAPI channels carried, as event addresses"),
+  })
+  .refine((r) => r.type !== "external" || r.url || r.ref, { message: "an external resource needs `url` or `ref`", path: ["type"] })
+  .refine((r) => !r.broker || r.type === "queue" || r.type === "topic", { message: "only a queue or a topic has a broker", path: ["broker"] });
+
+export const ClientSchema = z.strictObject({
+  ...header,
+  kind: z.literal("client"),
+  detail: z.string().optional().describe("One line shown on the box, e.g. React SPA · registrar staff"),
+  uses: z.array(use).min(1, "a client must use at least one service").describe("Client-facing services it calls"),
+});
+
+export const SCHEMAS = {
+  platform: PlatformSchema,
+  service: ServiceSchema,
+  feature: FeatureSchema,
+  function: FunctionSchema,
+  library: LibrarySchema,
+  resource: ResourceSchema,
+  client: ClientSchema,
+} as const;
+
+export type FileKind = keyof typeof SCHEMAS;
+export type PlatformDoc = z.infer<typeof PlatformSchema>;
+export type ServiceDoc = z.infer<typeof ServiceSchema>;
+export type FeatureDoc = z.infer<typeof FeatureSchema>;
+export type StepDoc = z.infer<typeof step>;
+export type CallDoc = NonNullable<StepDoc["calls"]>[number];
+export type FunctionDoc = z.infer<typeof FunctionSchema>;
+export type LibraryDoc = z.infer<typeof LibrarySchema>;
+export type ResourceDoc = z.infer<typeof ResourceSchema>;
+export type ClientDoc = z.infer<typeof ClientSchema>;
+export type FieldDoc = z.infer<typeof field>;
+export type OutcomeDoc = NonNullable<FeatureDoc["outcome"]>;

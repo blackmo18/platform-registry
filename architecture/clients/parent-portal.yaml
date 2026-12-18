@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../schema/client.schema.json
+apiVersion: registry/v1
+kind: client
+id: parent-portal
+version: 1.0.0
+name: Parent portal
+detail: Web and mobile app · parents
+uses:
+  - to: fees/payments
+    how: HTTPS

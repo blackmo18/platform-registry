@@ -1,0 +1,688 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const FEATURE = "/platform/school/service/roster/feature/enroll";
+
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  return errors;
+}
+const node = (page: Page, id: string) => page.locator(`[data-node-id="${id}"]`);
+const selected = (page: Page) => page.locator(".bx.sel");
+/** Lines on the home page: platform to platform, client to platform, platform to library. */
+const HOME_LINES = 12;
+const labelToggle = (page: Page) => page.getByRole("checkbox", { name: "Show connection labels" });
+
+test("every level of the URL loads without errors", async ({ page }) => {
+  const errors = watchErrors(page);
+  for (const url of ["/", "/platform/school", "/platform/school/service/roster", FEATURE, "/platform/student/service/student/function/build-student-record", "/library/shared/function/validate-uuid", "/functions"]) {
+    await page.goto(url);
+    // While the page streams in, the loading view's header can still be there next to the real one.
+    await expect(page.locator(".loading")).toHaveCount(0);
+    await expect(page.locator(".top")).toBeVisible();
+    if (url !== "/functions") await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test("every node id on a page is unique and typed", async ({ page }) => {
+  for (const url of ["/", "/platform/school", "/platform/student/service/student", FEATURE]) {
+    await page.goto(url);
+    await expect(page.locator("[data-node-id]").first()).toBeVisible();
+    const ids = await page.locator("[data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")!));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^(platform|service|feature|client|library|fn|dep|event|missing|group|process|uses|api|input|output)(:|$)/);
+  }
+});
+
+test.describe("the hash selects and highlights a node", () => {
+  for (const [hash, label] of [
+    ["process:check-school", "2. Check school"],
+    ["uses:school/schools", "Schools Service"],
+    ["dep:school/res/roster-db", "Roster DB"],
+    ["fn:lib/shared/validate-uuid", "validateUuid"],
+  ]) {
+    test(`#${hash}`, async ({ page }) => {
+      await page.goto(`${FEATURE}#${hash}`);
+      await expect(selected(page)).toHaveCount(1);
+      await expect(selected(page)).toHaveAttribute("data-node-id", hash);
+      await expect(page.locator(".dh strong")).toHaveText(label);
+      await expect(page.locator(".bx.dim").first()).toBeVisible();
+    });
+  }
+
+  test("an old-style #process_2_check-school link is rewritten to #process:check-school", async ({ page }) => {
+    await page.goto(`${FEATURE}#process_2_check-school`);
+    await expect(selected(page)).toHaveAttribute("data-node-id", "process:check-school");
+    await expect(page).toHaveURL(/#process:check-school$/);
+  });
+
+  test("a step lights the dependencies it calls", async ({ page }) => {
+    await page.goto(`${FEATURE}#process:save-enrollment`);
+    await expect(node(page, "dep:school/res/roster-db")).toHaveClass(/near/);
+    await expect(node(page, "dep:school/schools")).toHaveClass(/dim/);
+  });
+});
+
+test("clicking a node updates the hash without navigating", async ({ page }) => {
+  await page.goto("/platform/school");
+  await page.evaluate(() => ((window as unknown as { marker: number }).marker = 1));
+  await node(page, "service:school/admins").click();
+  await expect(page).toHaveURL(/\/platform\/school#service:school\/admins$/);
+  await expect(selected(page)).toHaveAttribute("data-node-id", "service:school/admins");
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
+  await expect(page.locator(".conns")).toContainText("Admin DB");
+});
+
+test("⌘K search jumps to a step on another page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.locator(".palette input")).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.locator(".palette input").fill("check school enroll");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/feature\/enroll#process:check-school$/);
+  await expect(selected(page)).toHaveAttribute("data-node-id", "process:check-school");
+});
+
+test("Copy link copies the URL with the selected node", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`${FEATURE}#process:check-school`);
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/#process:check-school$/);
+});
+
+test("Re-arrange glides a dragged box back to its place", async ({ page }) => {
+  await page.goto("/platform/school/service/roster");
+  const box = node(page, "client:school-portal");
+  // Wait until the box is drawn and the view has settled before measuring it.
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(400);
+  const before = (await box.boundingBox())!;
+  await page.mouse.move(before.x + 40, before.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 140, before.y + 120, { steps: 8 });
+  await page.mouse.up();
+  expect((await box.boundingBox())!.y).not.toBeCloseTo(before.y, 0);
+  await page.getByRole("button", { name: "Re-arrange" }).click();
+  await page.waitForTimeout(700);
+  const after = (await box.boundingBox())!;
+  expect(Math.abs(after.x - before.x)).toBeLessThan(3);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(3);
+});
+
+test("highlighting or de-highlighting a node on a feature page does not rearrange dragged nodes", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const box = node(page, "uses:school/schools");
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(400);
+  const initial = (await box.boundingBox())!;
+
+  // Drag the node to a new position.
+  await page.mouse.move(initial.x + 40, initial.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(initial.x + 120, initial.y + 100, { steps: 8 });
+  await page.mouse.up();
+  const dragged = (await box.boundingBox())!;
+  expect(Math.abs(dragged.y - initial.y)).toBeGreaterThan(20);
+
+  // Highlighting the node must keep it where it was dragged.
+  await box.click();
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school/schools");
+  await page.waitForTimeout(500);
+  const afterHighlight = (await box.boundingBox())!;
+  expect(Math.abs(afterHighlight.x - dragged.x)).toBeLessThan(3);
+  expect(Math.abs(afterHighlight.y - dragged.y)).toBeLessThan(3);
+
+  // Clicking the canvas to de-highlight must also keep it in place.
+  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+  await page.mouse.click(pane.x + 20, pane.y + 20);
+  await expect(selected(page)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  const afterClear = (await box.boundingBox())!;
+  expect(Math.abs(afterClear.x - dragged.x)).toBeLessThan(3);
+  expect(Math.abs(afterClear.y - dragged.y)).toBeLessThan(3);
+
+  // Highlighting another node and dragging while highlighted, then clearing, also preserves positions.
+  await box.click();
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school/schools");
+  await page.mouse.move(afterClear.x + 40, afterClear.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(afterClear.x + 40, afterClear.y + 90, { steps: 8 });
+  await page.mouse.up();
+  const draggedWhileLit = (await box.boundingBox())!;
+  expect(Math.abs(draggedWhileLit.y - afterClear.y)).toBeGreaterThan(20);
+  await page.mouse.click(pane.x + 20, pane.y + 20);
+  await expect(selected(page)).toHaveCount(0);
+  await page.waitForTimeout(500);
+  const afterSecondClear = (await box.boundingBox())!;
+  expect(Math.abs(afterSecondClear.x - draggedWhileLit.x)).toBeLessThan(3);
+  expect(Math.abs(afterSecondClear.y - draggedWhileLit.y)).toBeLessThan(3);
+});
+
+test("folding a branch keeps the zoom and only fades in new boxes", async ({ page }) => {
+  await page.goto(FEATURE);
+  await expect(node(page, "output:fields")).toBeVisible();
+  const viewport = () => page.locator(".react-flow__viewport").getAttribute("style");
+  const before = await viewport();
+  await node(page, "api").locator(".cnt").click();
+  await expect(node(page, "output:fields")).toHaveCount(0);
+  expect(await viewport()).toBe(before);
+  await node(page, "api").locator(".cnt").click();
+  await expect(node(page, "output:fields")).toBeVisible();
+  // The endpoint with its request, response, errors and emits.
+  await expect(page.locator(".react-flow__node.enter")).toHaveCount(5);
+});
+
+test("a feature page boxes its steps by group", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(page.locator('.react-flow__node-lane[data-id^="group:steps-"] .lh')).toHaveText(["1. Input validation", "Get Additional Data", "Persistence and Response"]);
+  await expect(node(page, "process:check-duplicate")).toBeVisible();
+  const box = async (l: ReturnType<typeof node>) => (await l.boundingBox())!;
+  const first = await box(page.locator('.react-flow__node-lane[data-id^="group:steps-"]').first());
+  const step = await box(node(page, "process:check-duplicate"));
+  expect(step.y + step.height).toBeLessThan(first.y + first.height);
+  await node(page, "group:process").locator(".cnt").click();
+  await expect(page.locator('.react-flow__node-lane[data-id^="group:steps-"], .react-flow__node-lane[data-id^="group:calls-"]')).toHaveCount(0);
+});
+
+test("a group description never runs into the first step", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/filter");
+  await expect(node(page, "process:validate-filters")).toBeVisible();
+  const lanes = page.locator(".react-flow__node-lane");
+  await expect(lanes).toHaveCount(3);
+  for (const [i, first] of ["validate-filters", "query-students", "page-results"].entries()) {
+    const note = (await lanes.nth(i).locator(".ln").boundingBox())!;
+    const step = (await node(page, `process:${first}`).boundingBox())!;
+    expect(note.y + note.height).toBeLessThan(step.y);
+  }
+});
+
+test("boxed steps are evenly spaced, and the line reaches its box", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/filter");
+  await expect(node(page, "process:respond")).toBeVisible();
+  // Distances in diagram pixels, so the zoom does not matter.
+  const gaps = await page.evaluate(() => {
+    const flow = document.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const zoom = new DOMMatrix(getComputedStyle(flow).transform).a;
+    const rect = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"]`)!.getBoundingClientRect();
+    const box = rect("group:steps-return-result");
+    const [first, last] = [rect("process:page-results"), rect("process:respond")];
+    const line = document.querySelector<SVGPathElement>('.react-flow__edge[data-id="group:process->group:steps-return-result"] path.react-flow__edge-path')!;
+    const end = line.getPointAtLength(line.getTotalLength()).matrixTransform(line.getScreenCTM()!);
+    return {
+      between: (last.top - first.bottom) / zoom,
+      below: (box.bottom - last.bottom) / zoom,
+      side: (first.left - box.left) / zoom,
+      line: (box.left - end.x) / zoom,
+      // Under the description, above a first step that calls nothing.
+      under: [["input-prep-and-validation", "validate-filters"], ["return-result", "page-results"]].map(([group, step]) => {
+        const note = document.querySelector(`.react-flow__node[data-id="group:steps-${group}"] .ln`)!.getBoundingClientRect();
+        return (rect(`process:${step}`).top - note.bottom) / zoom;
+      }),
+    };
+  });
+  expect(gaps.between).toBeGreaterThanOrEqual(16);
+  expect(Math.abs(gaps.below - gaps.side)).toBeLessThan(3);
+  expect(Math.abs(gaps.line)).toBeLessThan(1.5);
+  for (const under of gaps.under) expect(under).toBeGreaterThanOrEqual(12);
+  expect(Math.abs(gaps.under[0] - gaps.under[1])).toBeLessThan(4);
+});
+
+test("clicking a group box highlights it with its steps", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(node(page, "process:resolve-school")).toBeVisible();
+  const box = page.locator('.react-flow__node[data-id="group:steps-get-additional-data"]');
+  await box.locator(".lh").click();
+  await expect(page).toHaveURL(/#group:steps-get-additional-data$/);
+  await expect(box.locator(".lane")).toHaveClass(/sel/);
+  await expect(node(page, "process:resolve-school")).not.toHaveClass(/dim/);
+  await expect(node(page, "process:validate-input")).toHaveClass(/dim/);
+  // Check duplicate links into this box, so it and its box stay lit; the step before it does not.
+  await expect(node(page, "process:check-duplicate")).not.toHaveClass(/dim/);
+  await expect(page.locator(".dock")).toContainText("3. Resolve school, 4. Build record");
+});
+
+test("draws next: links one column right, with conditions, ends and where each node comes from", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(node(page, "process:reject-duplicate")).toBeVisible();
+  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(3);
+  await expect(page.locator(".fel.flowl", { hasText: "idNumber already registered" })).toBeVisible();
+  await expect(node(page, "process:reject-duplicate").locator(".ends")).toHaveText("ends");
+  // Only steps link: check-duplicate → group b, build-record → group c. Each moves its target one column right and below.
+  const lane = async (id: string) => (await page.locator(`.react-flow__node[data-id="group:steps-${id}"]`).boundingBox())!;
+  const [a, b, c] = [await lane("input-validation"), await lane("get-additional-data"), await lane("persistence-and-response")];
+  expect(b.x).toBeGreaterThan(a.x + a.width);
+  expect(c.x).toBeGreaterThan(b.x + b.width);
+  expect(b.y).toBeGreaterThan(a.y + a.height);
+  await page.locator('.react-flow__node[data-id="group:steps-get-additional-data"] .lh').click();
+  const dock = page.locator(".dock");
+  await expect(dock).toContainText("Takes inValidRequest");
+  await expect(dock).toContainText("Comes from ← 2. Check duplicate");
+  await expect(dock).not.toContainText("Next →");
+  await page.locator('.react-flow__node[data-id="process:build-record"]').click();
+  await expect(dock).toContainText("Next → Persistence and Response · passes StudentRecord");
+  await expect(page.getByRole("button", { name: /No problems/ })).toBeVisible();
+});
+
+test("a final group shows FINAL, can be swapped for its function, and offers the step to paste", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const box = page.locator('.react-flow__node[data-id="group:steps-get-additional-data"]');
+  await expect(box.locator(".fin")).toHaveText("final");
+  await expect(box.locator(".swp")).toHaveText("⇄ fn");
+  await expect(page.locator('.react-flow__node[data-id="group:steps-input-validation"] .fin')).toHaveCount(0);
+  await box.locator(".lh").click();
+  const cmd = page.locator(".dock [data-testid=command]");
+  await expect(cmd).toContainText("Replace with a call");
+  await expect(cmd.locator("pre")).toContainText("- to: fn/get-additional-data");
+  await expect(cmd.getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(page.locator(".dock")).toContainText("same steps, in, out and emits");
+  await page.locator(".dock a", { hasText: "Open fn get-additional-data" }).click();
+  await expect(page).toHaveURL(/\/function\/get-additional-data/);
+  // A function with a process is drawn like a feature: its steps, and the cards they use.
+  // (The feature page can linger a moment during the client navigation, so match the function's own numbering.)
+  await expect(node(page, "process:resolve-school").filter({ hasText: "1. Resolve school" })).toBeVisible();
+  await expect(node(page, "process:build-record").filter({ hasText: "2. Build record" })).toBeVisible();
+  await expect(node(page, "process:resolve-school").filter({ hasText: "3. Resolve school" })).toHaveCount(0);
+  await expect(node(page, "uses:student/student/fn/build-student-record")).toBeVisible();
+  await expect(page.getByRole("button", { name: /No problems/ })).toBeVisible();
+});
+
+test("a kind box can be highlighted, with what it holds and what uses it", async ({ page }) => {
+  await page.goto("/platform/notify");
+  const lanes = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  const box = lanes("group:data-queue");
+  await box.locator(".lh").click();
+  await expect(page).toHaveURL(/#group:data-queue$/);
+  await expect(box.locator(".lane")).toHaveClass(/sel/);
+  await expect(lanes("group:data-database").locator(".lane")).toHaveClass(/dim/);
+  await expect(lanes("group:data").locator(".lane")).not.toHaveClass(/dim/);
+});
+
+test("a lane can be highlighted by its title", async ({ page }) => {
+  await page.goto("/platform/notify");
+  const lanes = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  const lane = lanes("group:data");
+  await lane.locator(".lh").click();
+  await expect(page).toHaveURL(/#group:data$/);
+  await expect(lane.locator(".lane")).toHaveClass(/sel/);
+  await expect(lanes("group:data-queue").locator(".lane")).not.toHaveClass(/dim/);
+  await expect(lanes("group:code").locator(".lane")).toHaveClass(/dim/);
+});
+
+test("dependency cards have room between them", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(node(page, "dep:school/res/student-db").or(node(page, "dep:student/res/student-db"))).toBeVisible();
+  // Gaps in diagram pixels between the cards under Dependencies, top to bottom.
+  const gaps = await page.evaluate(() => {
+    const zoom = new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform).a;
+    const cards = [...document.querySelectorAll('.react-flow__node[data-id^="dep:"], .react-flow__node[data-id^="fn:"]')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    return cards.slice(1).map((c, i) => (c.top - cards[i].bottom) / zoom);
+  });
+  // Six from before, plus the service library, service resource and platform library the steps now call.
+  expect(gaps).toHaveLength(9);
+  for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(16);
+});
+
+test("a branch folds only from its button; its body highlights what it connects", async ({ page }) => {
+  await page.goto(FEATURE);
+  await expect(node(page, "output:fields")).toBeVisible();
+  await node(page, "api").locator(".bt").click();
+  await expect(page).toHaveURL(/#api$/);
+  await expect(node(page, "output:fields")).toBeVisible();
+  await expect(node(page, "output:fields")).not.toHaveClass(/dim/);
+  await expect(node(page, "input:fields")).not.toHaveClass(/dim/);
+  await expect(node(page, "dep:school/res/roster-db")).toHaveClass(/dim/);
+  await node(page, "group:process").locator(".bt").click();
+  await expect(node(page, "process:validate-input")).not.toHaveClass(/dim/);
+  await expect(node(page, "output:fields")).toHaveClass(/dim/);
+  // The button folds without moving the selection.
+  await node(page, "api").locator(".cnt").click();
+  await expect(node(page, "output:fields")).toHaveCount(0);
+  await expect(page).toHaveURL(/#group:process$/);
+});
+
+test("essential functions get their special node", async ({ page }) => {
+  await page.goto(FEATURE);
+  const fn = node(page, "fn:lib/shared/validate-uuid");
+  await expect(fn).toHaveClass(/essential/);
+  await expect(fn).toContainText("Essential");
+  await expect(node(page, "uses:lib/shared/validate-uuid").locator(".star")).toBeVisible();
+});
+
+test("an unknown address shows suggestions", async ({ page }) => {
+  // The page shell streams before the lookup fails, so the status can be 200; the content is the not-found page.
+  await page.goto("/platform/schol");
+  await expect(page.getByRole("heading", { name: "Nothing at this address" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "School Directory Platform" }).last()).toBeVisible();
+});
+
+test("highlighted line labels draw above every line", async ({ page }) => {
+  await page.goto("/platform/school");
+  await node(page, "service:school/schools").click();
+  await expect(page.locator(".fel.lit").first()).toBeVisible();
+  const zIndexes = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex) || 0));
+  const lines = await zIndexes(".react-flow__edges > svg");
+  const labels = await zIndexes(".fel.lit");
+  expect(Math.min(...labels)).toBeGreaterThan(Math.max(...lines));
+});
+
+test("lines draw behind cards unless highlighted", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(node(page, "uses:student/res/school-cache")).toBeVisible();
+  const z = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex) || 0));
+  const cardZ = Math.min(...(await z(".react-flow__node-box")));
+  expect(Math.max(...(await z(".react-flow__edges > svg")))).toBeLessThan(cardZ);
+  await node(page, "uses:school/schools").click();
+  await expect(page.locator(".fe.lit").first()).toBeVisible();
+  const litEdgeZ = await page.locator(".react-flow__edge:has(.fe.lit)").first().evaluate((e) => Number(getComputedStyle(e.closest("svg")!).zIndex) || 0);
+  expect(litEdgeZ).toBeGreaterThan(cardZ);
+});
+
+test("the home page hides line labels until they are asked for, and remembers the choice", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".react-flow__edge-path")).toHaveCount(HOME_LINES);
+  await expect(labelToggle(page)).not.toBeChecked();
+  await expect(page.locator(".fel")).toHaveCount(0);
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  await page.reload();
+  await expect(labelToggle(page)).toBeChecked();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  await labelToggle(page).uncheck();
+  await expect(page.locator(".fel")).toHaveCount(0);
+  await page.goto("/platform/student");
+  await expect(labelToggle(page)).toHaveCount(0);
+});
+
+test("the home page names every connection, with no label covering a box or another label", async ({ page }) => {
+  await page.goto("/");
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  const covered = await page.evaluate(() => {
+    const rects = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+    const labels = rects(".fel");
+    const boxes = rects(".bx");
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    return labels.filter((a, i) => boxes.some((b) => hit(a, b)) || labels.slice(i + 1).some((b) => hit(a, b))).length;
+  });
+  expect(covered).toBe(0);
+  const view = (await page.locator(".react-flow").boundingBox())!;
+  for (const label of await page.locator(".fel").all()) {
+    const at = (await label.boundingBox())!;
+    expect(at.x, "label cut off on the left").toBeGreaterThanOrEqual(view.x);
+    expect(at.y + at.height, "label cut off below").toBeLessThanOrEqual(view.y + view.height);
+  }
+});
+
+test("every line on the home page runs straight into the box it points at", async ({ page }) => {
+  await page.goto("/");
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  const sideways = await page.locator(".react-flow__edge-path").evaluateAll((paths) =>
+    paths.map((p) => {
+      const path = p as SVGPathElement;
+      const length = path.getTotalLength();
+      return Math.abs(path.getPointAtLength(length).x - path.getPointAtLength(length - 12).x);
+    }),
+  );
+  expect(sideways).toHaveLength(HOME_LINES);
+  expect(Math.max(...sideways)).toBeLessThan(0.5);
+});
+
+test("dragging a box on the home page keeps right-angle lines", async ({ page }) => {
+  await page.goto("/");
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  const paths = () => page.locator(".react-flow__edge-path").evaluateAll((els) => els.map((p) => p.getAttribute("d")!));
+  const before = await paths();
+  const at = (await node(page, "platform:school").boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 200, at.y + 60, { steps: 8 });
+  await page.mouse.up();
+  const after = await paths();
+  expect(after).not.toEqual(before);
+  // Straight parts and rounded corners only: no free curves.
+  for (const d of after) expect(d).not.toContain("C");
+  await expect(page.locator(".fel.routed")).toHaveCount(HOME_LINES);
+});
+
+test("a busy box's highlighted lines curve out of one point and their labels stay readable", async ({ page }) => {
+  await page.goto("/platform/student");
+  await node(page, "service:student/student").click();
+  await expect(page.locator(".fel.lit").first()).toBeVisible();
+  const covered = await page.evaluate(() => {
+    const rects = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+    const labels = rects(".fel.lit");
+    const boxes = rects(".bx");
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    return labels.filter((a, i) => boxes.some((b) => hit(a, b)) || labels.slice(i + 1).some((b) => hit(a, b))).length;
+  });
+  expect(covered).toBe(0);
+  const starts = await page.locator(".react-flow__edge-path.lit").evaluateAll((paths) =>
+    paths.map((p) => {
+      const { x, y } = (p as SVGPathElement).getPointAtLength(0);
+      return `${Math.round(x)},${Math.round(y)}`;
+    }),
+  );
+  expect(starts.length).toBeGreaterThan(5);
+  // Lines come in from the client and from the Fees Platform's Payments Service; every other one leaves from the same point.
+  expect(new Set(starts).size).toBe(3);
+  for (const d of await page.locator(".react-flow__edge-path.lit").evaluateAll((paths) => paths.map((p) => p.getAttribute("d")!))) expect(d).toContain("C");
+});
+
+test("no box on a platform page cuts off its own text", async ({ page }) => {
+  await page.goto("/platform/student");
+  await expect(page.locator(".bx").first()).toBeVisible();
+  const clipped = await page.locator(".bx .bs").evaluateAll((els) => els.filter((e) => e.clientHeight < parseFloat(getComputedStyle(e).fontSize)).length);
+  expect(clipped).toBe(0);
+});
+
+test("a service page leaves room for every line label between its boxes", async ({ page }) => {
+  await page.goto("/platform/school/service/schools");
+  await expect(page.locator(".fel")).toHaveCount(5);
+  const covered = await page.evaluate(() => {
+    const rects = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+    const labels = rects(".fel");
+    const boxes = rects(".bx");
+    const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    return labels.filter((a, i) => boxes.some((b) => hit(a, b)) || labels.slice(i + 1).some((b) => hit(a, b))).length;
+  });
+  expect(covered).toBe(0);
+});
+
+test.describe("a feature starts from any protocol", () => {
+  for (const [url, label, badge, inputs] of [
+    ["/platform/school/service/roster/feature/enroll", "POST /schools/{schoolId}/students", "HTTP", "Request fields"],
+    ["/platform/school/service/schools/feature/get-school-grpc", "rpc SchoolLookup.GetSchool", "gRPC", "GetSchoolRequest fields"],
+    ["/platform/school/service/roster/feature/sync-student", "consume roster-inbox", "SQS", "Message payload"],
+    ["/platform/student/service/reporting/feature/rollup", "consume student.registered", "Kafka", "Message payload"],
+    ["/platform/student/service/reporting/feature/nightly-summary", "cron 0 2 * * *", "Schedule", "No input"],
+  ]) {
+    test(`${badge}: ${label}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${url}#api:endpoint`);
+      await expect(node(page, "api")).toContainText("Entry");
+      await expect(node(page, "api:endpoint")).toContainText(label);
+      await expect(node(page, "api:endpoint")).toContainText(badge);
+      if (inputs === "No input") await expect(node(page, "input:fields")).toHaveCount(0);
+      else await expect(node(page, "input:fields")).toContainText(inputs);
+      await expect(page.locator(".dock")).toContainText(`Entry · ${badge}`);
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+test("queues and topics show the broker they run on", async ({ page }) => {
+  await page.goto("/platform/student");
+  await expect(node(page, "dep:student/res/student-events")).toContainText("Kafka");
+  await expect(node(page, "dep:student/res/notifications-topic")).toContainText("SNS");
+  await page.goto("/platform/school");
+  await expect(node(page, "dep:school/res/roster-inbox")).toContainText("SQS");
+});
+
+test.describe("a one-way entry shows its Outcome and Emits instead of a response", () => {
+  for (const [url, outcome, emit] of [
+    ["/platform/school/service/roster/feature/sync-student", "roster-dlq", "writes Roster DB"],
+    ["/platform/student/service/reporting/feature/rollup", "Idempotency", "writes"],
+    ["/platform/student/service/reporting/feature/nightly-summary", "skip this run", "writes"],
+    ["/platform/school/service/schools/feature/school-updated", "202 Accepted", "writes School DB"],
+  ]) {
+    test(url.split("/").pop()!, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${url}#api:outcome`);
+      await expect(selected(page)).toHaveAttribute("data-node-id", "api:outcome");
+      await expect(node(page, "api:outcome")).toContainText(outcome);
+      await expect(node(page, "api:emits")).toContainText(emit);
+      await expect(node(page, "output:fields")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("a feature that replies shows its Response and its Emits", async ({ page }) => {
+    await page.goto("/platform/student/service/student/feature/register#api:emits");
+    await expect(selected(page)).toHaveAttribute("data-node-id", "api:emits");
+    await expect(node(page, "output:fields")).toBeVisible();
+    await expect(node(page, "api:outcome")).toHaveCount(0);
+    await expect(node(page, "api:emits")).toContainText("publishes");
+  });
+
+  test("an inbound webhook names its sender", async ({ page }) => {
+    await page.goto("/platform/school/service/schools/feature/school-updated#api:endpoint");
+    await expect(node(page, "api:endpoint")).toContainText("Webhook");
+    await expect(node(page, "api:endpoint")).toContainText("State school registry");
+    await expect(page.locator(".dock")).toContainText("Entry · Webhook");
+  });
+});
+
+test.describe("the Fees and Notifications samples", () => {
+  test("the home page shows all five platforms", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/");
+    for (const p of ["fees", "identity", "notify", "school", "student"]) await expect(node(page, `platform:${p}`)).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("a platform page names what it uses and what uses it", async ({ page }) => {
+    await page.goto("/platform/fees");
+    await expect(page.locator(".dock")).toContainText("Student Service (Student Platform)");
+    await expect(page.locator(".dock")).toContainText("Dispatcher (Notifications Platform)");
+  });
+
+  for (const [url, badge] of [
+    ["/platform/fees/service/ledger/feature/list-balances", "gRPC"],
+    ["/platform/fees/service/payments/feature/payment-confirmed", "Webhook"],
+    ["/platform/notify/service/dispatcher/feature/payment-receipt", "Kafka"],
+    ["/platform/notify/service/email/feature/send-email", "SQS"],
+    ["/platform/fees/service/reconciliation/feature/nightly-reconcile", "Schedule"],
+  ]) {
+    test(`${badge}: ${url.split("/").pop()}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${url}#api:endpoint`);
+      await expect(node(page, "api:endpoint")).toContainText(badge);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("an outbound webhook shows as an event a step publishes", async ({ page }) => {
+    await page.goto("/platform/notify/service/sms/feature/delivery-receipt#api:emits");
+    await expect(node(page, "api:emits")).toContainText("publishes POST to subscribers");
+  });
+});
+
+test("an HTTP endpoint opens its operation in the API reference", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/platform/student/service/student/feature/register#api:endpoint");
+  await page.getByRole("link", { name: "Open API reference" }).click();
+  await expect(page).toHaveURL(/\/service\/student\/feature\/register\/api#\/default\/registerStudent$/);
+  await expect(page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link")).toHaveText(["Platforms", "Student Platform", "Student Service", "Register student", "API reference"]);
+  const operation = page.locator("#operations-default-registerStudent.is-open");
+  await expect(operation.locator(".opblock-body")).toContainText("Request body");
+  expect(errors).toEqual([]);
+});
+
+test.describe("libraries and resources at each level", () => {
+  test("a platform page shows its own libraries and nothing a single service owns", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/platform/student");
+    await expect(node(page, "library:student/lib/student-shared")).toBeVisible();
+    await expect(page.locator(".react-flow__node-lane .lh", { hasText: "Platform libraries" })).toBeVisible();
+    for (const hidden of ["library:student/student/lib/student-rules", "dep:student/student/res/registration-locks", "fn:student/student/fn/build-student-record"])
+      await expect(node(page, hidden)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("a service page shows the libraries, resources and functions only it may use", async ({ page }) => {
+    await page.goto("/platform/student/service/student");
+    for (const shown of ["library:student/student/lib/student-rules", "fn:student/student/lib/student-rules/check-age", "dep:student/student/res/registration-locks", "fn:student/student/fn/build-student-record"])
+      await expect(node(page, shown)).toBeVisible();
+  });
+
+  test("library function pages at each level load with breadcrumbs that follow the folders", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/platform/student/service/student/library/student-rules/function/check-age");
+    await expect(page.locator(".top")).toContainText("Student rules");
+    await expect(page.locator(".top")).toContainText("Student Service");
+    await page.goto("/platform/student/library/student-shared/function/school-day");
+    await expect(page.locator(".top")).toContainText("Student shared");
+    expect(errors).toEqual([]);
+  });
+
+  test("the functions catalogue lists only global libraries", async ({ page }) => {
+    await page.goto("/functions");
+    const catalogue = page.locator("main .grid");
+    await expect(catalogue.getByText("normalizeEmail").first()).toBeVisible();
+    for (const hidden of ["checkAge", "schoolDay", "buildStudentRecord"]) await expect(catalogue.getByText(hidden, { exact: true })).toHaveCount(0);
+  });
+});
+
+test("functions are boxed by level, and the level chip sits on the box", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const chip = (id: string) => page.locator(`.react-flow__node[data-id="${id}"] .lhr .reach`);
+  // Step calls: functions sit in level boxes, lines still end on the function card.
+  await expect(chip("group:calls-service")).toHaveText("Service");
+  await expect(chip("group:calls-platform")).toHaveText("Platform");
+  await expect(node(page, "uses:student/student/lib/student-rules/check-age").locator(".reach")).toHaveCount(0);
+  await expect(page.locator('.react-flow__edge[data-id*="check-age"]').first()).toBeAttached();
+  // Dependencies branch is boxed the same way.
+  await expect(chip("group:deps-service")).toHaveText("Service");
+  await expect(chip("group:deps-platform")).toHaveText("Platform");
+  // Resources keep their own chip; shared platform resources have none.
+  await expect(node(page, "uses:student/student/res/registration-locks").locator(".reach")).toHaveText("Service");
+  await expect(node(page, "uses:student/res/student-db").locator(".reach")).toHaveCount(0);
+
+  await page.goto("/platform/student/service/student");
+  await expect(chip("group:fn-global")).toHaveText("Global");
+  await expect(chip("group:fn-platform")).toHaveText("Platform");
+  await expect(chip("group:fn-service")).toHaveText("Service");
+});
+
+test("step calls sit in three columns: own code, data stores, then everything beyond", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const x = async (id: string) => (await node(page, id).boundingBox())!.x;
+  await expect(node(page, "uses:school/schools")).toBeVisible();
+  const own = await x("uses:student/student/lib/student-rules/check-age");
+  const store = await x("uses:student/res/student-db");
+  const beyond = await x("uses:school/schools");
+  expect(own).toBeLessThan(store);
+  expect(store).toBeLessThan(beyond);
+});
+
+test("a dependency used by two steps is one card, and lighting it shows what each step does", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  await expect(page.locator('[data-node-id="uses:student/res/student-db"]')).toHaveCount(1);
+  // An old link to one call opens the dependency's card.
+  await page.goto("/platform/student/service/student/feature/register#call:save-student:student-db");
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:student/res/student-db");
+  await expect(node(page, "process:check-duplicate")).toHaveClass(/near/);
+  await expect(node(page, "process:save-student")).toHaveClass(/near/);
+  await expect(page.locator(".fel.lit", { hasText: /^write$/ })).toBeVisible();
+  await expect(page.locator(".fel.lit", { hasText: /^read$/ })).toBeVisible();
+  // The card is as wide as the column the layout keeps for it.
+  expect((await node(page, "uses:student/res/student-db").boundingBox())!.width).toBeGreaterThan((await node(page, "process:save-student").boundingBox())!.width);
+});

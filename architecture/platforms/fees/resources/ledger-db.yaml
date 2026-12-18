@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: ledger-db
+version: 1.0.0
+name: Ledger DB
+type: database
+detail: PostgreSQL 16 · append-only table entries
+owner: Finance team

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: sms
+version: 1.0.0
+name: SMS Worker
+code: SVC-NOT-SMS
+facing: internal
+owner: Platform team
+runtime: Node.js 22 · AWS Lambda
+repo: github.com/example-org/notify/sms
+provides: text messages and delivery receipts
+description: Sends text notices through the SMS gateway, takes its delivery receipts by webhook, and tells subscribed partners a notice was delivered.
+uses:
+  - to: sms-jobs
+    how: consume
+  - to: sms-gateway
+    how: send text messages
+  - to: notify-db
+    how: update status

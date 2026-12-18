@@ -1,0 +1,100 @@
+{
+  "title": "Platform Registry service",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "kebab-case; must match the file or folder name"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this file; bump it when the file changes"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown on boxes and cards"
+    },
+    "kind": {
+      "type": "string",
+      "const": "service"
+    },
+    "code": {
+      "description": "Catalogue code, e.g. SVC-SCH-STU",
+      "type": "string"
+    },
+    "facing": {
+      "type": "string",
+      "enum": [
+        "client",
+        "internal"
+      ],
+      "description": "client: client apps may call it; internal: only other services"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Team that owns it"
+    },
+    "runtime": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Language, framework or platform it runs on"
+    },
+    "repo": {
+      "description": "Where the code lives",
+      "type": "string"
+    },
+    "provides": {
+      "description": "What other platforms get from it; labels lines on the home page",
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the service does"
+    },
+    "uses": {
+      "description": "Everything it depends on: resources, services, events, functions",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+          },
+          "how": {
+            "description": "What it is used for; shown on the line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "facing",
+    "owner",
+    "runtime",
+    "description"
+  ],
+  "additionalProperties": false
+}

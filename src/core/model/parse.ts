@@ -1,0 +1,127 @@
+import type { z } from "zod";
+import type { Address } from "../address";
+import { asyncApiAdapter } from "../contracts/asyncapi";
+import { grpcAdapter } from "../contracts/grpc";
+import { openApiAdapter } from "../contracts/openapi";
+import { signatureAdapter } from "../contracts/signatures";
+import type { ApiContract, AsyncApiContract, GrpcContract, SignatureContract } from "../contracts/types";
+import { closest } from "../text";
+import { classify, LAYOUT_HELP } from "./files";
+import { parseYamlLocated, positionOf } from "./positions";
+import { RENAMED_KEYS, SCHEMAS, type FileKind } from "./schemas";
+import type { Diagnostic } from "./types";
+
+/** The result of reading one file. Cached per file, so only changed files are parsed again. */
+export type ParsedFile =
+  | { role: "entity"; file: string; kind: FileKind; address: Address; doc: Record<string, unknown> | null; positions: Record<string, [number, number]>; diagnostics: Diagnostic[] }
+  | { role: "openapi"; file: string; service: Address; contract: ApiContract | null; diagnostics: Diagnostic[] }
+  | { role: "grpc"; file: string; service: Address; contract: GrpcContract | null; diagnostics: Diagnostic[] }
+  | { role: "asyncapi"; file: string; service: Address; contract: AsyncApiContract | null; diagnostics: Diagnostic[] }
+  | { role: "signatures"; file: string; owner: Address; contract: SignatureContract | null; diagnostics: Diagnostic[] }
+  | { role: "unknown"; file: string; diagnostics: Diagnostic[] };
+
+const invalid = (file: string, line: number, col: number, message: string, hint?: string): Diagnostic => ({ severity: "error", group: "Invalid files", file, line, col, message, hint });
+
+function shapeKeys(schema: z.ZodType): string[] {
+  const s = schema as unknown as { shape?: Record<string, unknown> };
+  return Object.keys(s.shape ?? {});
+}
+
+type Path = (string | number)[];
+type Issue = z.core.$ZodIssue;
+
+/**
+ * A list of steps holds steps and groups of steps. When an entry matches neither, report what is wrong
+ * with the one it was meant to be, instead of a bare "invalid input".
+ */
+function explain(issues: readonly Issue[], data: unknown, prefix: Path = []): { issue: Issue; path: Path }[] {
+  return issues.flatMap((issue) => {
+    const path = [...prefix, ...(issue.path as Path)];
+    if (issue.code !== "invalid_union" || !issue.errors.length) return [{ issue, path }];
+    const value = path.reduce<unknown>((at, key) => (at as Record<string | number, unknown> | undefined)?.[key], data);
+    const isGroup = !!value && typeof value === "object" && ("group" in value || "steps" in value);
+    return explain(issue.errors[isGroup ? 1 : 0], data, path);
+  });
+}
+
+/** Gate 1–3 of validation for an entity file: syntax, kind vs location, strict schema; plus id vs file name. */
+function parseEntity(source: string, file: string, kind: FileKind, address: Address, idFromPath: string): ParsedFile {
+  const diagnostics: Diagnostic[] = [];
+  const base = { role: "entity" as const, file, kind, address };
+  const located = parseYamlLocated(source);
+  for (const e of located.syntaxErrors) diagnostics.push(invalid(file, e.line, e.col, `YAML syntax: ${e.message}`));
+  if (!located.data || typeof located.data !== "object" || Array.isArray(located.data)) {
+    if (!diagnostics.length) diagnostics.push(invalid(file, 1, 1, "The file is empty or is not a YAML mapping."));
+    return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
+  const data = located.data as Record<string, unknown>;
+  const pos = (path: (string | number)[]) => positionOf(located.positions, path);
+
+  // Gate 2: the declared kind must match the folder the file is in.
+  if (data.kind !== kind) {
+    const [l, c] = pos(["kind"]);
+    diagnostics.push(invalid(file, l, c, data.kind === undefined ? `"kind" is missing; a file here must declare kind: ${kind}.` : `kind is "${String(data.kind)}", but a file in this folder must be kind: ${kind}.`, LAYOUT_HELP));
+    return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
+
+  // Gate 3: strict schema for this kind.
+  const schema = SCHEMAS[kind];
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) {
+    const known = shapeKeys(schema);
+    for (const { issue, path } of explain(parsed.error.issues, data)) {
+      if (issue.code === "unrecognized_keys") {
+        for (const key of issue.keys) {
+          const [l, c] = pos([...path, key]);
+          const renamed = path.length === 0 ? RENAMED_KEYS[kind]?.[key] : undefined;
+          const guess = path.length === 0 ? closest(key, known) : undefined;
+          diagnostics.push(invalid(file, l, c, `Unknown key "${[...path, key].join(".")}".`, renamed ?? (guess ? `Did you mean "${guess}"?` : `Allowed keys here are defined by the ${kind} schema.`)));
+        }
+        continue;
+      }
+      const [l, c] = pos(path);
+      const where = path.length ? `"${path.join(".")}"` : "The file";
+      const missing = issue.code === "invalid_type" && (issue as { input?: unknown }).input === undefined;
+      diagnostics.push(invalid(file, l, c, missing ? `${where} is required.` : `${where} ${issue.message}`));
+    }
+    return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
+
+  // The id is declared in the file and must match the file or folder name.
+  const doc = parsed.data as Record<string, unknown>;
+  if (doc.id !== idFromPath) {
+    const [l, c] = pos(["id"]);
+    diagnostics.push(invalid(file, l, c, `id is "${String(doc.id)}" but the ${kind === "feature" || kind === "function" || kind === "resource" || kind === "client" ? "file" : "folder"} is named "${idFromPath}". They must match.`, `Rename one of them so both read "${idFromPath}" or "${String(doc.id)}".`));
+    return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
+  return { ...base, doc, positions: located.positions, diagnostics };
+}
+
+/** Parses one file according to where it sits. Never throws. */
+export async function parseFile(file: string, source: string): Promise<ParsedFile> {
+  const role = classify(file);
+  switch (role.role) {
+    case "entity":
+      return parseEntity(source, file, role.kind, role.address, role.idFromPath);
+    case "openapi": {
+      const r = await openApiAdapter.parse(source, file);
+      return { role: "openapi", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+    }
+    case "grpc": {
+      const r = await grpcAdapter.parse(source, file);
+      return { role: "grpc", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+    }
+    case "asyncapi": {
+      const r = await asyncApiAdapter.parse(source, file);
+      return { role: "asyncapi", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+    }
+    case "legacy-event":
+      return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: "Event schemas now live in the service's asyncapi.yaml, so this file is not loaded.", hint: "Move the schema under components.messages.<name>.payload in asyncapi.yaml and add a channel for it." }] };
+    case "signatures": {
+      const r = await signatureAdapter.parse(source, file);
+      return { role: "signatures", file, owner: role.owner, contract: r.value, diagnostics: r.diagnostics };
+    }
+    default:
+      return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: "This file is not in a known place, so it is not loaded.", hint: LAYOUT_HELP }] };
+  }
+}

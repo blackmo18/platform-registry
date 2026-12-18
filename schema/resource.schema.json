@@ -1,0 +1,96 @@
+{
+  "title": "Platform Registry resource",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "kebab-case; must match the file or folder name"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this file; bump it when the file changes"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown on boxes and cards"
+    },
+    "kind": {
+      "type": "string",
+      "const": "resource"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "database",
+        "queue",
+        "topic",
+        "cache",
+        "external"
+      ],
+      "description": "What kind of resource; external is a system outside your platforms"
+    },
+    "broker": {
+      "description": "For queues and topics: what it runs on",
+      "type": "string",
+      "enum": [
+        "sqs",
+        "sns",
+        "kafka",
+        "rabbitmq",
+        "eventbridge",
+        "pubsub",
+        "nats",
+        "redis",
+        "websocket",
+        "mqtt",
+        "pulsar",
+        "azure-service-bus",
+        "webhook"
+      ]
+    },
+    "detail": {
+      "description": "One line shown on the box, e.g. PostgreSQL 16 · table students",
+      "type": "string"
+    },
+    "owner": {
+      "description": "Team or vendor that runs it",
+      "type": "string"
+    },
+    "url": {
+      "description": "External resources: where it lives",
+      "type": "string"
+    },
+    "ref": {
+      "description": "External resources: the platform or service it really is, if it is modelled here",
+      "type": "string",
+      "minLength": 1
+    },
+    "events": {
+      "description": "For queues and topics: the AsyncAPI channels carried, as event addresses",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform"
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "type"
+  ],
+  "additionalProperties": false
+}

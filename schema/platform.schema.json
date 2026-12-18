@@ -1,0 +1,59 @@
+{
+  "title": "Platform Registry platform",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "kebab-case; must match the file or folder name"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of this file; bump it when the file changes"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name shown on boxes and cards"
+    },
+    "kind": {
+      "type": "string",
+      "const": "platform"
+    },
+    "code": {
+      "description": "Catalogue code, e.g. PLT-SCH-002",
+      "type": "string"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Team that owns it"
+    },
+    "repo": {
+      "description": "Where the code lives",
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the platform is for, in a sentence or two"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "name",
+    "kind",
+    "owner",
+    "description"
+  ],
+  "additionalProperties": false
+}
