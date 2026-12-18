@@ -8,8 +8,8 @@ const WRITES = /^\s*(?:INSERT|UPDATE|UPSERT|DELETE|SET|PUT|MERGE|REPLACE|HSET|LP
 
 /**
  * What a call does when its `effect:` is not written. Only two things are worth listing for a feature:
- * what it publishes (an event, queue or topic) and what it writes to a database. Reads, cache access,
- * calls to other services and functions are not guessed: write `effect:` on a call to list one anyway.
+ * what it publishes (an event, queue or topic) and what it writes to a database or cache. Reads, calls to
+ * other services and functions are not guessed: write `effect:` on a call to list one anyway.
  * Calls to the channel the feature consumes, or to the queue carrying it, are receiving and acknowledging.
  */
 export function guessEffect(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | null {
@@ -17,20 +17,19 @@ export function guessEffect(call: Call, step: Step, target: Entity, consumed: Re
   if (target.kind === "event") return "publish";
   if (target.kind !== "resource") return null;
   if (target.type === "queue" || target.type === "topic") return "publish";
-  if (target.type === "database") return WRITES.test(call.sends ?? "") || (step.kind === "persistence" && !call.sends) ? "write" : "read";
+  if (target.type === "database" || target.type === "cache") return WRITES.test(call.sends ?? "") || (step.kind === "persistence" && !call.sends) ? "write" : "read";
   return null;
 }
 
 /**
- * The word on a call's line in the diagram: what the call does to what it reaches. Wider than what Emits
- * counts: a cache write or a call to another service is named here, though it is not listed in Emits.
+ * The word on a call's line in the diagram: what the call does to what it reaches. Wider than what Side effects
+ * counts: a cache write or a call to another service is named here, though it is not listed in Side effects.
  */
 export function callVerb(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | "receive" {
   if (call.effect) return call.effect;
   if (consumed.has(target.address)) return "receive";
   const effect = guessEffect(call, step, target, consumed);
   if (effect) return effect;
-  if (target.kind === "resource" && target.type === "cache") return WRITES.test(call.sends ?? "") ? "write" : "read";
   if (target.kind === "service" || target.kind === "feature") return READS.test(call.sends ?? "") ? "read" : "call";
   return target.kind === "resource" ? "call" : "receive";
 }

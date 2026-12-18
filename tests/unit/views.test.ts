@@ -76,12 +76,12 @@ describe("views", () => {
     const folded = layoutFeatureTree(spec, new Set(["api"]));
     expect(folded.nodes.some((n) => n.id === "api:endpoint" || n.id === "output:fields")).toBe(false);
     expect(folded.nodes.find((n) => n.id === "api")?.data.open).toBe(false);
-    // The endpoint, its request, response, errors and emits.
+    // The endpoint, its request, response, errors and side effects.
     expect(folded.nodes.length).toBe(open.nodes.length - 5);
     expect(folded.nodes.find((n) => n.id === "group:deps")?.position).toBeDefined();
   });
 
-  it("hangs the request, response, errors and emits off the endpoint", () => {
+  it("hangs the request, response, errors and side effects off the endpoint", () => {
     const spec = pageView(m, { view: "feature", platform: "school", service: "roster", feature: "enroll" })!.tree!;
     const g = layoutFeatureTree(spec, new Set());
     const from = (id: string) => g.edges.filter((e) => e.source === id).map((e) => e.target).sort();
@@ -258,10 +258,9 @@ describe("views", () => {
     expect(g.nodes.find((n) => n.id === "group:steps-persistence-and-response")!.data).toMatchObject({ ends: true, emits: 4, flow: "StudentRecord → …" });
   });
 
-  it("lights from Emits only the steps that write to a database or publish, not lookups or cache locks", () => {
+  it("lights from Side effects only the steps that write or publish, not lookups", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
-    expect(g.focus!["api:emits"]).toEqual(expect.arrayContaining(["process:save-student", "process:publish-event"]));
-    expect(g.focus!["api:emits"]).not.toContain("process:check-duplicate");
+    expect(g.focus!["api:emits"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student", "process:publish-event"]));
     expect(g.focus!["api:emits"]).not.toContain("process:resolve-school");
   });
 

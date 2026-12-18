@@ -89,10 +89,10 @@ const FILES: Record<keyof typeof SCHEMAS, string> = {
 };
 
 const EFFECTS: Record<string, string> = {
-  publish: "sends a message or event (counted in Emits)",
-  write: "changes stored data (counted in Emits)",
-  read: "only reads (left out of Emits)",
-  call: "calls another service or feature (counted in Emits only when written)",
+  publish: "sends a message or event (counted in Side effects)",
+  write: "changes stored data (counted in Side effects)",
+  read: "only reads (left out of Side effects)",
+  call: "calls another service or feature (counted in Side effects only when written)",
 };
 
 export function buildReference(): string {
@@ -114,9 +114,9 @@ export function buildReference(): string {
 
   parts.push(
     "", "### Call effects", "",
-    "Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Emits: an event, queue or topic is `publish`; a database is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A cache, a service, a feature and a function are none: they are not counted in Emits. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.",
+    "Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Side effects: an event, queue or topic is `publish`; a database or cache is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A service, a feature and a function are none: they are not counted in Side effects. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.",
     "",
-    "**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Emits counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a cache is `write` or `read` by the same statement check; a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.",
+    "**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Side effects counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.",
     "",
   );
   parts.push(table(["Effect", "Meaning"], Object.entries(EFFECTS).map(([k, v]) => [code(k), v])));

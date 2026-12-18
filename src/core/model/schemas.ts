@@ -55,7 +55,7 @@ const call = z.strictObject({
   to: ref.describe("What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"),
   sends: z.string().optional().describe("What goes out: a query, request or message, in a line"),
   gets: z.string().optional().describe("What comes back, including failures"),
-  effect: z.enum(["publish", "write", "read", "call"]).optional().describe("What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back."),
+  effect: z.enum(["publish", "write", "read", "call"]).optional().describe("What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back."),
 });
 
 const duration = z.string().regex(/^\d+(?:ms|s|m|h|d)$/, "must be a number and a unit: 500ms, 30s, 15m, 2h or 1d");

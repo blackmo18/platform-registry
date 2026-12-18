@@ -197,7 +197,7 @@ test("folding a branch keeps the zoom and only fades in new boxes", async ({ pag
   expect(await viewport()).toBe(before);
   await node(page, "api").locator(".cnt").click();
   await expect(node(page, "output:fields")).toBeVisible();
-  // The endpoint with its request, response, errors and emits.
+  // The endpoint with its request, response, errors and side effects.
   await expect(page.locator(".react-flow__node.enter")).toHaveCount(5);
 });
 
@@ -530,7 +530,7 @@ test("queues and topics show the broker they run on", async ({ page }) => {
   await expect(node(page, "dep:school/res/roster-inbox")).toContainText("SQS");
 });
 
-test.describe("a one-way entry shows its Outcome and Emits instead of a response", () => {
+test.describe("a one-way entry shows its Outcome and Side effects instead of a response", () => {
   for (const [url, outcome, emit] of [
     ["/platform/school/service/roster/feature/sync-student", "roster-dlq", "writes Roster DB"],
     ["/platform/student/service/reporting/feature/rollup", "Idempotency", "writes"],
@@ -548,7 +548,7 @@ test.describe("a one-way entry shows its Outcome and Emits instead of a response
     });
   }
 
-  test("a feature that replies shows its Response and its Emits", async ({ page }) => {
+  test("a feature that replies shows its Response and its Side effects", async ({ page }) => {
     await page.goto("/platform/student/service/student/feature/register#api:emits");
     await expect(selected(page)).toHaveAttribute("data-node-id", "api:emits");
     await expect(node(page, "output:fields")).toBeVisible();

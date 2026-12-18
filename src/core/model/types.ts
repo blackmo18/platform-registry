@@ -166,7 +166,7 @@ export interface Call {
   sends?: string;
   gets?: string;
   /**
-   * As declared; when absent, Emits guesses it from the target. On a call to a group, `publish` or `write`
+   * As declared; when absent, Side effects guesses it from the target. On a call to a group, `publish` or `write`
    * says nothing comes back: the group's `out` is not handed on to the caller.
    */
   effect?: Effect;

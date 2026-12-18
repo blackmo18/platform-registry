@@ -125,8 +125,8 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   });
   // What the feature does to the world, worked out from its steps' calls.
   const emitsBox = (): NodeData => ({
-    variant: "emits", label: "Emits", fields: f.emits.map((e) => ({ name: e.label, type: e.detail })),
-    info: { variant: "emits", title: "Emits", description: "Worked out from the steps' calls. Write effect: on a call to correct a guess.",
+    variant: "emits", label: "Side effects", fields: f.emits.map((e) => ({ name: e.label, type: e.detail })),
+    info: { variant: "emits", title: "Side effects", description: "Worked out from the steps' calls. Write effect: on a call to correct a guess.",
       table: { title: "Effects", head: ["Effect", "Through", "Steps"], rows: f.emits.map((e) => [e.label, e.detail, [...new Set(e.calls.map((c) => f.steps.find((s) => s.id === c.step)?.number))].join(", ")]) } },
   });
   const contract = [
@@ -217,7 +217,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const depOf = new Map([...users].map(([id, list]) => [id, depId(m, list[0].c.to, list[0].c.ref)]));
   for (const [id, list] of users) focus[id] = [...spine, id, depOf.get(id)!, ...new Set(list.map((u) => nodeId.process(u.st.id)))];
 
-  // Emits also lights the steps behind each row, and the cards they reach.
+  // Side effects also lights the steps behind each row, and the cards they reach.
   focus[nodeId.apiEmits] = [...entryPath, ...spine, nodeId.apiEmits,
     ...f.emits.flatMap((e) => [...e.calls.flatMap((c) => [nodeId.process(c.step), aliases[nodeId.call(c.step, c.call)]]), depId(m, e.to, e.to)])];
   // The flow between steps and groups. A link names ids; a group is drawn as its box.
@@ -234,7 +234,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const emitsFor = (n: FlowNode) => emitsOf(groupById.has(n.id) ? f.steps.filter((st) => st.group === n.id) : f.steps.filter((st) => st.id === n.id), entry, m.entities, f.steps);
   const flowRows = (n: FlowNode): [string, string][] => [
     ["Takes in", said(n.in) ?? "—"], ["Hands on", said(n.out) ?? "—"],
-    ...(emitsFor(n).length ? [["Emits", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
+    ...(emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
     ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : []),
   ];
   /** A group's steps' links out of it: where the feature goes once the group is done. */

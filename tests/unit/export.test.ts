@@ -149,8 +149,8 @@ describe("functions with a process", () => {
     expect(problems(m, lib).find((d) => d.message.includes("Only service functions can have a process"))).toMatchObject({ severity: "error" });
   });
 
-  it("after a swap, the feature still checks clean and its Emits follow the call into the function", async () => {
-    // The function also publishes, so the feature's Emits should credit the step that calls it.
+  it("after a swap, the feature still checks clean and its Side effects follow the call into the function", async () => {
+    // The function also publishes, so the feature's Side effects should credit the step that calls it.
     await replaceIn(dir, FN_FILE, "      - to: fn/build-student-record\n", "      - to: student-events\n        effect: publish\n      - to: fn/build-student-record\n");
     let m = await load();
     const file = path.join(dir, REGISTER);

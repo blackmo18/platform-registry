@@ -231,7 +231,7 @@ outcome:
   overlap: skip                       # schedules only: skip · queue · allow
 ```
 
-Every feature also gets an **Emits** box: what it publishes to an event, queue or topic, and what it writes to a database. Reads, cache access and calls to other services are left out. You never write Emits. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
+Every feature also gets an **Side effects** box: what it publishes to an event, queue or topic, and what it writes to a database or cache. Reads and calls to other services are left out. You never write Side effects. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
 
 #### Process flow: chaining steps and groups
 
@@ -304,7 +304,7 @@ processes:
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` narrows what its first step sees to those names.
 
-**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of what it emits. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
 #### Final groups and exporting them to a function
 
@@ -349,7 +349,7 @@ You can keep the signature in a separate `<name>.contract.yaml` file next to `se
 
 Mark a function `essential` only if everyone working on the system must know it exists, such as validation, money rounding or auth checks. If too many functions are essential, the marker stops meaning anything.
 
-A **service** function may also have `processes:` (the same steps and groups as a feature), and `final:`. Its page then draws it like a feature: its signature on the left and its steps on the right. Its process starts from its parameters, by name or by type. A step that calls it takes on what it publishes or writes, so the feature's **Emits** box still shows it after a swap. `npm run export` writes such functions from final groups.
+A **service** function may also have `processes:` (the same steps and groups as a feature), and `final:`. Its page then draws it like a feature: its signature on the left and its steps on the right. Its process starts from its parameters, by name or by type. A step that calls it takes on what it publishes or writes, so the feature's **Side effects** box still shows it after a swap. `npm run export` writes such functions from final groups.
 
 ### Library
 
@@ -533,7 +533,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
-3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Emits counts them as writes. Emits lists database writes and publishes only.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Side effects counts them as writes. Side effects lists writes to a database or cache, and publishes.
 4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it.
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
@@ -639,7 +639,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -694,7 +694,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -777,16 +777,16 @@ File: `clients/<client>.yaml`
 
 ### Call effects
 
-Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Emits: an event, queue or topic is `publish`; a database is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A cache, a service, a feature and a function are none: they are not counted in Emits. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.
+Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Side effects: an event, queue or topic is `publish`; a database or cache is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A service, a feature and a function are none: they are not counted in Side effects. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.
 
-**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Emits counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a cache is `write` or `read` by the same statement check; a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.
+**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Side effects counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.
 
 | Effect | Meaning |
 |---|---|
-| `publish` | sends a message or event (counted in Emits) |
-| `write` | changes stored data (counted in Emits) |
-| `read` | only reads (left out of Emits) |
-| `call` | calls another service or feature (counted in Emits only when written) |
+| `publish` | sends a message or event (counted in Side effects) |
+| `write` | changes stored data (counted in Side effects) |
+| `read` | only reads (left out of Side effects) |
+| `call` | calls another service or feature (counted in Side effects only when written) |
 
 ### Outcome values
 

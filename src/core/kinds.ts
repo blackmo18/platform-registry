@@ -22,7 +22,7 @@ export const KINDS = {
   output: { label: "Output", icon: "out", color: "--c-response" },
   errors: { label: "Errors", icon: "alert", color: "--c-missing" },
   outcome: { label: "Outcome", icon: "check", color: "--c-validation" },
-  emits: { label: "Emits", icon: "out", color: "--c-messaging" },
+  emits: { label: "Side effects", icon: "out", color: "--c-messaging" },
   webhook: { label: "Webhook", icon: "hook", color: "--c-external" },
   branch: { label: "", icon: "folder", color: "--c-branch" },
   missing: { label: "Missing", icon: "alert", color: "--c-missing" },

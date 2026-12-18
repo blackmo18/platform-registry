@@ -106,9 +106,9 @@ describe("emits", async () => {
     expect(emits("school/schools/by-id")).toEqual([]);
   });
 
-  it("lists only database writes and publishes: not cache locks, and not calls to other services", () => {
+  it("lists writes to a database or cache and publishes: not reads, and not calls to other services", () => {
     expect(emits("student/student/register")).toEqual([
-      "write student/res/student-db",
+      "write student/student/res/registration-locks", "write student/res/student-db",
       "publish student/res/student-events", "publish student/res/notifications-topic", "publish student/student/ev/registration-notice",
     ]);
     const service = { kind: "service", address: "x/y" } as Entity;
@@ -116,7 +116,7 @@ describe("emits", async () => {
     const step = { kind: "persistence" } as Step;
     const guess = (target: Entity, sends: string) => guessEffect({ sends } as Call, step, target, new Set());
     expect(["GET /schools/{id}", "POST /introspect", "Ledger.PostEntry { id }", "GetSchool"].map((s) => guess(service, s))).toEqual([null, null, null, null]);
-    expect(["SET NX lock:{id} EX 30", "GET school:{id}"].map((s) => guess(cache, s))).toEqual([null, null]);
+    expect(["SET NX lock:{id} EX 30", "GET school:{id}"].map((s) => guess(cache, s))).toEqual(["write", "read"]);
   });
 
   it("still lists a GET that says it has an effect", async () => {
