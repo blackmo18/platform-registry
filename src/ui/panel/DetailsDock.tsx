@@ -6,6 +6,7 @@ import { UiIcon } from "../icons";
 import { Collapse } from "./Collapse";
 import { Detail, KindTag } from "./Detail";
 import { HashLink } from "./HashLink";
+import { LayoutBar, type LayoutBarProps } from "./LayoutBar";
 
 export interface Connection {
   id: string;
@@ -23,11 +24,12 @@ interface Props {
   onClear: () => void;
   onRearrange: () => void;
   /** Set on diagrams whose line labels can be switched on and off. */
+  layout: Omit<LayoutBarProps, "onRearrange">;
   labels?: { shown: boolean; onChange: (shown: boolean) => void };
 }
 
-/** The floating details box over the top right of the diagram, with Re-arrange under it. */
-export function DetailsDock({ info, nodeId, open, onToggle, connections, onClear, onRearrange, labels }: Props) {
+/** The floating details box over the top right of the diagram, with the layout bar (Re-arrange, Save, Discard) under it. */
+export function DetailsDock({ info, nodeId, open, onToggle, connections, onClear, onRearrange, layout, labels }: Props) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard?.writeText(window.location.href).catch(() => undefined);
@@ -83,9 +85,7 @@ export function DetailsDock({ info, nodeId, open, onToggle, connections, onClear
           </div>
         </Collapse>
       </div>
-      <button type="button" className="btn rearr" onClick={onRearrange}>
-        <UiIcon name="rearrange" /> Re-arrange
-      </button>
+      <LayoutBar {...layout} onRearrange={onRearrange} />
     </div>
   );
 }

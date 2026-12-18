@@ -122,6 +122,10 @@ src/ui       React: Explorer page shell, Canvas (React Flow), details box, side 
   - A new view is a builder in `src/core/graph/views/` plus a route.
   - A new contract format is an adapter in `src/core/contracts/`.
 
+## Saving a diagram layout
+
+Drag boxes to arrange a page: your moves are kept in this browser as a draft (the details box says "Draft · saved in this browser"). Under `npm run dev`, press **Save layout** to write `layouts/<page>.json`, then commit that file to share the layout. **Discard** drops the draft; **Re-arrange** goes back to the automatic layout, and saving after it removes the file. New or removed boxes never break a saved layout: the rest stays pinned and new boxes are placed automatically.
+
 ## Tests
 
 ```bash
