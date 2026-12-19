@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: send-sms
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Send text message
 summary: Sends one text notice through the gateway.
 entry:

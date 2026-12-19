@@ -21,7 +21,8 @@ client/web                   uses student
 - The Student Platform depends on three things outside itself: `school/schools`, `identity/auth` and `lib/shared/validate-uuid`. They already exist in this repository. In your own platform, anything you point at must exist too.
 - To add one feature with its contract in a single command, use [`--entry`](architecture-dsl.md#create-a-feature-with-its-contract). This walkthrough writes each file by hand to show what is in them.
 - `npm run new` creates a file from a template in the right folder. **Keep its first line** (the `# yaml-language-server` header) and replace everything below it with the content shown here.
-- Features and contracts live in version folders. A new one starts at line `v0` (`0.1.0`, not released yet), which is where `npm run new` puts it. To release it as 1.0.0, rename the folder to `v1/` and set the version to `1.0.0` (`info.version` for a contract, the `package … .v1` suffix for a proto). The sample has been released, so its files sit in `v1/` and `v2/`. See [Versions](architecture-dsl.md#7-versions).
+- Features, resources, libraries, clients and contracts live in version folders. A new one starts at line `v0` (`0.1.0`, not released yet), which is where `npm run new` puts it. To release it as 1.0.0, rename the folder to `v1/`, set the version to `1.0.0` (`info.version` for a contract, the `package … .v1` suffix for a proto), and change its entry in the parent file to `v1`. The sample has been released, so its files sit in `v1/` and `v2/`. See [Versions](architecture-dsl.md#7-versions-and-explicit-loading).
+- Loading is explicit: a parent file lists each child with the line it loads. `npm run new` adds that entry for you, so **keep the `features:`, `resources:` and `libraries:` maps** in `platform.yaml` and `service.yaml` when you paste the content below; later commands fill them in. Clients and global libraries are listed in `architecture/registry.yaml`.
 - References are checked across files, so expect errors from `npm run check` until the last step.
 
 The features and contracts below are shortened: every connection is there, but most field rules and descriptions are left out. The full files are in [architecture/platforms/student](../architecture/platforms/student).
@@ -44,6 +45,9 @@ code: PLT-STU-001
 owner: Platform team
 repo: github.com/example-org/student-platform
 description: Registers students and lets staff look them up and filter them.
+# npm run new fills these in the next steps:
+resources: {}
+libraries: {}
 ```
 
 ## 2. Resources
@@ -58,39 +62,54 @@ npm run new -- resource student/student-events
 npm run new -- resource student/notifications-topic
 ```
 
-`architecture/platforms/student/resources/student-db.yaml`
+Each command also lists the resource in `platform.yaml`, so after this step it ends with:
+
+```yaml
+resources:
+  student-db: v0
+  school-cache: v0
+  reporting-db: v0
+  student-events: v0
+  notifications-topic: v0
+libraries: {}
+```
+
+`architecture/platforms/student/resources/student-db/v0/resource.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: resource
 id: student-db
-version: 1.0.0
+version: 0.1.0
+status: live
 name: Student DB
 type: database
 detail: PostgreSQL 16 · table students
 owner: Platform team
 ```
 
-`architecture/platforms/student/resources/school-cache.yaml`
+`architecture/platforms/student/resources/school-cache/v0/resource.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: resource
 id: school-cache
-version: 1.0.0
+version: 0.1.0
+status: live
 name: School cache
 type: cache
 detail: Redis · 10 min TTL
 owner: Platform team
 ```
 
-`architecture/platforms/student/resources/reporting-db.yaml`
+`architecture/platforms/student/resources/reporting-db/v0/resource.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: resource
 id: reporting-db
-version: 1.0.0
+version: 0.1.0
+status: live
 name: Reporting DB
 type: database
 detail: ClickHouse · daily rollups
@@ -99,13 +118,14 @@ owner: Platform team
 
 A queue or topic also lists the message channels it carries, under `events`. Those channels are declared in step 4.
 
-`architecture/platforms/student/resources/student-events.yaml`
+`architecture/platforms/student/resources/student-events/v0/resource.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: resource
 id: student-events
-version: 1.0.0
+version: 0.1.0
+status: live
 name: student-events
 type: topic
 broker: kafka
@@ -115,13 +135,14 @@ events:
   - student/student/ev/student-registered
 ```
 
-`architecture/platforms/student/resources/notifications-topic.yaml`
+`architecture/platforms/student/resources/notifications-topic/v0/resource.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: resource
 id: notifications-topic
-version: 1.0.0
+version: 0.1.0
+status: live
 name: student-changed
 type: topic
 broker: sns
@@ -164,6 +185,12 @@ uses:
     how: verify staff token
   - to: student-events
     how: publish
+  - to: notifications-topic
+    how: publish student-changed
+# npm run new fills these in step 6:
+features: {}
+resources: {}
+libraries: {}
 ```
 
 `architecture/platforms/student/services/reporting/service.yaml`
@@ -184,6 +211,10 @@ uses:
     how: consume student.registered
   - to: reporting-db
     how: upsert counts
+# npm run new fills these in step 6:
+features: {}
+resources: {}
+libraries: {}
 ```
 
 ## 4. Contracts
@@ -345,6 +376,8 @@ npm run new -- feature student/reporting/rollup
 npm run new -- feature student/reporting/nightly-summary
 ```
 
+Each command also lists the feature in its `service.yaml`, under `features:` (`register: v0`, and so on).
+
 ### Register: HTTP, with steps in groups
 
 `group` boxes related steps. Boxes are numbered for you.
@@ -356,7 +389,7 @@ apiVersion: registry/v1
 kind: feature
 id: register
 version: 0.1.0
-status: current
+status: live
 name: Register student
 summary: Creates a student after confirming the school exists.
 entry:
@@ -420,7 +453,7 @@ apiVersion: registry/v1
 kind: feature
 id: filter
 version: 0.1.0
-status: current
+status: live
 name: Filter students
 summary: Lists students by school and age range, 50 per page.
 entry:
@@ -473,7 +506,7 @@ apiVersion: registry/v1
 kind: feature
 id: find
 version: 0.1.0
-status: current
+status: live
 name: Find student
 summary: Looks a student up by id, or by last name.
 entry:
@@ -520,7 +553,7 @@ apiVersion: registry/v1
 kind: feature
 id: rollup
 version: 0.1.0
-status: current
+status: live
 name: Update enrollment counts
 summary: Adds each new registration to its school's daily count.
 entry:
@@ -559,7 +592,7 @@ apiVersion: registry/v1
 kind: feature
 id: nightly-summary
 version: 0.1.0
-status: current
+status: live
 name: Nightly enrollment summary
 summary: Every night, totals the day's registrations per school.
 entry:
@@ -592,13 +625,16 @@ A client may only use services with `facing: client`.
 npm run new -- client web
 ```
 
-`architecture/clients/web.yaml`
+It also lists the client in `architecture/registry.yaml`, under `clients: { web: v0 }`.
+
+`architecture/clients/web/v0/client.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: client
 id: web
-version: 1.0.0
+version: 0.1.0
+status: live
 name: Registrar web app
 detail: React SPA · registrar staff
 uses:

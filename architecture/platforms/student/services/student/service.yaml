@@ -25,3 +25,11 @@ uses:
     how: lock idNumber during registration
   - to: notifications-topic
     how: publish student-changed
+features:
+  filter: v1
+  find: v1
+  register: v2
+libraries:
+  student-rules: v1
+resources:
+  registration-locks: v1

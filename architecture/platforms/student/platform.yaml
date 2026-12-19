@@ -8,3 +8,11 @@ code: PLT-STU-001
 owner: Platform team
 repo: github.com/example-org/student-platform
 description: Registers students and lets staff look them up and filter them. Gets school data and sign-in from other platforms.
+libraries:
+  student-shared: v1
+resources:
+  notifications-topic: v1
+  reporting-db: v1
+  school-cache: v1
+  student-db: v1
+  student-events: v1

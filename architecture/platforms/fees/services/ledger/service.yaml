@@ -14,3 +14,6 @@ description: Append-only ledger of what each student owes and has paid. Only rea
 uses:
   - to: ledger-db
     how: append / read
+features:
+  list-balances: v1
+  post-entry: v1

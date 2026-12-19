@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: service
 id: sms
-version: 1.0.0
+version: 1.0.1
 name: SMS Worker
 code: SVC-NOT-SMS
 facing: internal
@@ -12,9 +12,12 @@ repo: github.com/example-org/notify/sms
 provides: text messages and delivery receipts
 description: Sends text notices through the SMS gateway, takes its delivery receipts by webhook, and tells subscribed partners a notice was delivered.
 uses:
-  - to: sms-jobs
+  - to: res/sms-jobs
     how: consume
   - to: sms-gateway
     how: send text messages
   - to: notify-db
     how: update status
+features:
+  delivery-receipt: v1
+  send-sms: v1

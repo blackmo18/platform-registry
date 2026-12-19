@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: delivery-receipt
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Delivery receipt
 summary: The SMS gateway says whether a text arrived; the notice is updated and partners are told.
 entry:

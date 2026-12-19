@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: post-entry
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Post ledger entry
 summary: Appends a credit or debit to a student's fee account and returns the new balance.
 entry:

@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: nightly-reconcile
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Nightly reconciliation
 summary: Every night, checks that what the provider settled matches the ledger, and reports differences to the finance team.
 entry:

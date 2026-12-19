@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../../../../schema/client.schema.json
+apiVersion: registry/v1
+kind: client
+id: parent-portal
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Parent portal
+detail: Web and mobile app · parents
+uses:
+  - to: fees/payments
+    how: HTTPS

@@ -8,3 +8,5 @@ code: PLT-IDN-003
 owner: Security team
 repo: github.com/example-org/identity
 description: Sign-in, tokens and staff roles for every internal app.
+resources:
+  user-db: v1

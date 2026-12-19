@@ -7,13 +7,14 @@ import { briefMarkdown, featureBrief } from "@/core/context";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, Model, Service } from "@/core/model/types";
 import { migrateVersions } from "../../scripts/migrate-versions";
-import { version } from "../../scripts/scaffold/version";
+import { movingCalls, version } from "../../scripts/scaffold/version";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REG = "platforms/student/services/student/features/register";
 const V1 = `${REG}/v1/feature.yaml`;
 const V2 = `${REG}/v2/feature.yaml`;
 const CONTRACT_V1 = "platforms/student/services/student/contracts/v1/api.openapi.yaml";
+const SERVICE = "platforms/student/services/student/service.yaml";
 const PAY = "platforms/fees/services/payments/features/create-payment/v1/feature.yaml";
 
 const versionDiags = (m: Model) => m.diagnostics.filter((d) => d.group === "Versions");
@@ -53,14 +54,57 @@ describe("versions", () => {
     expect((m.entities["student/student"] as Service).features).not.toContain("student/student/register@v1");
   });
 
-  it("wants exactly one current line", async () => {
-    const two = await loadVariant(async (dir) => {
-      await replaceIn(dir, V1, "status: deprecated", "status: current");
-      await replaceIn(dir, V1, "sunset: 2027-06-30", "");
+  describe("explicit loading: the parent names the line it loads", () => {
+    const PLATFORM = "platforms/school/platform.yaml";
+    const error = (m: Model, re: RegExp) => m.diagnostics.find((d) => re.test(d.message));
+
+    it("is quiet on the sample", async () => {
+      expect(versionDiags(await loadVariant(async () => {}))).toEqual([]);
     });
-    expect(messages(two).join("\n")).toMatch(/has 2 current versions/);
-    const none = await loadVariant((dir) => replaceIn(dir, V2, "status: current", "status: live"));
-    expect(messages(none).join("\n")).toMatch(/has no current version/);
+
+    it("follows the map: naming v1 makes v1 the bare address", async () => {
+      const m = await loadVariant((dir) => replaceIn(dir, SERVICE, "register: v2", "register: v1"));
+      expect((m.entities["student/student/register"] as Feature).major).toBe(1);
+      expect(m.entities["student/student/register@v2"]).toBeDefined();
+      // v1 is deprecated, so loading it is a warning that names the live line to load instead.
+      const d = error(m, /features\.register loads v1, which is deprecated/);
+      expect([d?.severity, d?.hint]).toEqual(["warning", "Load a live line: npm run versions -- student/student/register@v2 --default"]);
+    });
+
+    it("refuses status: current in a version file, pointing at the parent", async () => {
+      const m = await loadVariant((dir) => replaceIn(dir, V2, "status: live", "status: current"));
+      const d = error(m, /status: current is not written in a version file/);
+      expect(d?.severity).toBe("error");
+      expect(d?.hint).toMatch(/platforms\/student\/services\/student\/service\.yaml: features: \{ register: v2 \}/);
+    });
+
+    it("does not load a folder its parent does not list, and says what to add", async () => {
+      const m = await loadVariant((dir) => replaceIn(dir, PLATFORM, "  roster-db: v1\n", ""));
+      const d = error(m, /school\/res\/roster-db is not loaded/);
+      expect(d?.severity).toBe("error");
+      expect(d?.hint).toMatch(/resources: \{ roster-db: v1 \}/);
+      expect(m.entities["school/res/roster-db"]).toBeUndefined();
+      // A reference to it says why it is not there, instead of "not found".
+      expect(messages(m).join("\n")).toMatch(/points at school\/res\/roster-db, which is not loaded because .*platform\.yaml does not list it/);
+    });
+
+    it("refuses an entry for a line that does not exist, or a child with no folder", async () => {
+      const line = await loadVariant((dir) => replaceIn(dir, SERVICE, "register: v2", "register: v7"));
+      expect(error(line, /features\.register loads v7, but .* has no v7\/ \(lines: v1, v2\)/)?.severity).toBe("error");
+      const none = await loadVariant((dir) => replaceIn(dir, SERVICE, "register: v2", "register: v2\n  ghost: v1"));
+      const d = error(none, /features\.ghost loads student\/student\/ghost, which has no folder/);
+      expect([d?.severity, d?.group]).toEqual(["error", "Missing files"]);
+    });
+
+    it("refuses a draft or archived default", async () => {
+      const draft = await loadVariant((dir) => replaceIn(dir, V2, "status: live", "status: draft"));
+      expect(error(draft, /features\.register loads v2, which is draft/)?.severity).toBe("error");
+    });
+
+    it("works the same for clients and global libraries in registry.yaml", async () => {
+      const m = await loadVariant((dir) => replaceIn(dir, "registry.yaml", "  web: v1\n", ""));
+      expect(error(m, /client\/web is not loaded: registry\.yaml does not list it under clients/)?.severity).toBe("error");
+    });
   });
 
   it("wants the folder to match the major of version:", async () => {
@@ -148,12 +192,13 @@ describe("versions", () => {
     const m = await loadVariant(async () => {});
     const md = briefMarkdown(featureBrief(m, "student/student/register@v1"));
     expect(md).toMatch(/- Status: deprecated until 2027-06-30/);
-    expect(md).toMatch(/`student\/student\/register` 2\.0\.0 current/);
+    expect(md).toMatch(/`student\/student\/register` 2\.0\.0 default/);
+    expect(md).toMatch(/- Default line named in: `architecture\/platforms\/student\/services\/student\/service\.yaml → features\.register`/);
     const pinned = await loadVariant((dir) => replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v1\n"));
     expect(featureBrief(pinned, "student/student/register@v1").gaps.map((g) => g.kind)).toContain("deprecated-has-callers");
   });
 
-  it("starts a major line as a draft copy that still passes check, and promotion demotes the old current line", async () => {
+  it("starts a major line as a draft copy that still passes check; --default rewrites the parent's map", async () => {
     await inCopy(async () => {}, async (dir) => {
       const made = version({ root: dir, address: "student/student/register", major: true });
       expect(made.map((c) => c.path)).toEqual([`${REG}/v3/feature.yaml`]);
@@ -164,10 +209,83 @@ describe("versions", () => {
       expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
       expect((m.entities["student/student/register@v3"] as Feature).status).toBe("draft");
 
-      version({ root: dir, address: "student/student/register@v3", status: "current" });
+      // A draft cannot be the default; status current is no longer a status.
+      expect(() => version({ root: dir, address: "student/student/register@v3", makeDefault: true })).toThrow(/is draft, so it cannot be the default/);
+      expect(() => version({ root: dir, address: "student/student/register@v3", status: "current" })).toThrow(/named in .*service\.yaml \(features: register\).*--default/);
+      // Served next to v2, it needs its own operation: the next contract line.
+      version({ root: dir, address: "student/student", contract: true });
+      await replaceIn(dir, `${REG}/v3/feature.yaml`, "contract: v2", "contract: v3");
+      version({ root: dir, address: "student/student/register@v3", status: "live" });
+      expect(version({ root: dir, address: "student/student/register@v3", makeDefault: true }).map((c) => c.path)).toEqual([SERVICE]);
+      expect(await readFile(path.join(dir, SERVICE), "utf8")).toMatch(/^ {2}register: v3$/m);
       expect(await readFile(path.join(dir, V2), "utf8")).toMatch(/^status: live/m);
       const after = await load(dir);
       expect((after.entities["student/student/register"] as Feature).major).toBe(3);
+      expect(versionDiags(after)).toEqual([]);
+    });
+  });
+
+  it("lists the calls that move when another line becomes the default, and can pin them to the old line", async () => {
+    await inCopy(
+      async (dir) => {
+        await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register\n");
+        version({ root: dir, address: "student/student/register", major: true });
+      },
+      async (dir) => {
+        const { from, calls } = await movingCalls(dir, "student/student/register@v3");
+        expect(from).toBe(2);
+        expect(calls).toEqual([{ file: PAY, line: 34, ref: "student/student/register", from: "fees/payments/create-payment", step: "check-student", to: "student/student/register" }]);
+        // The line that is already current moves nothing.
+        expect((await movingCalls(dir, "student/student/register@v2")).calls).toEqual([]);
+
+        version({ root: dir, address: "student/student/register@v3", status: "live" });
+        version({ root: dir, address: "student/student/register@v3", makeDefault: true, pin: calls });
+        expect(await readFile(path.join(dir, PAY), "utf8")).toMatch(/^ {10}- to: student\/student\/register@v2$/m);
+        expect((await movingCalls(dir, "student/student/register@v2")).calls).toEqual([]);
+        const m = await load(dir);
+        const step = (m.entities["fees/payments/create-payment"] as Feature).steps.find((st) => st.id === "check-student")!;
+        expect(step.calls[0].to).toBe("student/student/register@v2");
+      },
+    );
+  });
+
+  it("does not count a call already pinned to a line as moving", async () => {
+    await inCopy(
+      async (dir) => {
+        await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v2\n");
+        version({ root: dir, address: "student/student/register", major: true });
+      },
+      async (dir) => expect((await movingCalls(dir, "student/student/register@v3")).calls).toEqual([]),
+    );
+  });
+
+  it("starts and promotes lines of a resource the same way", async () => {
+    await inCopy(async () => {}, async (dir) => {
+      const made = version({ root: dir, address: "school/res/roster-db", major: true });
+      expect(made.map((c) => c.path)).toEqual(["platforms/school/resources/roster-db/v2/resource.yaml"]);
+      version({ root: dir, address: "school/res/roster-db@v2", status: "live" });
+      const { calls } = await movingCalls(dir, "school/res/roster-db@v2");
+      // A service's declared use moves too, not only calls from steps.
+      expect(calls.some((c) => c.step === "uses")).toBe(true);
+      version({ root: dir, address: "school/res/roster-db@v2", makeDefault: true, pin: calls });
+      const m = await load(dir);
+      expect((m.entities["school/res/roster-db"] as { major: number }).major).toBe(2);
+      expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      for (const c of calls) expect((await readFile(path.join(dir, c.file), "utf8")).split("\n")[c.line - 1]).toMatch(/@v1/);
+    });
+  });
+
+  it("copies a library line with its functions, and pins a function call on the library", async () => {
+    await inCopy(async () => {}, async (dir) => {
+      const made = version({ root: dir, address: "lib/shared", major: true }).map((c) => c.path).sort();
+      expect(made).toEqual(["libraries/shared/v3/functions/normalize-email.yaml", "libraries/shared/v3/functions/validate-uuid.yaml", "libraries/shared/v3/library.yaml"]);
+      version({ root: dir, address: "lib/shared@v3", status: "live" });
+      const { from, calls } = await movingCalls(dir, "lib/shared@v3");
+      expect([from, calls.length > 0]).toEqual([2, true]);
+      version({ root: dir, address: "lib/shared@v3", makeDefault: true, pin: calls });
+      expect(await readFile(path.join(dir, calls[0].file), "utf8")).toMatch(/lib\/shared@v2\/(validate-uuid|normalize-email)/);
+      const m = await load(dir);
+      expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     });
   });
 
@@ -175,7 +293,7 @@ describe("versions", () => {
     await inCopy(async () => {}, async (dir) => expect(await migrateVersions(dir)).toEqual([]));
   });
 
-  it("migrates a flat feature into its version folder, with status current", async () => {
+  it("migrates a flat feature into its version folder, with status live", async () => {
     await inCopy(
       async (dir) => {
         const from = path.join(dir, "platforms/school/services/roster/features");
@@ -191,5 +309,43 @@ describe("versions", () => {
         expect(versionDiags(await load(dir))).toEqual([]);
       },
     );
+  });
+});
+
+describe("pages with several lines", () => {
+  it("lists each feature once on its service page, for the line the service loads, with a version tag", async () => {
+    const { pageView } = await import("@/core/page");
+    const m = await loadVariant(async () => {});
+    const list = pageView(m, { view: "service", platform: "student", service: "student" })!.lists.find((l) => l.title.startsWith("Features"))!;
+    expect(list.title).toBe("Features (3)");
+    const register = list.cards.filter((c) => c.title.startsWith("Register student"));
+    expect(register.map((c) => [c.title, c.sub])).toEqual([["Register student", "HTTP · POST /students · v2 · 2 versions"]]);
+    // The feature page still switches between them.
+    const feature = pageView(m, { view: "feature", platform: "student", service: "student", feature: "register" })!;
+    expect(feature.lists.find((l) => l.title.startsWith("Versions"))?.cards.map((c) => c.title)).toEqual(["v1", "v2 (this page)"]);
+    expect(feature.lists.find((l) => l.title === "Other features")!.cards.map((c) => c.key)).not.toContain("student/student/register@v1");
+  });
+
+  it("names where the default is set in the details of a feature, resource, library and client", async () => {
+    const { infoOf } = await import("@/core/graph/info");
+    const m = await loadVariant(async () => {});
+    const row = (a: string) => Object.fromEntries(infoOf(m, m.entities[a]).rows ?? [])["Default named in"];
+    expect(row("student/student/register")).toBe("architecture/platforms/student/services/student/service.yaml → features.register");
+    expect(row("school/res/roster-db")).toBe("architecture/platforms/school/platform.yaml → resources.roster-db");
+    expect(row("lib/shared")).toBe("architecture/registry.yaml → libraries.shared");
+    expect(row("client/web")).toBe("architecture/registry.yaml → clients.web");
+  });
+});
+
+describe("library lines in the catalogue", () => {
+  it("lists only the default line's functions", async () => {
+    const { functionCatalogue } = await import("@/core/page");
+    const m = await inCopy(async (dir) => {
+      version({ root: dir, address: "lib/shared", major: true });
+    }, load);
+    expect(m.entities["lib/shared@v3/validate-uuid"]).toBeDefined();
+    const keys = functionCatalogue(m).owners.flatMap((o) => o.functions.map((f) => f.key));
+    expect(keys).toContain("lib/shared/validate-uuid");
+    expect(keys.filter((k) => k.includes("@v"))).toEqual([]);
   });
 });

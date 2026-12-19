@@ -56,25 +56,28 @@ client ───── uses client-facing services
 |---|---|---|
 | platform | A product area owned by one team, such as the School Directory | `platforms/<p>/platform.yaml` |
 | service | A deployable unit inside a platform | `platforms/<p>/services/<s>/service.yaml` |
-| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>/v<n>/feature.yaml`, one folder per major line (see [Versions](#7-versions)) |
+| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>/v<n>/feature.yaml`, one folder per major line (see [Versions](#7-versions-and-explicit-loading)) |
 | function | A piece of code important enough to draw | `.../services/<s>/functions/<fn>.yaml`, or `<library folder>/functions/<fn>.yaml` |
-| library | A package of functions, at the level it is shared at | `libraries/<l>/`, `platforms/<p>/libraries/<l>/` or `.../services/<s>/libraries/<l>/`, each with `library.yaml` |
-| resource | Something a platform or service owns but did not write: a database, queue, topic, cache, or outside system | `platforms/<p>/resources/<r>.yaml`, or `.../services/<s>/resources/<r>.yaml` for the service's own |
-| client | An app people use, such as a web app or portal | `clients/<c>.yaml` |
+| library | A package of functions, at the level it is shared at | `libraries/<l>/v<n>/`, `platforms/<p>/libraries/<l>/v<n>/` or `.../services/<s>/libraries/<l>/v<n>/`, each with `library.yaml` and `functions/` |
+| resource | Something a platform or service owns but did not write: a database, queue, topic, cache, or outside system | `platforms/<p>/resources/<r>/v<n>/resource.yaml`, or `.../services/<s>/resources/<r>/v<n>/resource.yaml` for the service's own |
+| client | An app people use, such as a web app or portal | `clients/<c>/v<n>/client.yaml` |
 | event | A message channel. It is never its own file: it comes from `contracts/v<n>/asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
 
 The folder decides what a file belongs to. A feature in `platforms/school/services/roster/features/` belongs to service `school/roster`, and no key inside the file can say otherwise.
 
+**Explicit loading.** Features, resources, libraries and clients are only loaded when their parent file lists them, with the line to load (see [Versions](#7-versions-and-explicit-loading)): `service.yaml` lists its `features`, `resources` and `libraries`; `platform.yaml` its `resources` and `libraries`; and the root `registry.yaml` the `clients` and global `libraries`. A folder its parent does not list is an error, so a new file never changes the design without a line in its parent's diff. `npm run new` writes both.
+
 ```
 architecture/
+  registry.yaml                        # clients: { parent-portal: v1 }   libraries: { shared: v2 }
   platforms/fees/
-    platform.yaml
+    platform.yaml                      # resources: { payments-db: v1, payment-events: v1, … }
     resources/
-      payments-db.yaml
-      payment-events.yaml              # topic, broker: kafka
-      payment-provider.yaml            # external
+      payments-db/v1/resource.yaml
+      payment-events/v1/resource.yaml  # topic, broker: kafka
+      payment-provider/v1/resource.yaml   # external
     services/payments/
-      service.yaml
+      service.yaml                     # features: { create-payment: v1, payment-confirmed: v1 }
       contracts/v1/
         api.openapi.yaml               # HTTP operations and outbound webhooks
         asyncapi.yaml                  # message channels
@@ -84,10 +87,10 @@ architecture/
       service.yaml
       contracts/v1/ledger.proto        # gRPC
       features/post-entry/v1/feature.yaml
-  libraries/shared/
+  libraries/shared/v2/
     library.yaml
     functions/validate-uuid.yaml
-  clients/parent-portal.yaml
+  clients/parent-portal/v1/client.yaml
 ```
 
 Every file starts with the same five keys:
@@ -121,7 +124,7 @@ Every reference between files is an address. Addresses are also the app's URLs: 
 
 Inside a platform you may write less:
 
-- `payments-db` is a bare id. It is looked up as a resource (the service's own, then the platform's), then a function or event of the current service, then a service of the platform, then a platform.
+- `payments-db` is a bare id. It is looked up as a resource (the service's own, then the platform's), then a function or event of the current service, then a service of the platform, then a platform. When it fits more than one of these, `check` warns and names each with its explicit form, because adding a file could otherwise change what it means. A queue named after the channel it carries is the usual case: write `res/roster-inbox` for the queue and `ev/roster-inbox` for the channel.
 - `fn/x` and `ev/x` mean the current service's function or event.
 - `res/x` and `lib/l/fn` look in the nearest level first: the current service, then its platform, then (libraries only) the global `libraries/` folder.
 - Anything in another platform needs the full address, for example `student/student` or `fees/res/payment-events`.
@@ -375,21 +378,21 @@ Where you put the folder decides who may use it. The file itself is the same at 
 
 | Level | Library folder | Resource file | May be used by |
 |---|---|---|---|
-| global | `libraries/<l>/` | — | every platform, service and feature |
-| platform | `platforms/<p>/libraries/<l>/` | `platforms/<p>/resources/<r>.yaml` | libraries: the platform's own services and features. Resources: anyone, since other platforms read its topics and queues |
-| service | `platforms/<p>/services/<s>/libraries/<l>/` | `platforms/<p>/services/<s>/resources/<r>.yaml` | the service and its own features only |
+| global | `libraries/<l>/v<n>/` | — | every platform, service and feature |
+| platform | `platforms/<p>/libraries/<l>/v<n>/` | `platforms/<p>/resources/<r>/v<n>/resource.yaml` | libraries: the platform's own services and features. Resources: anyone, since other platforms read its topics and queues |
+| service | `platforms/<p>/services/<s>/libraries/<l>/v<n>/` | `platforms/<p>/services/<s>/resources/<r>/v<n>/resource.yaml` | the service and its own features only |
 
 ```
 platforms/student/
-  libraries/student-shared/            platform level: Student and Reporting may both call schoolDay
+  libraries/student-shared/v1/         platform level: Student and Reporting may both call schoolDay
     library.yaml
     functions/school-day.yaml
   services/student/
     functions/build-student-record.yaml   the service's own function (visibility: private)
-    libraries/student-rules/           service level: only Student's features may call checkAge
+    libraries/student-rules/v1/        service level: only Student's features may call checkAge
       library.yaml
       functions/check-age.yaml
-    resources/registration-locks.yaml  service level: only Student's features may use it
+    resources/registration-locks/v1/resource.yaml   service level: only Student's features may use it
 ```
 
 A step calls them the same way at every level: `to: lib/student-rules/check-age` or `to: res/registration-locks`. The nearest level wins.
@@ -435,7 +438,7 @@ uses:
 
 ## 4. Contracts
 
-Contracts sit in the service's `contracts/v<n>/` folder, one folder per major line, in their standard formats and with their standard file names, so the code generators and linters you already use keep working on them. A service with one line needs nothing more; with several, each feature names its line with `contract: v<n>` (see [Versions](#7-versions)).
+Contracts sit in the service's `contracts/v<n>/` folder, one folder per major line, in their standard formats and with their standard file names, so the code generators and linters you already use keep working on them. A service with one line needs nothing more; with several, each feature names its line with `contract: v<n>` (see [Versions](#7-versions-and-explicit-loading)).
 
 | File | Format | Gives |
 |---|---|---|
@@ -464,7 +467,7 @@ webhooks:
 | To draw… | Write | In |
 |---|---|---|
 | a service depending on something | `uses: [{ to, how }]` | `service.yaml` |
-| a client app using a service | `uses: [{ to, how }]` | `clients/<c>.yaml` |
+| a client app using a service | `uses: [{ to, how }]` | `clients/<c>/v<n>/client.yaml` |
 | a step calling something | `calls: [{ to, sends, gets }]` | the feature's step |
 | a step calling a gRPC method of another service | `calls: [{ to: <p>/<s>/<feature> }]`, the feature whose entry is that rpc | the feature's step |
 | a step publishing a message | `calls: [{ to: ev/<channel> }]`, or the queue or topic that carries it | the feature's step |
@@ -535,6 +538,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
+- A bare id that fits more than one thing, for example `schools` once both the Schools Service and a `schools` database exist. It names every match and how to write each (`res/schools`, `school/schools`), and goes on reading it as the first.
 
 ### Conventions (not checked, but follow them)
 
@@ -545,52 +549,75 @@ Errors stop the build. Warnings are listed but do not stop it.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
-8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions)).
+8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
 
-## 7. Versions
+## 7. Versions and explicit loading
 
-Features and contracts are kept as **major lines**, one folder each. Minor and patch changes edit a line in place, so the pull request shows a diff. A new folder is only for a breaking change that has to be served next to the old one while callers move.
+Features, resources, libraries, clients and contracts are kept as **major lines**, one folder each. Minor and patch changes edit a line in place, so the pull request shows a diff. A new folder is only for a breaking change that has to be served next to the old one while callers move.
 
 ```
 services/student/
+  service.yaml                # features: { register: v2, find: v1, filter: v1 }   ← the line each one loads
   contracts/
     v1/api.openapi.yaml       # info.version: 1.4.0 — registerStudent has deprecated: true
     v2/api.openapi.yaml       # info.version: 2.0.0
   features/register/
     v1/feature.yaml           # version: 1.1.1   status: deprecated   sunset: 2027-06-30   contract: v1
-    v2/feature.yaml           # version: 2.0.0   status: current                          contract: v2
+    v2/feature.yaml           # version: 2.0.0   status: live                             contract: v2
 ```
 
-**Status.** Every feature has `status:`, one of `draft` (not served yet), `current` (what the bare address names), `live` (served next to current), `deprecated` (served, callers should move; may have `sunset: YYYY-MM-DD`) and `archived` (not served, kept as a record and left out of its service's diagram). Exactly one line is `current`. The folder `v<n>/` must hold a `version:` whose major is `n`; `v0/` is allowed for a design that has not been released.
+**Explicit loading: the parent names the default line.** Each parent file lists every child it loads, with the line:
 
-**Addresses.** The current line has the bare address (`student/student/register`). Any line can be named with `@v<n>` (`student/student/register@v1`), and a call pinned that way keeps reaching that line when another becomes current. Events follow their contract: `ev/x` is the newest line that declares it, `ev/x@v1` an older one.
+| Parent | Keys | Lists |
+|---|---|---|
+| `registry.yaml` (root of `architecture/`, `kind: registry`) | `clients`, `libraries` | every client, and every global library |
+| `platforms/<p>/platform.yaml` | `resources`, `libraries` | the platform's resources and libraries |
+| `platforms/<p>/services/<s>/service.yaml` | `features`, `resources`, `libraries` | the service's features, and its own resources and libraries |
+
+```yaml
+features:
+  register: v2      # the bare address student/student/register is v2
+  find: v1
+```
+
+Contracts are not listed: each feature names its contract line with `contract: v<n>`. A folder the parent does not list is **not loaded**, and `check` says what line to add. So a new file never changes what an existing reference means on its own; the parent's diff shows it (see also the short-reference warning in [Addresses](#2-addresses)).
+
+**Status.** Every line has `status:`, one of `draft` (not served yet), `live` (served), `deprecated` (served, callers should move; may have `sunset: YYYY-MM-DD`) and `archived` (not served, kept as a record and left out of its parent's diagram). The default is not a status: the parent's map names it, and the pages and the brief call that line *default*. The folder `v<n>/` must hold a `version:` whose major is `n`; `v0/` is a design that has not been released.
+
+**Addresses.** The default line has the bare address (`student/student/register`, `school/res/roster-db`, `lib/shared/validate-uuid`). Any line can be named with `@v<n>`: `student/student/register@v1`, `school/res/roster-db@v1`, `client/web@v1`. A library function carries the line on its library: `lib/shared@v1/validate-uuid`. A reference pinned that way keeps reaching that line when the parent names another. Events follow their contract: `ev/x` is the newest line that declares it, `ev/x@v1` an older one.
 
 **Contract lines.** A feature names its line with `contract: v<n>`; it may leave it out only when the service has one line. A contract line has no status of its own: it is in use while a feature line that is not archived uses it. The feature's major and the contract's major are separate, so v2 of a contract can carry features still at v1.
 
-**What `check` enforces** (group *Versions*):
-- exactly one `current` line per feature, and the folder matching the major of `version:`
+**What `check` enforces** (group *Versions*, and *Missing files* for entries with no folder):
+- every feature, resource, library and client folder is listed in its parent; one that is not is not loaded (error, with the line to add), and a reference to it says so
+- a map entry names a line that exists (error, listing the lines), and a child that has a folder (error, with the create command)
+- the default is not `draft` or `archived` (error); a `deprecated` default warns and names a live line to load instead
+- `status: current` written in a file is an error that points at the parent's map
+- the folder matches the major of `version:`
 - an existing `contract:` line, with a suggestion when it is wrong
 - no two served lines (not `draft`, not `archived`) on the same operation, rpc or channel of the same contract line
 - a `deprecated` line and its contract agree: the operation, rpc or channel carries `deprecated: true`, and nothing else does (warning)
 - `sunset` only on a deprecated line, and a warning once it has passed
-- a call to a deprecated line warns; a call to an archived line is an error
+- a call or declared `uses` to a deprecated line warns; to an archived line is an error
 - a contract line used only by archived lines (warning)
 - a file left in the old flat layout is an error that names its new place
 
-**Commands.**
+**Commands.** Each works for a feature, resource (`<p>/res/<r>`), library (`lib/<l>`, `<p>/lib/<l>`) or client (`client/<c>`).
 
 | Command | What it does |
 |---|---|
-| `npm run versions -- <feature> --major` | copies the current line to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft` |
-| `npm run versions -- <feature>@v<n> --status <status>` | sets one line's status; making a line current makes the old current line `live` |
+| `npm run new -- <kind> <address>` | writes `<id>/v0/<kind>.yaml` with `status: live` and adds `<id>: v0` to its parent's map, in one run |
+| `npm run versions -- <address> --major` | copies the default line, sub-folders too, to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft`; the map is not changed |
+| `npm run versions -- <address>@v<n> --default` | rewrites the parent's map entry to `v<n>`. The line must not be `draft` or `archived`. References that name it without `@v<n>` would move, so the command lists them (calls and declared `uses`) and stops: add `--yes` to let them move, or `--pin` to add `@v<old>` to each |
+| `npm run versions -- <address>@v<n> --status <status>` | sets one line's status: `draft`, `live`, `deprecated` or `archived`. The default line cannot be made `draft` or `archived` |
 | `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
-| `npm run migrate-versions` | moves flat `features/<f>.yaml` and root contract files into version folders, once |
+| `npm run migrate-versions` | moves flat files into version folders, turns `status: current` into `live`, and writes every parent map and `registry.yaml`, once |
 
-**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. The copy commit may fail `check` until the second commit (a copied contract line serves the same operations), and that is expected. Then set the statuses: the new line `current`, the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract.
+**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. For a feature served next to the old one, give the copy its own contract line (`--contract`, then `contract: v<n+1>`), or `check` reports two lines on one operation once the copy is live. Then set its status to `live`, make it the default (`--default`), set the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract. `--default` lists every reference that would move; decide for each whether it moves (`--yes`) or stays on the old line (`--pin`), so the pull request shows that decision.
 
-**Reading versions.** The feature page lists every line under *Versions*, as a switcher. `npm run context -- <feature>[@v<n>]` names the line's status and every other line with the number of features that call it by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
+**Reading versions.** A service page lists each feature once, for its default line, with a tag such as `v2 · 2 versions`; the feature page lists every line under *Versions*, as a switcher. Every details box of a versioned entity names the line, where its default is named (*Default named in*), and the other lines. `npm run context -- <feature>[@v<n>]` names the same, with the number of features that call each line by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
 
 ## Reference
 
@@ -614,6 +641,8 @@ File: `platforms/<platform>/platform.yaml`
 | `owner` | yes | string |  | Team that owns it |
 | `repo` |  | string |  | Where the code lives |
 | `description` | yes | string |  | What the platform is for, in a sentence or two |
+| `resources` |  | object |  | Every platform resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
+| `libraries` |  | object |  | Every platform library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
 
 #### service
 
@@ -636,6 +665,9 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `uses` |  | object[] |  | Everything it depends on: resources, services, events, functions |
 | `uses[].to` | yes | string |  | Address of another entity, e.g. school/res/roster-db, lib/shared/validate-uuid or a bare id in the same platform |
 | `uses[].how` |  | string |  | What it is used for; shown on the line |
+| `features` |  | object |  | Every feature it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
+| `resources` |  | object |  | Every service resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
+| `libraries` |  | object |  | Every service library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
 
 #### feature
 
@@ -647,7 +679,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
-| `status` | yes | one of | `draft`, `current`, `live`, `deprecated`, `archived` | draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record |
+| `status` | yes | one of | `draft`, `live`, `deprecated`, `archived` | draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here |
 | `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `feature` | Always feature |
 | `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
@@ -772,6 +804,8 @@ File: `libraries/<lib>/library.yaml · platforms/<platform>/libraries/<lib>/libr
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
+| `status` | yes | one of | `draft`, `live`, `deprecated`, `archived` | draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here |
+| `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `library` | Always library |
 | `module` | yes | string | matches `^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$` | Package name, e.g. @org/validation |
 | `owner` | yes | string |  | Team that owns it |
@@ -787,6 +821,8 @@ File: `platforms/<platform>/resources/<resource>.yaml · platforms/<platform>/se
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
+| `status` | yes | one of | `draft`, `live`, `deprecated`, `archived` | draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here |
+| `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `resource` | Always resource |
 | `type` | yes | one of | `database`, `queue`, `topic`, `cache`, `external` | What kind of resource; external is a system outside your platforms |
 | `broker` |  | one of | `sqs`, `sns`, `kafka`, `rabbitmq`, `eventbridge`, `pubsub`, `nats`, `redis`, `websocket`, `mqtt`, `pulsar`, `azure-service-bus`, `webhook` | For queues and topics: what it runs on |
@@ -806,6 +842,8 @@ File: `clients/<client>.yaml`
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
+| `status` | yes | one of | `draft`, `live`, `deprecated`, `archived` | draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here |
+| `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `client` | Always client |
 | `detail` |  | string |  | One line shown on the box, e.g. React SPA · registrar staff |
 | `uses` | yes | object[] | at least 1 | Client-facing services it calls |
@@ -879,18 +917,18 @@ Every reference is an address. The file it points at:
 |---|---|---|
 | `school` | platform | `architecture/platforms/school/platform.yaml` |
 | `school/roster` | service | `architecture/platforms/school/services/roster/service.yaml` |
-| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml` |
+| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll/v0/feature.yaml` |
 | `school/roster/fn/map-enrollment` | function | `architecture/platforms/school/services/roster/functions/map-enrollment.yaml` |
 | `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/contracts/v1/asyncapi.yaml` |
-| `school/res/roster-db` | resource | `architecture/platforms/school/resources/roster-db.yaml` |
-| `school/roster/res/cache` | resource | `architecture/platforms/school/services/roster/resources/cache.yaml` |
-| `lib/shared` | library | `architecture/libraries/shared/library.yaml` |
-| `lib/shared/validate-uuid` | function | `architecture/libraries/shared/functions/validate-uuid.yaml` |
-| `school/lib/rules` | library | `architecture/platforms/school/libraries/rules/library.yaml` |
-| `school/lib/rules/check-age` | function | `architecture/platforms/school/libraries/rules/functions/check-age.yaml` |
-| `school/roster/lib/rules` | library | `architecture/platforms/school/services/roster/libraries/rules/library.yaml` |
-| `school/roster/lib/rules/check-age` | function | `architecture/platforms/school/services/roster/libraries/rules/functions/check-age.yaml` |
-| `client/web` | client | `architecture/clients/web.yaml` |
+| `school/res/roster-db` | resource | `architecture/platforms/school/resources/roster-db/v0/resource.yaml` |
+| `school/roster/res/cache` | resource | `architecture/platforms/school/services/roster/resources/cache/v0/resource.yaml` |
+| `lib/shared` | library | `architecture/libraries/shared/v0/library.yaml` |
+| `lib/shared/validate-uuid` | function | `architecture/libraries/shared/v0/functions/validate-uuid.yaml` |
+| `school/lib/rules` | library | `architecture/platforms/school/libraries/rules/v0/library.yaml` |
+| `school/lib/rules/check-age` | function | `architecture/platforms/school/libraries/rules/v0/functions/check-age.yaml` |
+| `school/roster/lib/rules` | library | `architecture/platforms/school/services/roster/libraries/rules/v0/library.yaml` |
+| `school/roster/lib/rules/check-age` | function | `architecture/platforms/school/services/roster/libraries/rules/v0/functions/check-age.yaml` |
+| `client/web` | client | `architecture/clients/web/v0/client.yaml` |
 
 Short forms, as read inside feature `school/roster/enroll` (tried in this order; the first that exists wins):
 

@@ -1,4 +1,6 @@
 import { BROKERS, FROM_ASYNCAPI, type Broker } from "../../../src/core/brokers";
+import { expectedFile, withVersion } from "../../../src/core/address";
+import { assertNew, list } from "../listing";
 import { ArchitectureLoader } from "../../../src/core/model/load";
 import type { EventEntity, Resource } from "../../../src/core/model/types";
 import { lineVersion, headerOf, pascal, title, withHeader } from "../templates";
@@ -48,9 +50,12 @@ function addChannel(ctx: EntryContext, broker: Broker) {
 }
 
 function addResource(ctx: EntryContext, id: string, type: Kind, broker: Broker, detail: string, events?: string[]) {
-  const rel = `platforms/${ctx.platform}/resources/${id}.yaml`;
+  const address = `${ctx.platform}/res/${id}`;
+  assertNew(ctx.ws, address);
+  const rel = expectedFile(withVersion(address, 0))!;
   const content = { ...headerOf("resource", id, id), type, broker, detail, owner: "TODO team", ...(events ? { events } : {}) };
   ctx.ws.create(rel, withHeader(ctx.ws.root, rel, "resource", toYaml(content)));
+  list(ctx.ws, address, 0);
 }
 
 /** Consumes a channel that exists: nothing new but the feature, and what the service uses. */
@@ -65,7 +70,8 @@ async function consume(kind: Kind, ref: string, ctx: EntryContext): Promise<Entr
   }
   const carriers = all.filter((e): e is Resource => e.kind === "resource" && e.events.includes(address));
   const carrier = carriers.find((r) => r.type === kind) ?? carriers[0];
-  if (carrier) uses(ctx, carrier.address.startsWith(`${ctx.platform}/`) ? carrier.id : carrier.address);
+  // res/<id>, not the bare id: a queue is often named after the channel it carries, and a bare id would fit both.
+  if (carrier) uses(ctx, carrier.address.startsWith(`${ctx.platform}/`) ? `res/${carrier.id}` : carrier.address);
   const key = event.fields[0]?.name;
   return { entry: { message: address }, outcome: { ack: "on-success", retry: RETRY, ...(key ? { idempotency: key } : {}) }, processes: PROCESSES };
 }
@@ -81,7 +87,7 @@ const messageEntry = (kind: Kind) => async (detail: string | undefined, ctx: Ent
   const resource = `${ctx.feature}-${kind}`;
   addResource(ctx, resource, kind, broker, `messages for ${ctx.feature}`, [channel]);
   if (kind === "queue") addResource(ctx, `${ctx.feature}-dlq`, "queue", broker, `messages ${ctx.feature} could not handle`);
-  uses(ctx, resource);
+  uses(ctx, `res/${resource}`);
   return {
     entry: { message: channel },
     outcome: { ack: "on-success", retry: RETRY, ...(kind === "queue" ? { "dead-letter": `res/${ctx.feature}-dlq` } : {}), idempotency: "id" },

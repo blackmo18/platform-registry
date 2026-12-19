@@ -38,9 +38,15 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
 
-## Versions of features and contracts
+## Versions and explicit loading
 
-Each feature is a folder of major lines, `features/<f>/v<n>/feature.yaml`, and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <feature> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit. Exactly one line is `status: current`, and the bare address names it; `@v<n>` pins another. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
+Features, resources, libraries and clients are folders of major lines (`features/<f>/v<n>/feature.yaml`, `resources/<r>/v<n>/resource.yaml`, `libraries/<l>/v<n>/`, `clients/<c>/v<n>/client.yaml`), and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <address> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit.
+
+Loading is explicit: the parent lists each child with the line it loads (`service.yaml`: `features`, `resources`, `libraries`; `platform.yaml`: `resources`, `libraries`; `architecture/registry.yaml`: `clients`, `libraries`). The bare address names that line; `@v<n>` pins another. Never write `status: current`: a line's status is `draft`, `live`, `deprecated` or `archived`. Create files with `npm run new`, which adds the parent's entry, and change the default with `npm run versions -- <address>@v<n> --default`. When `--default` lists references that would move, ask the person whether they move (`--yes`) or stay (`--pin`); never pick for them.
+
+## Short references
+
+A bare id (`schools`) is looked up in several places. When `check` warns that it could mean more than one thing, write the explicit form it suggests (`res/schools`, `ev/x`, `fn/x` or the full address). Write the explicit form from the start for a queue named after its channel. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
 
 ## Saved layouts
 

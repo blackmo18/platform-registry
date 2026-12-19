@@ -1,4 +1,4 @@
-import { lineName, versionText } from "../versions";
+import { lineName, lineRows } from "../versions";
 import { freezeCommand } from "../commands";
 import { libraryOf, scopeOf, type Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
@@ -98,8 +98,7 @@ export function featureInfo(m: Model, f: Feature): Info {
   return {
     variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f),
     rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ["Service", m.entities[f.service]?.name ?? f.service],
-      ["Version", versionText(f)], ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
-      ...((f.versions?.length ?? 0) > 1 ? [["Other lines", f.versions.filter((v) => v.address !== f.address).map((v) => `v${v.major} (${v.status})`).join(", ")] as [string, string]] : []),
+      ...lineRows(f), ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
       ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
     action: { label: "Open feature tree", href: urlOf(f.address) },
   };
@@ -124,14 +123,14 @@ export function functionInfo(m: Model, fn: FunctionEntity): Info {
 export function libraryInfo(l: Library, m: Model): Info {
   return {
     variant: "library", title: l.name, description: l.description, source: sourceOf(l),
-    rows: [["Module", l.module], ["Level", levelOf(m, l.address)], ["Version", l.version], ["Owner", l.owner], ["Functions", names(m, l.functions)]],
+    rows: [["Module", l.module], ["Level", levelOf(m, l.address)], ...lineRows(l), ["Owner", l.owner], ["Functions", names(m, l.functions)]],
   };
 }
 
 export function resourceInfo(m: Model, r: Resource): Info {
   return {
     variant: r.type, title: r.name, source: sourceOf(r),
-    rows: [["Type", r.type], ...(r.broker ? [["Broker", BROKER_LABEL[r.broker]] as [string, string]] : []), ["Detail", r.detail ?? "—"], ["Owner", r.owner ?? "—"], ["Platform", m.entities[r.platform]?.name ?? r.platform], ...(r.service ? [["Service only", m.entities[r.service]?.name ?? r.service] as [string, string]] : []), ["Version", r.version], ...(r.events.length ? [["Events", names(m, r.events)] as [string, string]] : [])],
+    rows: [["Type", r.type], ...(r.broker ? [["Broker", BROKER_LABEL[r.broker]] as [string, string]] : []), ["Detail", r.detail ?? "—"], ["Owner", r.owner ?? "—"], ["Platform", m.entities[r.platform]?.name ?? r.platform], ...(r.service ? [["Service only", m.entities[r.service]?.name ?? r.service] as [string, string]] : []), ...lineRows(r), ...(r.events.length ? [["Events", names(m, r.events)] as [string, string]] : [])],
     links: r.ref ? [{ label: `Open ${m.entities[r.ref]?.name ?? r.ref}`, href: urlOf(r.ref) }] : [],
   };
 }
@@ -152,7 +151,7 @@ export const entryVariant = (e: EntryPoint): Variant =>
   e.missing ? "missing" : ({ http: "endpoint", grpc: "grpc", message: "event", schedule: "schedule", webhook: "webhook" } as const)[e.protocol];
 
 export function clientInfo(m: Model, c: Client): Info {
-  return { variant: "client", title: c.name, description: c.detail, source: sourceOf(c), rows: [["Version", c.version], ["Uses", names(m, c.uses.map((u) => u.to))]] };
+  return { variant: "client", title: c.name, description: c.detail, source: sourceOf(c), rows: [...lineRows(c), ["Uses", names(m, c.uses.map((u) => u.to))]] };
 }
 
 export function missingInfo(miss: Missing): Info {

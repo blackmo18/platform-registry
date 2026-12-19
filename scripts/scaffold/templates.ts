@@ -1,5 +1,5 @@
 import path from "node:path";
-import { kindOf, type Address } from "../../src/core/address";
+import { VERSIONED_KINDS, kindOf, type Address } from "../../src/core/address";
 import { ENTRY_KINDS } from "../../src/core/entry";
 import { API_VERSION } from "../../src/core/model/schemas";
 import { toYaml } from "./yaml";
@@ -25,7 +25,7 @@ export const lineVersion = (contractDir: string) => {
 };
 const lineOfDir = (contractDir: string) => Number(/\/v(\d+)$/.exec(contractDir)?.[1] ?? 0);
 /** A feature is versioned: its first file is the current version of line 0. */
-export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: FIRST_VERSION, ...(kind === "feature" ? { status: "current" } : {}), name });
+export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: FIRST_VERSION, ...(VERSIONED_KINDS.includes(kind as never) ? { status: "live" } : {}), name });
 
 /** How the feature starts: one of these, from src/core/entry. */
 const ENTRY_TEMPLATE =
@@ -68,8 +68,8 @@ export function body(address: Address): string {
   const id = address.split("/").pop()!;
   const head = toYaml(headerOf(kind, id));
   switch (kind) {
-    case "platform": return `${head}owner: TODO team\ndescription: What this platform is for.\n`;
-    case "service": return `${head}facing: internal\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\n`;
+    case "platform": return `${head}owner: TODO team\ndescription: What this platform is for.\nresources: {}\nlibraries: {}\n`;
+    case "service": return `${head}facing: internal\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\nfeatures: {}\nresources: {}\nlibraries: {}\n`;
     case "feature":
       return `${head}summary: What this feature does.\n${ENTRY_TEMPLATE}${PROCESS_TEMPLATE}`;
     case "function":

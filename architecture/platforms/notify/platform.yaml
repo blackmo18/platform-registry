@@ -8,3 +8,12 @@ code: PLT-NOT-004
 owner: Platform team
 repo: github.com/example-org/notify
 description: Sends emails and text messages for every other platform. Requests come in on a queue, fan out over EventBridge to one worker per channel, and delivery receipts come back by webhook.
+resources:
+  email-jobs: v1
+  email-provider: v1
+  notice-bus: v1
+  notify-db: v1
+  notify-dlq: v1
+  notify-inbox: v1
+  sms-gateway: v1
+  sms-jobs: v1

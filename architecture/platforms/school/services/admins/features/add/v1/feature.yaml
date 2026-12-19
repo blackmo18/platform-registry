@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: add
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Add school admin
 summary: Adds an admin to a school after checking the caller and the school.
 entry:

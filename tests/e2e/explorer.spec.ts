@@ -705,3 +705,10 @@ test("a feature with several lines lists them, and each line has its own page", 
   await expect(versions.locator(".xm strong")).toHaveText(["v1 (this page)", "v2"]);
   await expect(page.getByText("Register student v1").first()).toBeVisible();
 });
+
+test("the service page lists each feature once, for the line its service loads", async ({ page }) => {
+  await page.goto("/platform/student/service/student");
+  const features = page.locator("section").filter({ has: page.getByRole("heading", { name: "Features (3)" }) });
+  await expect(features.locator(".xm strong", { hasText: /^Register student/ })).toHaveText(["Register student"]);
+  await expect(features.locator(".xm", { hasText: "Register student" }).locator(".mono")).toHaveText("HTTP · POST /students · v2 · 2 versions");
+});

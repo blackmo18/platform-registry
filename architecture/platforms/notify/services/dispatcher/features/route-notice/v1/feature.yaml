@@ -2,8 +2,8 @@
 apiVersion: registry/v1
 kind: feature
 id: route-notice
-version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Route notice
 summary: Turns a notice request into one notice per channel the audience can receive.
 entry:
@@ -19,7 +19,7 @@ processes:
     in: SQS batch
     out: NoticeRequest
     calls:
-      - to: notify-inbox
+      - to: res/notify-inbox
         sends: "event source mapping { batchSize: 10 }"
         gets: NoticeRequest[]
   - id: pick-channels

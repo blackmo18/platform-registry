@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: by-name
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Search school by name
 summary: Returns up to 20 schools.
 entry:

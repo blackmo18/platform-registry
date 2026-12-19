@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Address } from "../address";
+import { listedIn, type Address } from "../address";
 import { asyncApiAdapter } from "../contracts/asyncapi";
 import { grpcAdapter } from "../contracts/grpc";
 import { openApiAdapter } from "../contracts/openapi";
@@ -8,7 +8,7 @@ import type { ApiContract, AsyncApiContract, GrpcContract, SignatureContract } f
 import { closest } from "../text";
 import { classify, LAYOUT_HELP } from "./files";
 import { parseYamlLocated, positionOf } from "./positions";
-import { RENAMED_KEYS, SCHEMAS, type FileKind } from "./schemas";
+import { RegistrySchema, RENAMED_KEYS, SCHEMAS, type FileKind, type RegistryDoc } from "./schemas";
 import type { Diagnostic } from "./types";
 
 /** The result of reading one file. Cached per file, so only changed files are parsed again. */
@@ -18,6 +18,7 @@ export type ParsedFile =
   | { role: "grpc"; file: string; service: Address; major: number; contract: GrpcContract | null; diagnostics: Diagnostic[] }
   | { role: "asyncapi"; file: string; service: Address; major: number; contract: AsyncApiContract | null; diagnostics: Diagnostic[] }
   | { role: "signatures"; file: string; owner: Address; contract: SignatureContract | null; diagnostics: Diagnostic[] }
+  | { role: "registry"; file: string; doc: RegistryDoc | null; positions: Record<string, [number, number]>; diagnostics: Diagnostic[] }
   | { role: "unknown"; file: string; diagnostics: Diagnostic[] };
 
 const invalid = (file: string, line: number, col: number, message: string, hint?: string): Diagnostic => ({ severity: "error", group: "Invalid files", file, line, col, message, hint });
@@ -65,6 +66,14 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
     const [l, c] = pos(["kind"]);
     diagnostics.push(invalid(file, l, c, data.kind === undefined ? `"kind" is missing; a file here must declare kind: ${kind}.` : `kind is "${String(data.kind)}", but a file in this folder must be kind: ${kind}.`, LAYOUT_HELP));
     return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
+
+  // The default line is named by the parent file, never by the version file itself.
+  if (data.status === "current") {
+    const [l, c] = pos(["status"]);
+    const at = listedIn(address);
+    diagnostics.push(invalid(file, l, c, "status: current is not written in a version file: the parent file names the default line.", at ? `Write status: live here, and list it in ${at.file}: ${at.key}: { ${at.id}: v${major ?? 0} }. npm run migrate-versions does both.` : "Write status: live."));
+    data.status = "live";
   }
 
   // Gate 3: strict schema for this kind.
@@ -145,6 +154,17 @@ export async function parseFile(file: string, source: string): Promise<ParsedFil
     }
     case "legacy-event":
       return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: "Event schemas now live in the service's asyncapi.yaml, so this file is not loaded.", hint: "Move the schema under components.messages.<name>.payload in asyncapi.yaml and add a channel for it." }] };
+    case "registry": {
+      const located = parseYamlLocated(source);
+      const diagnostics: Diagnostic[] = located.syntaxErrors.map((e) => invalid(file, e.line, e.col, `YAML syntax: ${e.message}`));
+      const parsed = RegistrySchema.safeParse(located.data ?? {});
+      if (!parsed.success)
+        for (const issue of parsed.error.issues) {
+          const [l, c] = positionOf(located.positions, issue.path as (string | number)[]);
+          diagnostics.push(invalid(file, l, c, `${issue.path.length ? `"${issue.path.join(".")}"` : "The file"} ${issue.code === "unrecognized_keys" ? `has unknown key(s): ${(issue as { keys: string[] }).keys.join(", ")}. Allowed: apiVersion, kind, clients, libraries.` : issue.message}`));
+        }
+      return { role: "registry", file, doc: parsed.success ? parsed.data : null, positions: located.positions, diagnostics };
+    }
     case "moved":
       return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: `Versioned files live in version folders, so this file is not loaded. It belongs at ${role.to}.`, hint: "Move every file at once with npm run migrate-versions." }] };
     case "signatures": {

@@ -2,8 +2,8 @@
 apiVersion: registry/v1
 kind: feature
 id: sync-student
-version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Sync student changes
 summary: Keeps the roster in step when the Student Platform registers, updates or removes a student.
 entry:
@@ -20,7 +20,7 @@ processes:
     in: poll
     out: StudentChanged
     calls:
-      - to: roster-inbox
+      - to: res/roster-inbox
         sends: "ReceiveMessage { MaxNumberOfMessages: 10, WaitTimeSeconds: 20 }"
         gets: "StudentChanged[] { studentId, schoolId, change }"
   - id: apply-change
@@ -42,6 +42,6 @@ processes:
     in: receipt handle
     out: ack
     calls:
-      - to: roster-inbox
+      - to: res/roster-inbox
         sends: "DeleteMessage { ReceiptHandle }"
         gets: ok

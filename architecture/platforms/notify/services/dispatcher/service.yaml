@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: service
 id: dispatcher
-version: 1.0.0
+version: 1.0.1
 name: Dispatcher
 code: SVC-NOT-DSP
 facing: internal
@@ -12,7 +12,7 @@ repo: github.com/example-org/notify/dispatcher
 provides: one place to ask for a notice
 description: Takes notice requests off the inbox queue and from payment events, decides the channel, and puts them on the EventBridge bus.
 uses:
-  - to: notify-inbox
+  - to: res/notify-inbox
     how: consume notice requests
   - to: fees/res/payment-events
     how: consume payment-recorded
@@ -22,3 +22,7 @@ uses:
     how: put events
   - to: notify-db
     how: record notices
+features:
+  finance-alert: v1
+  payment-receipt: v1
+  route-notice: v1

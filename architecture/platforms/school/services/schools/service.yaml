@@ -14,3 +14,9 @@ description: Owns school records and answers school search for every other servi
 uses:
   - to: school-db
     how: read
+features:
+  by-address: v1
+  by-id: v1
+  by-name: v1
+  get-school-grpc: v1
+  school-updated: v1

@@ -1,9 +1,0 @@
-# yaml-language-server: $schema=../../../../schema/resource.schema.json
-apiVersion: registry/v1
-kind: resource
-id: student-db
-version: 1.0.0
-name: Student DB
-type: database
-detail: PostgreSQL 16 · table students
-owner: Platform team

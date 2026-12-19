@@ -1,9 +1,0 @@
-# yaml-language-server: $schema=../../../../schema/resource.schema.json
-apiVersion: registry/v1
-kind: resource
-id: notify-db
-version: 1.0.0
-name: Notify DB
-type: database
-detail: DynamoDB · table notices
-owner: Platform team

@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: school-updated
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Apply registry update
 summary: The state school registry pushes school changes; the school record is updated to match.
 entry:

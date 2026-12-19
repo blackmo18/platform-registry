@@ -1,9 +1,0 @@
-# yaml-language-server: $schema=../../../../../../../schema/library.schema.json
-apiVersion: registry/v1
-kind: library
-id: student-rules
-version: 1.0.0
-name: Student rules
-module: "@student/service-rules"
-owner: Student team
-description: Registration rules packaged inside the Student Service. Declared under the service, so only its own features may use it.
