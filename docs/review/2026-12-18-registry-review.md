@@ -155,20 +155,20 @@ With the new gaps, six features reply without saying how they can fail: `fees/le
 4. Decide 7.1.2: home-page saving.
 5. Then the earlier list: model diff for pull requests, Side effects wording, lists for `in`/`out`, CI, `code:` pointers.
 
-## 8. Versions of features and contracts
+## 8. Versions and explicit loading
 
-The owner asked for YAML versioning that is easy to manage, version, archive and update, with old versions **served side by side**, starting with what changes most: features and their contracts. Resources, clients and libraries follow the same pattern later.
+The owner asked for YAML versioning that is easy to manage, version, archive and update, with old versions **served side by side**, for what changes most: features, contracts, resources, libraries and clients.
 
 ### 8.1 Review of the first proposal, and what was built instead
 
 | Proposal | Problem | Built |
 |---|---|---|
 | A file per full version, `features/register/version-1.1.0.yml` | A typo fix makes a new file. Patch and minor versions are never served side by side, so folders fill with files nobody serves, and pull requests show whole new files instead of diffs. | One folder per **major line**, `features/register/v1/feature.yaml`. Minor and patch changes edit it in place. |
-| `service.yml` names the current version of each feature | The current version is stated in three places (the map, the file name, `version:`), and every feature change touches the service file. | `status:` in each line: `draft`, `current`, `live`, `deprecated`, `archived`. `check` wants exactly one `current`, and the bare address names it. |
+| `service.yml` names the current version of each feature | With a file per full version, the current version is stated in three places (the map, the file name, `version:`), and every patch touches the service file. | First built as `status: current` in the line itself. **Revised (2026-12-19) at the owner's request**: with one folder per major line the map names only the major (`register: v2`), so it changes only on promotion, and it stops the service page listing every line. See 8.4. |
 | Contracts unchanged | v1 and v2 of a feature would read the same contract, so a breaking contract change overwrites the old one. | `contracts/v<n>/` per line; each feature names its line with `contract: v<n>`. |
 | No way to call an old version | — | `@v<n>` pins a line: `student/student/register@v1`. |
 
-The rules `check` enforces are listed in the DSL guide under "Versions". The sample now has `register` v1 (deprecated, sunset 2027-06-30, on contract v1 with `deprecated: true`) and v2 (current, on contract v2, `dateOfBirth` instead of `age`).
+The rules `check` enforces are listed in the DSL guide under "Versions and explicit loading". The sample now has `register` v1 (deprecated, sunset 2027-06-30, on contract v1 with `deprecated: true`) and v2 (the default, on contract v2, `dateOfBirth` instead of `age`).
 
 This also answers **1.3** (no status per feature), for features. **3.5** stays open: nothing checks that `version` was bumped.
 
@@ -180,7 +180,26 @@ This also answers **1.3** (no status per feature), for features. **3.5** stays o
 
 ### 8.3 Open points
 
-- ~~**Versioning does not fix 3.1, and adds a similar case.**~~ Fixed (2026-12-19): `npm run versions -- <f>@v<n> --status current` lists every call that names the feature without `@v<n>` and stops. `--yes` lets them move; `--pin` adds `@v<old>` to each, so the pull request shows which callers stay behind.
+- ~~**Versioning does not fix 3.1, and adds a similar case.**~~ Fixed (2026-12-19): `npm run versions -- <address>@v<n> --default` lists every call and declared `uses` that names it without `@v<n>` and stops. `--yes` lets them move; `--pin` adds `@v<old>` to each, so the pull request shows which callers stay behind.
 - **Releasing a v0 line is a manual rename** (`v0/` to `v1/`, version to 1.0.0). A `npm run versions -- <f> --release` would do it in one step.
 - **An unchanged copy of a contract line fails `check`** until the change goes in, because features without `contract:` then see two lines. That is intended (the copy is its own commit, then the change), but a reviewer of the copy commit alone sees errors.
-- **Phase 2 and 3 are not built:** resources, clients and libraries still have one file each.
+- ~~**Phase 2 and 3 are not built.**~~ Built (2026-12-19): resources, clients and libraries have line folders too. See 8.4.
+- **Parent files were not version-bumped by the migration.** `platform.yaml`, `service.yaml` and the moved files kept their `version:`, because 3.5 (no bump check) is still open and the migration only moves and lists.
+
+### 8.4 Explicit loading (2026-12-19)
+
+The service page showed one card per line ("Register student v2", "Register student v1 · deprecated"), which the owner found cluttered, and asked for the parent to name the line it loads.
+
+| Decision | Why |
+|---|---|
+| The parent lists **every** child with its line: `service.yaml` (`features`, `resources`, `libraries`), `platform.yaml` (`resources`, `libraries`), and a new root `registry.yaml` (`clients`, `libraries`) | One place answers "what does this load?", and the parent is a full table of contents. A folder it does not list is not loaded, so a new file cannot change the design without a line in the parent's diff. This also closes the last route of 3.1: an unlisted file cannot give a short reference a second meaning. |
+| Contracts are **not** listed | Each feature already names its contract line with `contract: v<n>`; a service map would repeat it. |
+| `status: current` is gone from files | The default is said once, in the parent. A file's status is `draft`, `live`, `deprecated` or `archived`; `current` in a file is an error that points at the map. The model still calls the listed line current, so views and checks did not need a second concept. |
+| One card per feature, tagged `v2 · 2 versions` | The feature page keeps the Versions switcher; every details box names *Default named in*. |
+| `npm run new` writes the file **and** its parent's entry; `npm run versions -- <a>@v<n> --default` rewrites the entry | Nobody edits a map by hand for the common cases, and the moving-references list still runs on promotion. |
+
+`npm run migrate-versions` moved the sample (resources, libraries and clients into `v1/` or `v2/`, statuses to `live`, maps written) in its own commit.
+
+Open:
+- **`--major` does not touch the map**, so a new draft line is not listed anywhere until `--default`. That is intended (a draft cannot be the default), but the draft line is loaded only because its sibling is listed.
+- **A library line that is not the default is loaded with its functions**, so `check`'s summary counts them. The `/functions` catalogue lists only the default line's functions.

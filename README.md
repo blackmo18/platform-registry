@@ -32,22 +32,23 @@ In short, each entity has its own file, and its folder decides what it belongs t
 
 ```
 architecture/
+  registry.yaml                         # lists clients and global libraries, with the line each loads
   platforms/<platform>/
-    platform.yaml
-    resources/<resource>.yaml           # database · queue · topic · cache · external
+    platform.yaml                       # lists its resources and libraries
+    resources/<resource>/v<n>/resource.yaml   # database · queue · topic · cache · external
     services/<service>/
-      service.yaml
+      service.yaml                      # lists its features, resources and libraries
       contracts/v<n>/                   # one folder per major contract line
         api.openapi.yaml                # HTTP operations, inbound and outbound webhooks
         <name>.proto                    # gRPC
         asyncapi.yaml                   # message channels (AsyncAPI 3)
       features/<feature>/v<n>/feature.yaml  # entry → steps → calls; one folder per major line
       functions/<fn>.yaml
-  libraries/<library>/{library.yaml, functions/<fn>.yaml}
-  clients/<client>.yaml
+  libraries/<library>/v<n>/{library.yaml, functions/<fn>.yaml}
+  clients/<client>/v<n>/client.yaml
 ```
 
-Features and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Each feature line has a `status` (`draft`, `current`, `live`, `deprecated`, `archived`), and the bare address names the current one.
+Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.
 
 A feature starts from exactly one `entry`: `http`, `grpc`, `message`, `schedule` or `webhook`. Its inputs and outputs come from the contract the entry names. Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
 
@@ -83,7 +84,7 @@ Every file passes four gates before it is loaded:
 Then every reference is resolved. A reference to a file that does not exist is always an error, and the message names the expected path, a "did you mean" and the command that creates it:
 
 ```
-architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml:39:9 error: Step "save-enrollment" calls "roster-dbb" → school/res/roster-dbb not found (expected platforms/school/resources/roster-dbb.yaml).
+architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml:39:9 error: Step "save-enrollment" calls "roster-dbb" → school/res/roster-dbb not found (expected platforms/school/resources/roster-dbb/v0/resource.yaml).
     Did you mean "school/res/roster-db"? Create it: npm run new -- resource school/res/roster-dbb
 ```
 
