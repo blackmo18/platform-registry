@@ -21,6 +21,7 @@ It prints one feature as a single document, built from the same model the app dr
 | Entry, Input, Output, Errors | the contract the entry names | the shape of the request, reply and failures |
 | Outcome | the contract and `outcome:` | acks, retries, dead letter, idempotency |
 | Process | the steps, groups, `rules`, `calls`, `next` | the order of work, branches, and what crosses the wire |
+| Data flow | worked out from `in` and `out` | which step makes what each step needs: real dependencies, not just order |
 | Side effects | worked out from the calls | what must have happened after a successful run |
 | Called by | other features' calls and client apps | who is affected when this changes |
 | **What to check** | errors, rules, branches, call outcomes, outcome rows | prompts for acceptance criteria and tests |
@@ -41,7 +42,7 @@ It prints one feature as a single document, built from the same model the app dr
 | `dual-write` | A database write and a publish happen in separate steps and nothing names an outbox, CDC or a shared transaction. | Naming the mechanism in the step, or accepting the risk in review. |
 | `unhandled-failure` | A call to another service or an outside system says nothing about failure or timeout. | `gets: … \| 503`, or a rule such as `Timeout 2 s → stop with 503`. |
 | `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
-| `unchecked-payload` | Steps write `in`/`out` as free text, so check cannot follow data through the flow. | Writing them as lists: `in: [ValidRequest]`. |
+| `unchecked-payload` | Steps or groups write `in`/`out` as free text (other than the last steps' reply), so check cannot follow data through the flow. `check` warns too. | Writing them as lists: `in: [ValidRequest]`. |
 | `no-description` | A step has no `does:` line. | One sentence for someone who has never seen the code. |
 
 The gaps come from wording, so they can be wrong both ways. A rule written as "stop with a conflict" instead of "409" is not counted. Treat each one as a question, not as a defect.
@@ -80,6 +81,7 @@ Turn each **What to check** item into a scenario. They are prompts, not a full l
 | `rule` | Boundary tests: just inside, just outside. |
 | `branch` | One test per `when`, and one for "none applies". |
 | `call-outcome` | One test per answer of a dependency, with that dependency stubbed. |
+| `dependency` | One test per dependency: the step that needs the name, when the step that makes it has none (not found, empty, failed). |
 | `remote-change` | A timeout or retry of the call does not create (update, delete) twice in the other system, and a later failure undoes the change or leaves it on purpose. |
 | `delivery` | Redelivery with the same idempotency key changes nothing; after the last retry the message reaches the dead-letter queue. |
 
@@ -102,4 +104,5 @@ Scenario: a school the School Directory does not know
 - Run the brief for each changed feature on both branches and compare them. Every new gap, removed scenario or new caller is worth a comment.
 - Check that **Called by** is complete. A caller that calls the service without naming the feature is shown with a warning: it may or may not be affected.
 - Read **Side effects** together with the `effect:` lines in the diff. A call to another service or an outside system is listed only by what its `effect:` says, so an `effect: read` on a call that changes something hides it. `check` warns only when `effect:` is missing, not when it is wrong.
+- Read **Data flow** for each changed step: a new name, or a name now made by a different step, changes what depends on what.
 - `check` passing says the files are well formed. It does not say the design is right.
