@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: payment-receipt
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Send payment receipt
 summary: When a fee is paid, sends the parent a receipt.
@@ -18,8 +18,8 @@ processes:
     kind: messaging
     label: Read event
     does: Reads the next payment event in group notify-receipts.
-    in: poll
-    out: PaymentRecorded
+    in: [message]
+    out: [PaymentRecorded]
     calls:
       - to: fees/res/payment-events
         sends: "poll fees.payment.recorded (group: notify-receipts)"
@@ -28,8 +28,8 @@ processes:
     kind: transform
     label: Build receipt
     does: Makes an email receipt for the student's parent.
-    in: PaymentRecorded
-    out: notice
+    in: [PaymentRecorded]
+    out: [Notice]
     map:
       - from: event.amount + event.currency
         to: data.total
@@ -39,8 +39,7 @@ processes:
     kind: messaging
     label: Put on bus
     does: Sends the receipt to the email worker.
-    in: notice
-    out: event id
+    in: [Notice]
     calls:
       - to: ev/notice-requested
         sends: "PutEvents { channel: email, template: fee-receipt }"
@@ -49,7 +48,7 @@ processes:
     kind: messaging
     label: Commit offset
     does: Marks the event as handled.
-    in: offset
+    in: [message]
     out: ack
     calls:
       - to: fees/res/payment-events

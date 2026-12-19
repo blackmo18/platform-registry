@@ -1,5 +1,5 @@
 import { closest } from "../text";
-import type { Diagnostic, FlowNode, Group, Link, Step } from "./types";
+import type { DataFlow, Diagnostic, FlowNode, Group, Link, Step } from "./types";
 
 /**
  * The process flow of a feature: which step or group runs after which, and whether what each one takes
@@ -31,6 +31,8 @@ export interface FlowContext {
   /** Where a node, or a key of it, is written. */
   at: (node: string, ...path: (string | number)[]) => Position;
   report: Report;
+  /** Warn on in/out written as text: the line is not archived. */
+  live?: boolean;
 }
 
 /** Written links that all have a `when`: when none applies, the item after it runs. */
@@ -75,8 +77,25 @@ const has = (a: Avail | undefined, name: string) => a === "any" || !!a?.has(name
 const same = (a: Avail | undefined, b: Avail) => a !== undefined && (a === "any" ? b === "any" : b !== "any" && a.size === b.size && [...a].every((x) => b.has(x)));
 const show = (a: Avail | undefined) => (a === "any" ? "anything" : a?.size ? [...a].join(", ") : "nothing");
 
-/** Checks the flow: links point at real nodes, every node is reached, and what each one takes in is handed to it. */
-export function checkFlow(c: FlowContext, flow: Link[]) {
+/**
+ * Where each name comes from at a point of the flow: the ids that made it (a step, `in:<group>` for a
+ * group's parameter, `entry` for the request or message). `any` when a free-text out lies on the way.
+ */
+type Prov = { m: Map<string, Set<string>>; any: boolean };
+const provMeet = (a: Prov | undefined, b: Prov): Prov => {
+  if (!a) return b;
+  const m = new Map<string, Set<string>>();
+  for (const [k, v] of a.m) if (b.m.has(k) || b.any) m.set(k, new Set([...v, ...(b.m.get(k) ?? [])]));
+  if (a.any) for (const [k, v] of b.m) if (!m.has(k)) m.set(k, new Set(v));
+  return { m, any: a.any && b.any };
+};
+const provKey = (p: Prov | undefined) => (p ? `${p.any}|${[...p.m].map(([k, v]) => `${k}:${[...v].sort().join(",")}`).sort().join(";")}` : "");
+
+/**
+ * Checks the flow: links point at real nodes, every node is reached, and what each one takes in is handed
+ * to it. Returns where each name a step or group takes in comes from.
+ */
+export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
   const { groups, steps, report, at } = c;
   const nodes = new Map<string, FlowNode>([...groups.map((g): [string, FlowNode] => [g.id, g]), ...steps.map((s): [string, FlowNode] => [s.id, s])]);
   const ids = [...nodes.keys()];
@@ -308,4 +327,82 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
       if (g?.out.names?.length && call.effect && call.effect !== "read")
         report({ ...at(st.id, "calls", j), severity: "warning", message: `step "${st.id}" calls group "${g.id}" with effect ${call.effect}, so nothing comes back, but the group hands on ${g.out.names.join(", ")}.`, hint: "Drop effect: to get its out back, or drop the out from the group." });
     });
+
+  // in/out as text is a note: nothing after it can be checked. The last steps' out is the reply, so text is fine there.
+  const unchecked: string[] = [];
+  for (const [id, n] of nodes) {
+    const src = groupOf.has(id) ? exit(id) : id;
+    const ends = ![...after(src)].some((x) => nodes.has(x));
+    const textIn = n.in.text !== undefined;
+    const textOut = n.out.text !== undefined && !ends;
+    if (!textIn && !textOut) continue;
+    unchecked.push(id);
+    if (!c.live) continue;
+    const key = textIn ? "in" : "out";
+    const said = (textIn ? n.in.text : n.out.text)!;
+    report({
+      ...at(id, key), severity: "warning", group: "Consistency",
+      message: `${label(id)} writes its ${key} as text ("${said}"), so check can't follow what it ${textIn ? "takes in" : "hands on"}.`,
+      hint: `Write it as a list of payload names, e.g. ${key}: [${pascal(said)}].${textIn && textOut ? " Its out is text too." : ""}`,
+    });
+  }
+
+  // Where each name comes from: the same paths as above, with the ids that made each name.
+  const provIn = new Map<string, Prov>();
+  const entryProv = (): Prov => ({ m: new Map(c.entry.map((x) => [x, new Set(["entry"])])), any: false });
+  const provOut = (id: string): Prov | undefined => {
+    const g = id.endsWith("#exit") ? groupOf.get(id.slice(0, -5)) : undefined;
+    if (g?.out.names) {
+      const before = provIn.get(g.id);
+      if (!before) return undefined;
+      const m = new Map(before.m);
+      for (const name of g.out.names) {
+        const from = g.sources[name];
+        m.set(name, from && from !== "in" ? new Set([from]) : new Set(before.m.get(name) ?? []));
+      }
+      return { m, any: before.any };
+    }
+    const a = provIn.get(id);
+    if (!a) return undefined;
+    if (g) return { m: new Map(a.m), any: a.any || !!g.out.text };
+    if (groupOf.has(id)) return { m: new Map(a.m), any: a.any };
+    const s = nodes.get(id) as Step;
+    const m = new Map(a.m);
+    // A name a step takes in and hands on again keeps who made it.
+    for (const name of s.out.names ?? []) if (!(s.in.names?.includes(name) && m.has(name))) m.set(name, new Set([id]));
+    const back = returned(s);
+    if (back !== "any") for (const name of back) m.set(name, new Set([id]));
+    return { m, any: a.any || !!s.out.text || back === "any" };
+  };
+  for (let changed = true, rounds = 0; changed && rounds < 50; rounds++) {
+    changed = false;
+    for (const target of new Set([start, ...edges.map((e) => e.to)])) {
+      let p: Prov | undefined = target === start ? entryProv() : undefined;
+      for (const e of edges.filter((x) => x.to === target)) {
+        const from = e.call ? provIn.get(e.from) : provOut(e.from);
+        if (!from) continue;
+        let got = from;
+        if (e.pass) {
+          // A group hands its first step its parameters; a link with pass: only those names.
+          const own = groupOf.has(e.from) && e.to === groupOf.get(e.from)!.steps[0];
+          got = { m: new Map(e.pass.map((x) => [x, own ? new Set([`in:${e.from}`]) : new Set(from.m.get(x) ?? [])])), any: false };
+        }
+        p = provMeet(p, got);
+      }
+      if (p && provKey(provIn.get(target)) !== provKey(p)) {
+        provIn.set(target, p);
+        changed = true;
+      }
+    }
+  }
+  const needs: DataFlow["needs"] = {};
+  for (const [id, n] of nodes) {
+    const p = provIn.get(id);
+    if (!p || !n.in.names?.length) continue;
+    needs[id] = Object.fromEntries(n.in.names.map((name) => [name, [...(p.m.get(name) ?? [])]]));
+  }
+  return { needs, unchecked };
 }
+
+/** "valid request" → ValidRequest: a payload name to suggest for text. */
+const pascal = (text: string) => text.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean).slice(0, 4).map((w) => w[0].toUpperCase() + w.slice(1)).join("") || "Name";

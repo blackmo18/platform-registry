@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: add
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Add school admin
 summary: Adds an admin to a school after checking the caller and the school.
@@ -13,8 +13,7 @@ processes:
     kind: integration
     label: Verify caller
     does: Checks the caller's token and role.
-    in: Bearer token
-    out: caller roles
+    in: [request]
     rules:
       - active false → 401
       - Needs school-data role
@@ -27,8 +26,8 @@ processes:
     kind: validation
     label: Validate input
     does: Checks email format and role value.
-    in: AddAdminRequest
-    out: Valid request
+    in: [request]
+    out: [ValidRequest]
     rules:
       - email is a valid address
       - role is owner or editor
@@ -40,8 +39,8 @@ processes:
     kind: integration
     label: Check school
     does: Confirms the school exists.
-    in: "{ id: schoolId }"
-    out: School
+    in: [ValidRequest]
+    out: [School]
     calls:
       - to: schools
         sends: "GET /schools/{id} · { id: schoolId }"
@@ -51,8 +50,8 @@ processes:
     kind: transform
     label: Build admin
     does: Maps the request onto the admin record.
-    in: Valid request + School
-    out: Admin
+    in: [ValidRequest, School]
+    out: [Admin]
     map:
       - from: path.id
         to: admin.schoolId
@@ -68,8 +67,8 @@ processes:
     kind: persistence
     label: Save admin
     does: Inserts; unique (schoolId, email) guards duplicates.
-    in: Admin
-    out: Saved admin
+    in: [Admin]
+    out: [SavedAdmin]
     calls:
       - to: admin-db
         sends: INSERT school_admins { adminId, schoolId, email, role }
@@ -78,5 +77,5 @@ processes:
     kind: response
     label: Respond
     does: Returns 201 with the admin.
-    in: Saved admin
+    in: [SavedAdmin]
     out: Admin

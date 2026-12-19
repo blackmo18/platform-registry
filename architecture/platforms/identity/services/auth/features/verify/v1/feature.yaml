@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: verify
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Verify token
 summary: Says whether a token is valid and which roles it carries.
@@ -13,16 +13,16 @@ processes:
     kind: validation
     label: Check signature
     does: Verifies signature and expiry.
-    in: token
-    out: claims
+    in: [request]
+    out: [Claims]
     rules:
       - "Expired → active: false"
   - id: load-roles
     kind: persistence
     label: Load roles
     does: Reads the user's roles.
-    in: sub
-    out: roles
+    in: [Claims]
+    out: [Roles]
     calls:
       - to: user-db
         sends: SELECT roles WHERE user_id = :sub
@@ -31,5 +31,5 @@ processes:
     kind: response
     label: Respond
     does: Returns the introspection result.
-    in: claims + roles
+    in: [Claims, Roles]
     out: "{ active, sub, roles }"

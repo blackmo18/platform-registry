@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: find
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Find student
 summary: Looks a student up by id, or lists students whose last name matches.
@@ -14,8 +14,8 @@ processes:
     kind: validation
     label: Validate query
     does: Needs id or lastName.
-    in: Query params
-    out: Query
+    in: [request]
+    out: [Query]
     rules:
       - At least one of id, lastName
       - Both given → id wins
@@ -27,14 +27,14 @@ processes:
     kind: processing
     label: Pick lookup
     does: Chooses exact lookup or last-name prefix search.
-    in: Query
-    out: Lookup plan
+    in: [Query]
+    out: [LookupPlan]
   - id: query-students
     kind: persistence
     label: Query students
     does: Reads matching rows.
-    in: Lookup plan
-    out: Rows
+    in: [LookupPlan]
+    out: [Rows]
     calls:
       - to: student-db
         sends: SELECT WHERE id = :id | full_name ILIKE :lastName%
@@ -43,8 +43,8 @@ processes:
     kind: transform
     label: Shape response
     does: Drops internal columns.
-    in: Rows
-    out: Student | Student[]
+    in: [Rows]
+    out: [Students]
     map:
       - from: row.id
         to: studentId
@@ -56,5 +56,5 @@ processes:
     kind: response
     label: Respond
     does: 200 with one student or a list.
-    in: Student | Student[]
+    in: [Students]
     out: JSON

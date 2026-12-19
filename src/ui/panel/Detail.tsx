@@ -27,6 +27,12 @@ export function Detail({ info }: { info: Info }) {
   return (
     <section className="bare">
       {info.description && <p>{info.description}</p>}
+      {info.how && (
+        <div className="how" data-testid="how">
+          <h3>How it works</h3>
+          <p>{info.how}</p>
+        </div>
+      )}
       {info.missing && (
         <div className="miss">
           {info.missing.expectedFile && (

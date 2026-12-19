@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: payment-confirmed
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Record confirmed payment
 summary: The provider confirms a payment; it is posted to the ledger and announced on Kafka.
@@ -21,14 +21,14 @@ processes:
     kind: validation
     label: Verify signature
     does: Checks the HMAC over the raw body; answers 400 if it does not match.
-    in: raw body + header
-    out: trusted event
+    in: [request]
+    out: [TrustedEvent]
   - id: mark-paid
     kind: persistence
     label: Mark paid
     does: Moves the payment from pending to paid; a repeat delivery changes nothing.
-    in: trusted event
-    out: payment row
+    in: [TrustedEvent]
+    out: [PaymentRow]
     calls:
       - to: payments-db
         sends: UPDATE payments SET status = paid WHERE id = :paymentId AND status = pending
@@ -37,8 +37,7 @@ processes:
     kind: integration
     label: Post to ledger
     does: Credits the student's fee account over gRPC.
-    in: payment row
-    out: entry id
+    in: [PaymentRow]
     calls:
       - to: fees/ledger/post-entry
         sends: Ledger.PostEntry { paymentId, studentId, amount }
@@ -48,7 +47,7 @@ processes:
     kind: messaging
     label: Publish payment-recorded
     does: Tells other platforms the fee is paid.
-    in: payment row
+    in: [PaymentRow]
     out: event
     calls:
       - to: ev/payment-recorded
