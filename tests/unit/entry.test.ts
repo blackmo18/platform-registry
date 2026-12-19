@@ -149,7 +149,7 @@ describe("entry diagnostics", () => {
   });
 
   it("warns when a queue's broker and its channel's binding disagree", async () => {
-    const m = await loadVariant((d) => replaceIn(d, "platforms/student/resources/notifications-topic.yaml", "broker: sns", "broker: sqs"));
+    const m = await loadVariant((d) => replaceIn(d, "platforms/student/resources/notifications-topic/v1/resource.yaml", "broker: sns", "broker: sqs"));
     expect(find(m, "bound to SNS")).toMatchObject({ severity: "warning" });
   });
 

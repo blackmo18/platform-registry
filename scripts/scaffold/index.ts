@@ -1,4 +1,5 @@
-import { ID_PATTERN, expectedFile, kindOf, libraryOf, scopeOf, type Address } from "../../src/core/address";
+import { ID_PATTERN, VERSIONED_KINDS, expectedFile, kindOf, libraryOf, scopeOf, withVersion, type Address } from "../../src/core/address";
+import { assertNew, exists, list, onListedLine } from "./listing";
 import { grpc } from "./entries/grpc";
 import { http, webhook } from "./entries/http";
 import { queue, topic } from "./entries/message";
@@ -71,18 +72,25 @@ export function contractDirOf(ws: Workspace, serviceDir: string): string {
   return `${serviceDir}/contracts/v${lines.length ? Math.max(...lines) : 0}`;
 }
 
-/** Where a new entity goes. A feature starts as line 0, unless some line of it already exists. */
+const versioned = (a: Address) => VERSIONED_KINDS.includes(kindOf(a)!);
+
+/**
+ * Where a new entity goes. A feature, resource, library or client starts as line 0 (`<id>/v0/`), unless some
+ * line of it exists or its parent lists it. A library function goes into the line its library's parent lists.
+ */
 function fileFor(ws: Workspace, address: Address): string {
-  if (kindOf(address) !== "feature") return expectedFile(address)!;
-  const dir = expectedFile(address)!.split("/").slice(0, -2).join("/");
-  const taken = ws.list(dir).find((d) => /^v\d+$/.test(d));
-  if (taken) throw new ScaffoldError(`architecture/${dir}/${taken}/ already exists. Start a new line with npm run versions -- ${address} --major.`);
-  return `${dir}/v0/feature.yaml`;
+  if (versioned(address)) {
+    assertNew(ws, address);
+    return expectedFile(withVersion(address, 0))!;
+  }
+  return expectedFile(onListedLine(ws, address))!;
 }
 
+/** Writes the entity's file and, for a versioned kind, lists line 0 in its parent's map in the same run. */
 function createEntity(ws: Workspace, address: Address, content = body(address)) {
   const rel = fileFor(ws, address);
   ws.create(rel, withHeader(ws.root, rel, kindOf(address)!, content));
+  if (versioned(address)) list(ws, address, 0);
 }
 
 /** A message or proto contract file on its own: not an entity, so it has no id or schema header. */
@@ -126,7 +134,7 @@ export async function scaffold(o: NewOptions): Promise<Change[]> {
   checkIds(address);
 
   for (const parent of parentsOf(address)) {
-    if (ws.find(expectedFile(parent)!)) continue;
+    if (exists(ws, parent)) continue;
     if (o.createParent) createEntity(ws, parent);
     // Without --entry the command only writes the one file it was asked for, as it always has.
     else if (o.entry) throw new ScaffoldError(`${parent} does not exist. Create it: npm run new -- ${kindOf(parent)} ${parent}\nOr add --create-parent to this command.`);

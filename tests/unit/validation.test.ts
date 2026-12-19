@@ -15,7 +15,7 @@ describe("validation", () => {
     const d = find(m, "roster-dbb");
     expect(d).toMatchObject({ severity: "error", file: ENROLL, group: "Missing files" });
     expect(d!.line).toBeGreaterThan(1);
-    expect(`${d!.message} ${d!.hint}`).toContain("platforms/school/resources/roster-dbb.yaml");
+    expect(`${d!.message} ${d!.hint}`).toContain("platforms/school/resources/roster-dbb/v0/resource.yaml");
     expect(`${d!.message} ${d!.hint}`).toContain("roster-db");
     expect(`${d!.message} ${d!.hint}`).toContain("npm run new -- resource");
   });
@@ -34,8 +34,12 @@ describe("validation", () => {
   });
 
   describe("a short reference that fits more than one thing (review 3.1)", () => {
-    const addSchoolsDb = (dir: string) =>
-      writeFile(path.join(dir, "platforms/school/resources/schools.yaml"), "apiVersion: registry/v1\nkind: resource\nid: schools\nversion: 1.0.0\nname: Schools DB\ntype: database\n");
+    // What npm run new does: the file in its line folder, and the line listed in platform.yaml.
+    const addSchoolsDb = async (dir: string) => {
+      await mkdir(path.join(dir, "platforms/school/resources/schools/v1"), { recursive: true });
+      await writeFile(path.join(dir, "platforms/school/resources/schools/v1/resource.yaml"), "apiVersion: registry/v1\nkind: resource\nid: schools\nversion: 1.0.0\nstatus: live\nname: Schools DB\ntype: database\n");
+      await replaceIn(dir, "platforms/school/platform.yaml", "resources:\n", "resources:\n  schools: v1\n");
+    };
     const ambiguous = (m: Model) => m.diagnostics.filter((d) => /could mean/.test(d.message));
 
     // Every short "schools" in the School platform: two services and two of their features.
@@ -53,6 +57,17 @@ describe("validation", () => {
       expect(d).toMatchObject({ severity: "warning", line: 16 });
       expect(d.message).toBe('uses "schools" could mean school/res/schools (resource) or school/schools (service). It is read as school/res/schools.');
       expect(d.hint).toBe('Say which one: "res/schools" or "school/schools".');
+    });
+
+    it("cannot change what a reference means while the new file is not listed: it is just not loaded", async () => {
+      const m = await loadVariant(async (dir) => {
+        await addSchoolsDb(dir);
+        await replaceIn(dir, "platforms/school/platform.yaml", "  schools: v1\n", "");
+      });
+      expect(ambiguous(m)).toEqual([]);
+      expect(m.diagnostics.find((d) => /school\/res\/schools is not loaded/.test(d.message))?.severity).toBe("error");
+      const enroll = m.entities["school/roster/enroll"] as Feature;
+      expect(enroll.steps.flatMap((st) => st.calls).filter((c) => c.ref === "schools").map((c) => c.to)).toEqual(["school/schools"]);
     });
 
     it("is quiet once each reference says which one", async () => {
@@ -78,7 +93,7 @@ describe("validation", () => {
   });
 
   it("flags a deleted file every other file still refers to", async () => {
-    const m = await loadVariant((d) => rm(path.join(d, "platforms/school/resources/roster-db.yaml")));
+    const m = await loadVariant((d) => rm(path.join(d, "platforms/school/resources/roster-db"), { recursive: true }));
     const refs = m.diagnostics.filter((x) => x.message.includes("roster-db") && x.severity === "error");
     expect(new Set(refs.map((x) => x.file)).size).toBeGreaterThan(1);
   });
@@ -130,8 +145,8 @@ describe("validation", () => {
   });
 
   it("rejects a file whose kind does not match its folder", async () => {
-    const m = await loadVariant((d) => replaceIn(d, "platforms/school/resources/roster-db.yaml", "kind: resource", "kind: service"));
-    expect(errors(m).some((x) => x.file === "platforms/school/resources/roster-db.yaml")).toBe(true);
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/resources/roster-db/v1/resource.yaml", "kind: resource", "kind: service"));
+    expect(errors(m).some((x) => x.file === "platforms/school/resources/roster-db/v1/resource.yaml")).toBe(true);
   });
 
   it("reports a service folder without service.yaml and the files it orphans", async () => {

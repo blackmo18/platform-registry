@@ -6,17 +6,19 @@ describe("addresses", () => {
   it.each([
     ["school", "platform", "platforms/school/platform.yaml"],
     ["school/roster", "service", "platforms/school/services/roster/service.yaml"],
-    ["school/roster/enroll", "feature", "platforms/school/services/roster/features/enroll/v1/feature.yaml"],
+    ["school/roster/enroll@v1", "feature", "platforms/school/services/roster/features/enroll/v1/feature.yaml"],
+    // A bare address has no line of its own: v0 is where npm run new starts one.
+    ["school/roster/enroll", "feature", "platforms/school/services/roster/features/enroll/v0/feature.yaml"],
     ["school/roster/fn/map", "function", "platforms/school/services/roster/functions/map.yaml"],
-    ["school/res/roster-db", "resource", "platforms/school/resources/roster-db.yaml"],
-    ["lib/shared", "library", "libraries/shared/library.yaml"],
-    ["lib/shared/validate-uuid", "function", "libraries/shared/functions/validate-uuid.yaml"],
-    ["client/web", "client", "clients/web.yaml"],
-    ["school/roster/res/cache", "resource", "platforms/school/services/roster/resources/cache.yaml"],
-    ["school/lib/rules", "library", "platforms/school/libraries/rules/library.yaml"],
-    ["school/lib/rules/check", "function", "platforms/school/libraries/rules/functions/check.yaml"],
-    ["school/roster/lib/rules", "library", "platforms/school/services/roster/libraries/rules/library.yaml"],
-    ["school/roster/lib/rules/check", "function", "platforms/school/services/roster/libraries/rules/functions/check.yaml"],
+    ["school/res/roster-db@v1", "resource", "platforms/school/resources/roster-db/v1/resource.yaml"],
+    ["lib/shared@v2", "library", "libraries/shared/v2/library.yaml"],
+    ["lib/shared@v2/validate-uuid", "function", "libraries/shared/v2/functions/validate-uuid.yaml"],
+    ["client/web@v1", "client", "clients/web/v1/client.yaml"],
+    ["school/roster/res/cache@v1", "resource", "platforms/school/services/roster/resources/cache/v1/resource.yaml"],
+    ["school/lib/rules@v1", "library", "platforms/school/libraries/rules/v1/library.yaml"],
+    ["school/lib/rules@v1/check", "function", "platforms/school/libraries/rules/v1/functions/check.yaml"],
+    ["school/roster/lib/rules@v1", "library", "platforms/school/services/roster/libraries/rules/v1/library.yaml"],
+    ["school/roster/lib/rules@v1/check", "function", "platforms/school/services/roster/libraries/rules/v1/functions/check.yaml"],
   ])("%s is a %s in %s", (a, kind, file) => {
     expect(kindOf(a)).toBe(kind);
     expect(expectedFile(a)).toBe(file);

@@ -1,4 +1,4 @@
-import { lineKey } from "../../versions";
+import { isDefaultLine, lineKey } from "../../versions";
 import type { Address } from "../../address";
 import type { Client, Feature, Library, Model, Service } from "../../model/types";
 import { box, edge, edgeSet, nodeSet } from "../build";
@@ -57,7 +57,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
 
   // Hovering a feature in the side list lights what that feature touches.
   const focus: Record<string, string[]> = {};
-  for (const fa of s.features) {
+  for (const fa of s.features.filter(isDefaultLine)) {
     const f = m.entities[fa] as Feature;
     const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => depId(m, c.to, c.ref)));
     focus[nodeId.feature(lineKey(f))] = [center, ...callers, ...deps];

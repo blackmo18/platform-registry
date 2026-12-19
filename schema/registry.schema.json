@@ -1,0 +1,45 @@
+{
+  "title": "Platform Registry registry",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "registry/v1",
+      "description": "Always registry/v1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "registry"
+    },
+    "clients": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every client app it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
+    },
+    "libraries": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every global library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind"
+  ],
+  "additionalProperties": false
+}

@@ -44,6 +44,30 @@
       "type": "string",
       "minLength": 1,
       "description": "What the platform is for, in a sentence or two"
+    },
+    "resources": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every platform resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
+    },
+    "libraries": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every platform library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
     }
   },
   "required": [

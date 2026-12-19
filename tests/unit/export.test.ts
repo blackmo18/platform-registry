@@ -165,7 +165,7 @@ describe("functions with a process", () => {
   });
 
   it("only service functions may have a process", async () => {
-    const lib = "libraries/shared/functions/validate-uuid.yaml";
+    const lib = "libraries/shared/v2/functions/validate-uuid.yaml";
     await writeFile(path.join(dir, lib), (await readFile(path.join(dir, lib), "utf8")) + "processes:\n  - id: a\n    kind: validation\n    label: A\n");
     const m = await load();
     expect(problems(m, lib).find((d) => d.message.includes("Only service functions can have a process"))).toMatchObject({ severity: "error" });

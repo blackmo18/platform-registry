@@ -56,16 +56,17 @@ describe("libraries and resources at each level", () => {
   });
 
   it("rejects a step calling a library function marked private", async () => {
-    const x = await loadVariant((d) => replaceIn(d, "platforms/student/libraries/student-shared/functions/school-day.yaml", "visibility: public", "visibility: private"));
+    const x = await loadVariant((d) => replaceIn(d, "platforms/student/libraries/student-shared/v1/functions/school-day.yaml", "visibility: public", "visibility: private"));
     expect(find(x, "is private to its library")).toMatchObject({ severity: "error", file: ROLLUP });
   });
 
   it("warns when a library shadows one a level up", async () => {
     const x = await loadVariant(async (d) => {
-      await mkdir(path.join(d, "libraries/student-rules/functions"), { recursive: true });
-      await writeFile(path.join(d, "libraries/student-rules/library.yaml"), "apiVersion: registry/v1\nkind: library\nid: student-rules\nversion: 1.0.0\nname: Rules\nmodule: rules\nowner: Team\ndescription: Global rules.\n");
+      await mkdir(path.join(d, "libraries/student-rules/v1/functions"), { recursive: true });
+      await writeFile(path.join(d, "libraries/student-rules/v1/library.yaml"), "apiVersion: registry/v1\nkind: library\nid: student-rules\nversion: 1.0.0\nstatus: live\nname: Rules\nmodule: rules\nowner: Team\ndescription: Global rules.\n");
+      await replaceIn(d, "registry.yaml", "libraries:\n", "libraries:\n  student-rules: v1\n");
     });
-    expect(find(x, `Library "student-rules" shadows lib/student-rules`)).toMatchObject({ severity: "warning", file: "platforms/student/services/student/libraries/student-rules/library.yaml" });
+    expect(find(x, `Library "student-rules" shadows lib/student-rules`)).toMatchObject({ severity: "warning", file: "platforms/student/services/student/libraries/student-rules/v1/library.yaml" });
   });
 
   it("warns when a function is both private and essential", async () => {

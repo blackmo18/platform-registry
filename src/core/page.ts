@@ -1,4 +1,4 @@
-import { lineKey, lineName, versionText } from "./versions";
+import { isDefaultLine, lineKey, lineName, linesTag, versionText } from "./versions";
 import { addr, kindOf, platformOf, scopeOf, withoutVersion, type Address } from "./address";
 import { nodeId } from "./graph/ids";
 import { entryLine, featureInfo, functionInfo, isServiceOnly, libraryInfo, platformInfo, serviceInfo, sourceOf } from "./graph/info";
@@ -75,8 +75,9 @@ function crumbsFor(m: Model, list: (Entity | null)[]) {
 const serviceCard = (m: Model, s: Service, viewer: { platform?: string }): SideCard => ({
   key: s.address, title: s.name, sub: `${s.code ?? s.id} · ${s.facing === "client" ? "client-facing" : "internal"}`, select: nodeId.service(s.address), info: serviceInfo(m, s, viewer),
 });
+/** One card per feature, for the line its service loads; other lines show as a tag ("v2 · 2 versions"). */
 const featureCard = (m: Model, f: Feature): SideCard => ({
-  key: f.address, title: lineName(f), sub: f.status === "current" ? entryLine(f.entry) : `${entryLine(f.entry)} · ${f.status}`, href: urlOf(f.address), hover: nodeId.feature(lineKey(f)),
+  key: f.address, title: isDefaultLine(f.address) ? f.name : lineName(f), sub: [entryLine(f.entry), linesTag(f), f.status === "current" ? "" : f.status].filter(Boolean).join(" · "), href: urlOf(f.address), hover: nodeId.feature(lineKey(f)),
   info: { ...featureInfo(m, f) },
 });
 /** The version switcher: every line of the feature, archived ones too, this one marked. */
@@ -128,11 +129,13 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
       if (!s) return null;
       const g = serviceGraph(m, s);
       const fns = s.functions.map((a) => m.entities[a] as FunctionEntity);
+      // The lines the service loads; other lines are reached from a feature's Versions list.
+      const features = s.features.filter(isDefaultLine);
       return {
         view: "service", key: s.address, crumbs: crumbsFor(m, [m.entities[s.platform], s]), hint: HINTS.service, legend: LEGENDS.service, graph: g,
         overview: { ...serviceInfo(m, s), action: undefined },
         lists: [
-          { title: `Features (${s.features.length})`, cards: s.features.map((a) => featureCard(m, m.entities[a] as Feature)) },
+          { title: `Features (${features.length})`, cards: features.map((a) => featureCard(m, m.entities[a] as Feature)) },
           ...(fns.length ? [{ title: "Functions", cards: fns.map((fn) => functionCard(m, fn)) }] : []),
         ],
       };
@@ -146,7 +149,7 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
         overview: { ...featureInfo(m, f), action: undefined },
         lists: [
           ...(f.versions.length > 1 ? [{ title: `Versions (${f.versions.length})`, cards: versionCards(m, f) }] : []),
-          { title: "Other features", cards: s.features.filter((a) => a !== f.address && withoutVersion(a) !== withoutVersion(f.address)).map((a) => featureCard(m, m.entities[a] as Feature)) },
+          { title: "Other features", cards: s.features.filter((a) => isDefaultLine(a) && a !== withoutVersion(f.address)).map((a) => featureCard(m, m.entities[a] as Feature)) },
         ],
       };
     }
@@ -185,7 +188,8 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
  * Global libraries and service functions that aren't private; platform and service libraries live on their own pages.
  */
 export function functionCatalogue(m: Model) {
-  const fns = Object.values(m.entities).filter((e): e is FunctionEntity => e.kind === "function" && !isServiceOnly(e) && (scopeOf(e.address)?.level ?? "global") === "global");
+  // Functions of the library lines that are loaded by default; a pinned line's functions stay on its own page.
+  const fns = Object.values(m.entities).filter((e): e is FunctionEntity => e.kind === "function" && isDefaultLine(e.address) && !isServiceOnly(e) && (scopeOf(e.address)?.level ?? "global") === "global");
   const byOwner = new Map<Address, FunctionEntity[]>();
   for (const fn of fns) byOwner.set(fn.owner, [...(byOwner.get(fn.owner) ?? []), fn]);
   const card = (fn: FunctionEntity) => ({ ...functionCard(m, fn), owner: m.entities[fn.owner]?.name ?? fn.owner, uses: fn.usedBy.length });

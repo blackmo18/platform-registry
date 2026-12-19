@@ -83,6 +83,42 @@
         ],
         "additionalProperties": false
       }
+    },
+    "features": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every feature it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
+    },
+    "resources": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every service resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
+    },
+    "libraries": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^v(?:0|[1-9]\\d*)$"
+      },
+      "description": "Every service library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded"
     }
   },
   "required": [

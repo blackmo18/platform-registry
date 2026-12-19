@@ -1,4 +1,5 @@
 import type { Address } from "./address";
+import { isDefaultLine, loadedBy } from "./versions";
 import { callVerb, consumedBy } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
 
@@ -188,7 +189,7 @@ export function featureBrief(m: Model, address: Address): Brief {
     gaps.push({ kind: "no-sunset", text: `This line is live next to ${f.versions.filter((v) => v.address !== address).map((v) => `v${v.major} (${v.status})`).join(", ")}, with no sunset date. Say when it stops, or that both lines stay.` });
   if ((f.status === "deprecated" || f.status === "live") && f.versions?.some((v) => v.status === "current" && v.address !== address)) {
     const n = named(address);
-    if (n && f.status === "deprecated") gaps.push({ kind: "deprecated-has-callers", text: `This line is deprecated${f.sunset ? ` until ${f.sunset}` : ""}, and ${n} caller(s) in the registry still name it. Each needs a plan to move to the current line.` });
+    if (n && f.status === "deprecated") gaps.push({ kind: "deprecated-has-callers", text: `This line is deprecated${f.sunset ? ` until ${f.sunset}` : ""}, and ${n} caller(s) in the registry still name it. Each needs a plan to move to the default line.` });
   }
 
   return {
@@ -211,9 +212,12 @@ export function briefMarkdown(b: Brief): string {
   const out: string[] = [];
   const list = (title: string, items: string[], empty = "none") => out.push(`## ${title}`, "", ...(items.length ? items.map((x) => `- ${x}`) : [`_${empty}_`]), "");
   out.push(`# ${b.name} — \`${b.address}\` v${b.version}`, "", b.summary, "");
-  out.push(`- Status: ${b.status}${b.sunset ? ` until ${b.sunset}` : ""}`);
+  const word = (s: string) => (s === "current" ? "default" : s);
+  out.push(`- Status: ${word(b.status)}${b.sunset ? ` until ${b.sunset}` : ""}`);
+  const where = loadedBy(b.address);
+  if (where) out.push(`- Default line named in: \`architecture/${where}\`${isDefaultLine(b.address) ? " (this one)" : ""}`);
   if (b.versions.length > 1)
-    out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${v.status}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
+    out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${word(v.status)}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
   out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
   out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
   list("Input", b.entry.input);

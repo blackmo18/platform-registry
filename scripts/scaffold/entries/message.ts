@@ -1,4 +1,6 @@
 import { BROKERS, FROM_ASYNCAPI, type Broker } from "../../../src/core/brokers";
+import { expectedFile, withVersion } from "../../../src/core/address";
+import { assertNew, list } from "../listing";
 import { ArchitectureLoader } from "../../../src/core/model/load";
 import type { EventEntity, Resource } from "../../../src/core/model/types";
 import { lineVersion, headerOf, pascal, title, withHeader } from "../templates";
@@ -48,9 +50,12 @@ function addChannel(ctx: EntryContext, broker: Broker) {
 }
 
 function addResource(ctx: EntryContext, id: string, type: Kind, broker: Broker, detail: string, events?: string[]) {
-  const rel = `platforms/${ctx.platform}/resources/${id}.yaml`;
+  const address = `${ctx.platform}/res/${id}`;
+  assertNew(ctx.ws, address);
+  const rel = expectedFile(withVersion(address, 0))!;
   const content = { ...headerOf("resource", id, id), type, broker, detail, owner: "TODO team", ...(events ? { events } : {}) };
   ctx.ws.create(rel, withHeader(ctx.ws.root, rel, "resource", toYaml(content)));
+  list(ctx.ws, address, 0);
 }
 
 /** Consumes a channel that exists: nothing new but the feature, and what the service uses. */

@@ -107,7 +107,7 @@ export async function migrateVersions(root: string): Promise<[string, string][]>
     const [parent, key] = parentOf(home);
     const id = path.basename(home);
     const pick = list.find((l) => wasCurrent.has(l.dir)) ?? [...list].reverse().find((l) => l.status !== "archived" && l.status !== "draft") ?? list[list.length - 1];
-    let text = edits.get(parent) ?? (existsSync(path.join(root, parent)) ? await readFile(path.join(root, parent), "utf8") : "apiVersion: registry/v1\nkind: registry\n");
+    let text = edits.get(parent) ?? (existsSync(path.join(root, parent)) ? await readFile(path.join(root, parent), "utf8") : "# yaml-language-server: $schema=../schema/registry.schema.json\napiVersion: registry/v1\nkind: registry\n");
     if (parsed(text)[key]?.[id] !== undefined) continue;
     text = append(text, [key], id, `v${pick.n}`);
     edits.set(parent, text);

@@ -27,12 +27,11 @@
       "type": "string",
       "enum": [
         "draft",
-        "current",
         "live",
         "deprecated",
         "archived"
       ],
-      "description": "draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record"
+      "description": "draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here"
     },
     "sunset": {
       "description": "Deprecated versions: the day it stops being served; check warns once it has passed",
