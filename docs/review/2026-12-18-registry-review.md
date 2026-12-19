@@ -51,7 +51,7 @@ These questions come up in every design review and have no key to answer them, s
 
 Fix: warn when a bare id resolves to one kind while another kind with the same id exists (2.3).
 
-**Fixed (2026-12-19).** `check` now warns at every bare reference that fits more than one thing, names each match and how to write it (`res/schools` or `school/schools`), and keeps reading it as the first. With the database above added, it warns at all four places that say `schools`: the Roster and Admins services and two of their features, not only the one first found. The sample had seven such references already, every one a queue named after its channel (`roster-inbox`, `notify-inbox`, `email-jobs`, `sms-jobs`); they now say `res/…`, and the scaffolder writes `res/…` too.
+**Fixed and verified (2026-12-19).** Verified by reproducing the case in a scratch copy (four warnings, 0 errors) and by `tests/unit/validation.test.ts` (26/26 passing). `check` now warns at every bare reference that fits more than one thing, names each match and how to write it (`res/schools` or `school/schools`), and keeps reading it as the first. With the database above added, it warns at all four places that say `schools`: the Roster and Admins services and two of their features, not only the one first found. The sample had seven such references already, every one a queue named after its channel (`roster-inbox`, `notify-inbox`, `email-jobs`, `sms-jobs`); they now say `res/…`, and the scaffolder writes `res/…` too.
 
 ### 3.2 "Side effects" looks complete and is not
 
