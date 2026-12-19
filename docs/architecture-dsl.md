@@ -321,9 +321,9 @@ The command creates `services/<service>/functions/<group id>.yaml` and **changes
 - its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
 - `final: { since, fingerprint }`.
 
-It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, or a step links both inside and out of the group.
+It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, a step links both inside and out of the group, or the group has a `response` step: that step answers the feature's caller, and a function only returns to whoever calls it.
 
-**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Nothing is reported as a problem, since two things may share a name on purpose.
+**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
 
 **Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
 
@@ -518,6 +518,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - Each `signature.output` type should be put out by one of its steps (warning).
 - Functions may not call each other in a loop (error).
 - A function with `final:` that changed since its fingerprint (warning, at `final:`).
+- A `final` group that no longer matches the frozen function it was exported to (warning, at the group).
 - `outcome.dead-letter` must be a queue or topic.
 - `outcome.idempotency` must be a field of the payload.
 

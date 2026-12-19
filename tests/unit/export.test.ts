@@ -72,6 +72,28 @@ describe("export a final group to a function", () => {
     expect(existsSync(path.join(dir, FN_FILE))).toBe(false);
   });
 
+  it("refuses a group with a response step: a function cannot reply to the feature's caller", async () => {
+    await replaceIn(dir, REGISTER, "    id: persistence-and-response\n", "    id: persistence-and-response\n    final: true\n");
+    await expect(exportGroup({ feature: FEATURE, group: "persistence-and-response", root: dir })).rejects.toThrow(/has a response step \(respond\)/);
+    expect(existsSync(path.join(dir, "platforms/student/services/student/functions/persistence-and-response.yaml"))).toBe(false);
+  });
+
+  it("warns at the group when a final group no longer matches the function it was exported to", async () => {
+    await exportGroup({ feature: FEATURE, group: GROUP, root: dir });
+    expect(problems(await load(), REGISTER)).toEqual([]);
+    await replaceIn(dir, REGISTER, "- Cache hit → use it", "- Cache hit → use it at once");
+    const m = await load();
+    const w = problems(m, REGISTER).find((d) => d.message.includes("no longer matches"))!;
+    expect(w).toMatchObject({ severity: "warning", line: group(m).line });
+    expect(w.message).toContain("steps differ");
+    expect(w.hint).toContain(`npm run freeze -- ${FN}`);
+    // The function itself did not change, so it is not reported.
+    expect(problems(m, FN_FILE)).toEqual([]);
+    // Not final, or the function unfrozen: two things may share a name on purpose.
+    await replaceIn(dir, REGISTER, "    final: true\n    description: Looks up the school", "    description: Looks up the school");
+    expect(problems(await load(), REGISTER).filter((d) => d.message.includes("no longer matches"))).toEqual([]);
+  });
+
   it("drops the pill and says what differs when either side changes", async () => {
     await exportGroup({ feature: FEATURE, group: GROUP, root: dir });
     await replaceIn(dir, FN_FILE, "Cache hit → use it", "Cache hit → use it at once");

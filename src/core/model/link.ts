@@ -469,7 +469,15 @@ export function link(files: ParsedFile[]): Model {
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;
       const fn = entities[fnAddr];
-      if (fn?.kind === "function") g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
+      if (fn?.kind !== "function") continue;
+      g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
+      // Exported and not yet swapped: the group still runs, so it is held to the same promise as its frozen function.
+      if (g.final && (fn as FunctionEntity).final && !g.swap.same)
+        report({
+          severity: "warning", file: f.file, line: g.line, col: 1,
+          message: `Group "${g.title}" is final and was exported to fn/${g.id}, but no longer matches it: ${g.swap.differs.join(", ")}.`,
+          hint: `Undo the change, make the same change to ${expectedFile(fnAddr)} (then npm run freeze -- ${fnAddr}), or swap the group for a call to fn/${g.id}.`,
+        });
     }
     feature.emits = emitsOf(feature.steps, feature.entry, entities);
     feature.outcome = linkOutcome(d.outcome, feature, f, scope);

@@ -67,6 +67,10 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
     throw new ScaffoldError(`${feature.name} has no group "${o.group}". Its groups: ${feature.groups.map((g) => g.id).join(", ") || "none"}.`);
   if (!group.final)
     throw new ScaffoldError(`Group "${group.title}" is not final. Add \`final: true\` to it in architecture/${feature.source.file} when it is settled, then export it.`);
+  // A function returns to whoever calls it: it cannot be the step that answers the feature's own caller.
+  const replies = feature.steps.filter((st) => st.group === group.id && st.kind === "response");
+  if (replies.length)
+    throw new ScaffoldError(`Group "${group.title}" has a response step (${replies.map((st) => st.id).join(", ")}): it replies to the caller of ${feature.address}, which a function cannot do. Move it out of the group, then export.`);
   const errors = model.diagnostics.filter((d) => d.severity === "error" && d.file === feature.source.file);
   if (errors.length)
     throw new ScaffoldError(`architecture/${feature.source.file} has ${errors.length} error(s). Fix them first (npm run check), so the function starts from a working process.`);
