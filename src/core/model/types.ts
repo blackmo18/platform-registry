@@ -15,7 +15,7 @@ export interface Diagnostic {
   message: string;
   hint?: string;
   /** Groups problems in the UI, e.g. "Missing files". */
-  group: "Missing files" | "Invalid files" | "Contracts" | "Consistency";
+  group: "Missing files" | "Invalid files" | "Contracts" | "Versions" | "Consistency";
 }
 
 /** A reference that points at nothing, kept so the UI can draw a "missing" node. */
@@ -101,6 +101,8 @@ export interface Operation {
   output: Field[];
   errors: [string, string][];
   source: SourceRef;
+  /** `deprecated: true` in the contract. */
+  deprecated?: boolean;
 }
 
 /** How a feature is started. One module per protocol in src/core/entry. */
@@ -139,6 +141,10 @@ export interface EntryPoint {
   repeats: boolean;
   /** Outcome rows the contract already says, e.g. the SQS dead-letter queue or the 202 status. */
   outcome: [string, string][];
+  /** The contract marks the operation, rpc or channel deprecated. */
+  deprecated?: boolean;
+  /** The contract line it was looked up in, e.g. "v2". */
+  line?: string;
 }
 
 /** What a step's call does to the world. Declared with `effect:` on the call, or guessed. */
@@ -233,8 +239,26 @@ export interface Group extends FlowNode {
   steps: string[];
 }
 
+/** Where a version is in its life; see STATUSES in schemas.ts. */
+export type Status = "draft" | "current" | "live" | "deprecated" | "archived";
+
+/** One major line of a versioned entity. */
+export interface VersionRef {
+  /** The address that names this line: the bare address for the current one, else `…@v<n>`. */
+  address: Address;
+  major: number;
+  version: string;
+  status: Status;
+  sunset?: string;
+}
+
 export interface Feature extends Base {
   kind: "feature";
+  major: number;
+  status: Status;
+  sunset?: string;
+  /** Every line of this feature, oldest first, this one included. */
+  versions: VersionRef[];
   platform: Address;
   service: Address;
   summary: string;
@@ -326,6 +350,10 @@ export interface EventEntity extends Base {
   receives: boolean;
   /** Outcome rows a consumer starts from, from the channel's bindings. */
   delivery: [string, string][];
+  /** Every message on the channel is deprecated in the contract. */
+  deprecated?: boolean;
+  /** The contract line it is declared in. */
+  major: number;
 }
 
 export type Entity = Platform | Service | Feature | FunctionEntity | Library | Resource | Client | EventEntity;

@@ -16,12 +16,15 @@ export function withHeader(root: string, rel: string, kind: string, body: string
   return `# yaml-language-server: $schema=${schema.split(path.sep).join("/")}\n${body}`;
 }
 
-export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: "0.1.0", name });
+/** What a new file starts at: the 0.x line, before its first release. */
+export const FIRST_VERSION = "0.1.0";
+/** A feature is versioned: its first file is the current version of line 0. */
+export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: FIRST_VERSION, ...(kind === "feature" ? { status: "current" } : {}), name });
 
 /** How the feature starts: one of these, from src/core/entry. */
 const ENTRY_TEMPLATE =
   "entry:\n" +
-  "  http: TODO-operationId   # an operationId in ../api.openapi.yaml, or one of:\n" +
+  "  http: TODO-operationId   # an operationId in the service's contracts/v<n>/api.openapi.yaml, or one of:\n" +
   Object.values(ENTRY_KINDS).filter((k) => k.protocol !== "http").map((k) => `  # ${k.example}\n`).join("") +
   "# For a one-way entry (message, schedule, webhook), say how it is answered:\n" +
   "# outcome:\n" +

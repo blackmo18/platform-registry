@@ -20,7 +20,7 @@ export const message: EntryKind<string, "message"> = {
       rows: [["Channel", ev.channel], ["Broker", ev.broker ? BROKER_LABEL[ev.broker] : "—"], ["Messages", ev.messages.join(", ") || "—"], ["Owned by", nameOf(ctx.entities[ev.service], ev.service)]],
       input: ev.fields, output: [], errors: [], inputTitle: "Message payload", outputTitle: "No reply",
       contractNote: "From the owning service's asyncapi.yaml. Edit the channel's message to change it.", source: ev.source,
-      reply: "none", repeats: true, outcome: ev.delivery,
+      reply: "none", repeats: true, outcome: ev.delivery, deprecated: !!ev.deprecated,
     };
   },
   complete(entry, feature, ctx) {

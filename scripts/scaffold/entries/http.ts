@@ -1,4 +1,4 @@
-import { camel, title } from "../templates";
+import { camel, FIRST_VERSION, title } from "../templates";
 import { ScaffoldError } from "../workspace";
 import { append, parsed, toYaml } from "../yaml";
 import { step, type EntryContext, type EntryPlan } from "./types";
@@ -16,10 +16,10 @@ function addOperation(ctx: EntryContext, method: string, route: string, operatio
   const op = { operationId, summary: title(ctx.feature), ...operation, ...(all.length ? { parameters: all } : { parameters: undefined }) };
   const value = JSON.parse(JSON.stringify(op)) as Record<string, unknown>;
 
-  const file = ctx.ws.find(`${ctx.dir}/api.openapi.yaml`);
+  const file = ctx.ws.find(`${ctx.contractDir}/api.openapi.yaml`);
   if (!file) {
-    const api = { openapi: "3.1.0", info: { title: `${title(ctx.service)} API`, version: "0.1.0" }, paths: { [route]: { [method]: value } } };
-    ctx.ws.create(`${ctx.dir}/api.openapi.yaml`, toYaml(api));
+    const api = { openapi: "3.1.0", info: { title: `${title(ctx.service)} API`, version: FIRST_VERSION }, paths: { [route]: { [method]: value } } };
+    ctx.ws.create(`${ctx.contractDir}/api.openapi.yaml`, toYaml(api));
     return operationId;
   }
   const source = ctx.ws.read(file);

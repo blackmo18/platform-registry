@@ -10,11 +10,11 @@ const find = (m: Model, text: string): Diagnostic | undefined => m.diagnostics.f
 const feature = (m: Model, a: string) => m.entities[a] as Feature;
 const rows = (f: Feature) => Object.fromEntries(f.outcome ?? []);
 
-const SYNC = "platforms/school/services/roster/features/sync-student.yaml";
-const HOOK = "platforms/school/services/schools/features/school-updated.yaml";
-const REGISTER = "platforms/student/services/student/features/register.yaml";
-const NIGHTLY = "platforms/student/services/reporting/features/nightly-summary.yaml";
-const ENROLL = "platforms/school/services/roster/features/enroll.yaml";
+const SYNC = "platforms/school/services/roster/features/sync-student/v1/feature.yaml";
+const HOOK = "platforms/school/services/schools/features/school-updated/v1/feature.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
+const NIGHTLY = "platforms/student/services/reporting/features/nightly-summary/v1/feature.yaml";
+const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
 
 describe("contracts of one-way entries", () => {
   it("reads OpenAPI webhooks: name, method and payload", async () => {

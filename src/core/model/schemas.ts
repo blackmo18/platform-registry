@@ -115,9 +115,18 @@ const stepGroup = z.strictObject({
 /** Steps in order, alone or in groups: the body of a feature, or of a function. */
 const processList = z.array(z.union([step, stepGroup]));
 
+/** Where a version is in its life. One version of each entity is `current`: its bare address names it. */
+export const STATUSES = ["draft", "current", "live", "deprecated", "archived"] as const;
+const lifecycle = {
+  status: z.enum(STATUSES).describe("draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record"),
+  sunset: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date, YYYY-MM-DD").optional().describe("Deprecated versions: the day it stops being served; check warns once it has passed"),
+};
+
 export const FeatureSchema = z.strictObject({
   ...header,
+  ...lifecycle,
   kind: z.literal("feature"),
+  contract: z.string().regex(/^v(?:0|[1-9]\d*)$/, "must name a contract line, such as v2").optional().describe("The contract line the entry is in: contracts/<line>/. May be left out when the service has one line"),
   summary: text.describe("What the feature does, in a sentence"),
   entry: EntrySchema,
   outcome: outcome.optional(),

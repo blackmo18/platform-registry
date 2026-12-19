@@ -4,7 +4,7 @@ import { ArchitectureLoader } from "@/core/model/load";
 import { scaffold } from "../../scripts/scaffold";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
-const REGISTER = "platforms/student/services/student/features/register.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
 const kinds = (b: ReturnType<typeof featureBrief>) => b.gaps.map((g) => g.kind);
 
 describe("feature brief (npm run context)", async () => {
@@ -49,7 +49,7 @@ describe("feature brief (npm run context)", async () => {
   });
 
   it("asks for an idempotency key on a one-way entry that has none", async () => {
-    const f = "platforms/school/services/roster/features/sync-student.yaml";
+    const f = "platforms/school/services/roster/features/sync-student/v1/feature.yaml";
     const v = await loadVariant(async (d) => {
       const { readFile, writeFile } = await import("node:fs/promises");
       const p = `${d}/${f}`;

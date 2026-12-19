@@ -6,7 +6,7 @@ describe("addresses", () => {
   it.each([
     ["school", "platform", "platforms/school/platform.yaml"],
     ["school/roster", "service", "platforms/school/services/roster/service.yaml"],
-    ["school/roster/enroll", "feature", "platforms/school/services/roster/features/enroll.yaml"],
+    ["school/roster/enroll", "feature", "platforms/school/services/roster/features/enroll/v1/feature.yaml"],
     ["school/roster/fn/map", "function", "platforms/school/services/roster/functions/map.yaml"],
     ["school/res/roster-db", "resource", "platforms/school/resources/roster-db.yaml"],
     ["lib/shared", "library", "libraries/shared/library.yaml"],

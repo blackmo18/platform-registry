@@ -14,6 +14,10 @@
  *   library function  <library>/<fn>, e.g. lib/shared/validate-uuid
  *   client            client/web
  *
+ * A versioned entity adds `@v<major>` to its own segment: `school/roster/enroll@v1`. The bare address is
+ * its `current` version; `@v<n>` names a line, current or not. Contract lines work the same way for
+ * events: `school/roster/ev/student-enrolled@v1`.
+ *
  * Libraries and resources are scoped by where their folder sits: a global library may be used anywhere,
  * a platform one by that platform's services, a service one by that service's features.
  */
@@ -24,6 +28,19 @@ export type Address = string;
 export const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Segments with a fixed meaning; they cannot be used as ids. */
 export const RESERVED_IDS = new Set(["fn", "ev", "res", "lib", "client"]);
+
+/** `@v<n>` at the end of a segment. */
+const VERSION = /@v(\d+)(?=\/|$)/;
+
+/** The address without any `@v<n>`: the entity's bare address. */
+export const withoutVersion = (a: Address): Address => a.replace(new RegExp(VERSION.source, "g"), "");
+/** The major line an address names, or null for a bare address. */
+export function versionOf(a: Address): number | null {
+  const m = a.match(VERSION);
+  return m ? Number(m[1]) : null;
+}
+/** A versioned address: `withVersion("s/r/enroll", 2)` is `s/r/enroll@v2`. */
+export const withVersion = (a: Address, major: number): Address => `${withoutVersion(a)}@v${major}`;
 
 export const addr = {
   platform: (p: string) => p,
@@ -44,7 +61,7 @@ export const addr = {
 
 /** Works out what kind of entity an address names, from its shape alone. */
 export function kindOf(a: Address): EntityKind | null {
-  const p = a.split("/");
+  const p = withoutVersion(a).split("/");
   if (p[0] === "client") return p.length === 2 ? "client" : null;
   if (p[0] === "lib") return p.length === 2 ? "library" : p.length === 3 ? "function" : null;
   if (p.length === 1) return "platform";
@@ -95,12 +112,12 @@ export function libraryDir(library: Address): string {
 
 /** The file an address is expected to live in, relative to the architecture folder. */
 export function expectedFile(a: Address): string | null {
-  const p = a.split("/");
+  const p = withoutVersion(a).split("/");
   switch (kindOf(a)) {
     case "platform": return `platforms/${p[0]}/platform.yaml`;
     case "service": return `platforms/${p[0]}/services/${p[1]}/service.yaml`;
-    case "feature": return `platforms/${p[0]}/services/${p[1]}/features/${p[2]}.yaml`;
-    case "event": return `platforms/${p[0]}/services/${p[1]}/asyncapi.yaml`;
+    case "feature": return `platforms/${p[0]}/services/${p[1]}/features/${p[2]}/v${versionOf(a) ?? 1}/feature.yaml`;
+    case "event": return `platforms/${p[0]}/services/${p[1]}/contracts/v${versionOf(a) ?? 1}/asyncapi.yaml`;
     case "resource": return p[1] === "res" ? `platforms/${p[0]}/resources/${p[2]}.yaml` : `platforms/${p[0]}/services/${p[1]}/resources/${p[3]}.yaml`;
     case "library": return `${libraryDir(a)}/library.yaml`;
     case "client": return `clients/${p[1]}.yaml`;
@@ -123,9 +140,9 @@ export function platformOf(a: Address): string | null {
 
 /** The service an address belongs to (`p/s`), or null. */
 export function serviceOf(a: Address): Address | null {
-  const p = a.split("/");
+  const p = withoutVersion(a).split("/");
   const k = kindOf(a);
-  if (k === "service") return a;
+  if (k === "service") return withoutVersion(a);
   if (k === "feature" || k === "event") return `${p[0]}/${p[1]}`;
   if (k === "function" || k === "library" || k === "resource") return scopeOf(a)?.level === "platform" || p[0] === "lib" ? null : `${p[0]}/${p[1]}`;
   return null;
@@ -141,6 +158,9 @@ export type RefScope = { platform?: string; service?: string };
  * - a bare id like `roster-db`: a resource, function or event of the current scope, or a service of the platform.
  */
 export function candidates(ref: string, scope: RefScope): Address[] {
+  // A pinned line (`register@v1`, `ev/x@v2`) is looked up like the bare reference, then pinned again.
+  const v = versionOf(ref.trim());
+  if (v !== null) return candidates(withoutVersion(ref), scope).map((c) => withVersion(c, v));
   const r = ref.trim();
   const { platform: p, service: s } = scope;
   if (r.includes("/")) {

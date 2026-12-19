@@ -26,8 +26,8 @@ function closing(text: string, open: number): number {
  */
 export function grpc(_detail: string | undefined, ctx: EntryContext): EntryPlan {
   const method = pascal(ctx.feature);
-  const files = ctx.ws.list(ctx.dir).filter((f) => f.endsWith(".proto")).map((f) => {
-    const rel = `${ctx.dir}/${f}`;
+  const files = ctx.ws.list(ctx.contractDir).filter((f) => f.endsWith(".proto")).map((f) => {
+    const rel = `${ctx.contractDir}/${f}`;
     const source = ctx.ws.read(rel);
     const text = code(source);
     return { rel, source, text, services: [...text.matchAll(/\bservice\s+(\w+)\s*\{/g)] };
@@ -46,7 +46,7 @@ export function grpc(_detail: string | undefined, ctx: EntryContext): EntryPlan 
   } else {
     const name = files.length ? ctx.feature : ctx.service;
     service = files.length ? `${method}Service` : pascal(ctx.service);
-    ctx.ws.create(`${ctx.dir}/${name}.proto`, proto(ctx, service, method));
+    ctx.ws.create(`${ctx.contractDir}/${name}.proto`, proto(ctx, service, method));
   }
   return {
     entry: { grpc: `${service}.${method}` },

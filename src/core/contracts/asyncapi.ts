@@ -12,7 +12,7 @@ type Schema = Parameters<typeof typeName>[0] & { properties?: Record<string, Sch
  * Only the parts of AsyncAPI 3 that the registry reads are checked, loosely: the rest of the document
  * may hold anything the specification allows.
  */
-const message = z.looseObject({ name: z.string().optional(), title: z.string().optional(), payload: z.unknown().optional() });
+const message = z.looseObject({ name: z.string().optional(), title: z.string().optional(), payload: z.unknown().optional(), deprecated: z.boolean().optional() });
 const channel = z.looseObject({
   address: z.string().nullable().optional(),
   title: z.string().optional(),
@@ -128,6 +128,8 @@ export const asyncApiAdapter: ContractAdapter<AsyncApiContract> = {
         sends: ops.some((o) => o.action === "send"),
         receives: ops.some((o) => o.action === "receive"),
         delivery: deliveryOf(ch.bindings, ops),
+        // AsyncAPI marks messages, not channels: a channel is deprecated when every message on it is.
+        ...(msgs.length && msgs.every(([, m]) => m.deprecated) ? { deprecated: true } : {}),
         line,
       };
     }

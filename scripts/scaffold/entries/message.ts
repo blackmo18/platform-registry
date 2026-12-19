@@ -1,7 +1,7 @@
 import { BROKERS, FROM_ASYNCAPI, type Broker } from "../../../src/core/brokers";
 import { ArchitectureLoader } from "../../../src/core/model/load";
 import type { EventEntity, Resource } from "../../../src/core/model/types";
-import { headerOf, pascal, title, withHeader } from "../templates";
+import { FIRST_VERSION, headerOf, pascal, title, withHeader } from "../templates";
 import { ScaffoldError } from "../workspace";
 import { append, parsed, toYaml } from "../yaml";
 import { step, type EntryContext, type EntryPlan } from "./types";
@@ -31,10 +31,10 @@ function addChannel(ctx: EntryContext, broker: Broker) {
     { at: ["operations"], key: operation, value: { action: "receive", channel: { $ref: `#/channels/${channel}` } } },
     { at: ["components", "messages"], key: message, value: { payload: { type: "object", required: ["id"], properties: { id: { type: "string" } } } } },
   ];
-  const file = ctx.ws.find(`${ctx.dir}/asyncapi.yaml`);
+  const file = ctx.ws.find(`${ctx.contractDir}/asyncapi.yaml`);
   if (!file) {
     const [channels, operations, messages] = parts.map((p) => ({ [p.key]: p.value }));
-    ctx.ws.create(`${ctx.dir}/asyncapi.yaml`, toYaml({ asyncapi: "3.0.0", info: { title: `${title(ctx.service)} events`, version: "0.1.0" }, channels, operations, components: { messages } }));
+    ctx.ws.create(`${ctx.contractDir}/asyncapi.yaml`, toYaml({ asyncapi: "3.0.0", info: { title: `${title(ctx.service)} events`, version: FIRST_VERSION }, channels, operations, components: { messages } }));
     return;
   }
   let source = ctx.ws.read(file);

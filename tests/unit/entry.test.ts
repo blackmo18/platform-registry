@@ -118,9 +118,9 @@ describe("entry points in the sample", async () => {
 });
 
 describe("entry diagnostics", () => {
-  const ROLLUP = "platforms/student/services/reporting/features/rollup.yaml";
-  const GRPC = "platforms/school/services/schools/features/get-school-grpc.yaml";
-  const NIGHTLY = "platforms/student/services/reporting/features/nightly-summary.yaml";
+  const ROLLUP = "platforms/student/services/reporting/features/rollup/v1/feature.yaml";
+  const GRPC = "platforms/school/services/schools/features/get-school-grpc/v1/feature.yaml";
+  const NIGHTLY = "platforms/student/services/reporting/features/nightly-summary/v1/feature.yaml";
 
   it("suggests the rpc meant, and warns about an rpc no feature uses", async () => {
     const m = await loadVariant((d) => replaceIn(d, GRPC, "grpc: SchoolLookup.GetSchool", "grpc: SchoolLookup.GetSchol"));

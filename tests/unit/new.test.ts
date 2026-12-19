@@ -54,7 +54,7 @@ describe("npm run new -- feature … --entry", () => {
   it("adds an rpc to a service's existing .proto", async () => {
     const m = await loadVariant(async (root) => {
       const changes = await scaffold({ ...feature("school/schools/archive-school", "grpc"), root });
-      expect(changes).toContainEqual({ path: "platforms/school/services/schools/schools.proto", action: "updated" });
+      expect(changes).toContainEqual({ path: "platforms/school/services/schools/contracts/v1/schools.proto", action: "updated" });
     });
     expect(problems(m)).toEqual([]);
     expect((m.entities["school/schools/archive-school"] as Feature).entry.ref).toBe("SchoolLookup.ArchiveSchool");
@@ -76,7 +76,7 @@ describe("npm run new -- feature … --entry", () => {
   });
 
   it("only adds lines to the files it edits", async () => {
-    const files = ["platforms/student/services/student/api.openapi.yaml", "platforms/student/services/student/asyncapi.yaml", "platforms/student/services/student/service.yaml"];
+    const files = ["platforms/student/services/student/contracts/v1/api.openapi.yaml", "platforms/student/services/student/contracts/v1/asyncapi.yaml", "platforms/student/services/student/service.yaml"];
     await loadVariant(async (root) => {
       await scaffold({ ...feature("student/student/do-thing", "http:post"), root });
       await scaffold({ ...feature("student/student/take-thing", "queue"), root });

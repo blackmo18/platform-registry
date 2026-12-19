@@ -11,7 +11,7 @@ import { featureSpec } from "@/core/graph/views/feature";
 import { functionSpec } from "@/core/graph/views/function";
 import { SAMPLE, replaceIn } from "./helpers";
 
-const REGISTER = "platforms/student/services/student/features/register.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
 const FN_FILE = "platforms/student/services/student/functions/get-additional-data.yaml";
 const FN = "student/student/fn/get-additional-data";
 const FEATURE = "student/student/register";

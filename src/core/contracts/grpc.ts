@@ -63,6 +63,7 @@ export const grpcAdapter: ContractAdapter<GrpcContract> = {
           clientStream: !!m.requestStream,
           serverStream: !!m.responseStream,
           description: m.comment ?? undefined,
+          ...(m.options?.deprecated ? { deprecated: true } : {}),
           file,
           line: lineOf(source, svc.name, m.name),
         };

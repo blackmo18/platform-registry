@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Shell } from "@/core/search";
 import { UiIcon } from "../icons";
 
-const GROUPS = ["Missing files", "Invalid files", "Contracts", "Consistency"] as const;
+const GROUPS = ["Missing files", "Invalid files", "Contracts", "Versions", "Consistency"] as const;
 
 /** Every problem the loader found, grouped, each with its file:line and a fix hint. */
 export function ProblemsDrawer({ problems, open, onClose }: { problems: Shell["problems"]; open: boolean; onClose: () => void }) {

@@ -6,16 +6,19 @@ import type { Diagnostic, Entity, EntryPoint, Missing, Protocol } from "../model
 export type Loc = { file: string; line: number; col: number };
 export type Report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void;
 
-/** Contracts that entries look names up in, per service. */
+/** Contracts that entries look names up in, per contract line: keyed `<service>@v<n>`. */
 export interface Contracts {
-  openapi: Map<Address, { file: string; contract: ApiContract | null }>;
-  /** Every .proto file of a service, merged. */
-  grpc: Map<Address, { files: string[]; contract: GrpcContract }>;
+  openapi: Map<string, { file: string; contract: ApiContract | null }>;
+  /** Every .proto file of a line, merged. */
+  grpc: Map<string, { files: string[]; contract: GrpcContract }>;
 }
 
 export interface ResolveContext {
   feature: Address;
   service: Address;
+  /** The contract line the entry is in: `<service>@v<n>`, and its folder, `contracts/v<n>`. */
+  contract: string;
+  contractDir: string;
   /** The feature file, and where `entry.<protocol>` sits in it. */
   file: string;
   at: Loc;
@@ -49,6 +52,12 @@ export interface EntryKind<V, P extends Protocol = Protocol> {
   /** Contract items that no feature starts from, e.g. an rpc nobody implements. `used` holds "<service>#<ref>". */
   unused?(used: ReadonlySet<string>, ctx: ModelContext): void;
 }
+
+/** "school/roster" for a single line's key, "school/roster (contract line v2)" once a service has several. */
+export const lineLabel = (key: string, keys: Iterable<string>) => {
+  const [service, line] = key.split("@");
+  return [...keys].filter((k) => k.startsWith(`${service}@`)).length > 1 ? `${service} (contract line ${line})` : service;
+};
 
 /** The parts of an EntryPoint every protocol fills the same way when its contract is missing. */
 export const unresolved = (protocol: Protocol, ref: string, badge: string, label: string, missing: Missing): EntryPoint => ({

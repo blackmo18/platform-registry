@@ -603,7 +603,10 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
+| `status` | yes | one of | `draft`, `current`, `live`, `deprecated`, `archived` | draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record |
+| `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `feature` | Always feature |
+| `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
 | `summary` | yes | string |  | What the feature does, in a sentence |
 | `entry` | yes | object |  | How the feature is started: exactly one of http, grpc, message, schedule, webhook |
 | `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
@@ -832,9 +835,9 @@ Every reference is an address. The file it points at:
 |---|---|---|
 | `school` | platform | `architecture/platforms/school/platform.yaml` |
 | `school/roster` | service | `architecture/platforms/school/services/roster/service.yaml` |
-| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll.yaml` |
+| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml` |
 | `school/roster/fn/map-enrollment` | function | `architecture/platforms/school/services/roster/functions/map-enrollment.yaml` |
-| `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/asyncapi.yaml` |
+| `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/contracts/v1/asyncapi.yaml` |
 | `school/res/roster-db` | resource | `architecture/platforms/school/resources/roster-db.yaml` |
 | `school/roster/res/cache` | resource | `architecture/platforms/school/services/roster/resources/cache.yaml` |
 | `lib/shared` | library | `architecture/libraries/shared/library.yaml` |

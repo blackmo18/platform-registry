@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
-const ENROLL = "platforms/school/services/roster/features/enroll.yaml";
+const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
 const errors = (m: Model) => m.diagnostics.filter((d) => d.severity === "error");
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
 
@@ -24,7 +24,7 @@ describe("validation", () => {
     const m = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/service.yaml", "  - to: notifications-topic\n    how: publish student-changed\n", ""));
     const ds = m.diagnostics.filter((x) => x.message.includes("does not list student/res/notifications-topic"));
     expect(ds).toHaveLength(1);
-    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register.yaml" });
+    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register/v1/feature.yaml" });
     expect(ds[0].hint).toContain("platforms/student/services/student/service.yaml");
   });
 
@@ -57,7 +57,7 @@ describe("validation", () => {
     expect(`${find(m, "enrolRoster")?.message} ${find(m, "enrolRoster")?.hint}`).toContain("enrollRoster");
   });
 
-  const FILTER = "platforms/student/services/student/features/filter.yaml";
+  const FILTER = "platforms/student/services/student/features/filter/v1/feature.yaml";
 
   it("rejects two step groups with the same name", async () => {
     const m = await loadVariant((d) => replaceIn(d, FILTER, "group: Return result", "group: Data persistence"));
@@ -104,8 +104,8 @@ describe("validation", () => {
   });
 
   it("rejects an invalid OpenAPI contract", async () => {
-    const m = await loadVariant((d) => replaceIn(d, "platforms/school/services/roster/api.openapi.yaml", "openapi:", "openapix:"));
-    expect(m.diagnostics.some((x) => x.file === "platforms/school/services/roster/api.openapi.yaml" && x.severity === "error")).toBe(true);
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/services/roster/contracts/v1/api.openapi.yaml", "openapi:", "openapix:"));
+    expect(m.diagnostics.some((x) => x.file === "platforms/school/services/roster/contracts/v1/api.openapi.yaml" && x.severity === "error")).toBe(true);
   });
 
   it("rejects YAML that does not parse", async () => {

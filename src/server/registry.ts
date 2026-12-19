@@ -59,7 +59,9 @@ export async function getApiDocument(platform: string, service: string, feature:
   const p = m.entities[platform];
   const f = m.entities[`${platform}/${service}/${feature}`];
   if (s?.kind !== "service" || p?.kind !== "platform" || f?.kind !== "feature" || !f.entry.reference) return null;
-  const dir = path.join(/* turbopackIgnore: true */ root, "platforms", platform, "services", service);
+  // The contract line the feature's entry is in: contracts/v<n>/.
+  if (!f.entry.line || !/^v\d+$/.test(f.entry.line)) return null;
+  const dir = path.join(/* turbopackIgnore: true */ root, "platforms", platform, "services", service, "contracts", f.entry.line);
   const file = ["yaml", "yml"].map((ext) => path.join(dir, `api.openapi.${ext}`)).find((f) => existsSync(f));
   if (!file) return null;
   try {
