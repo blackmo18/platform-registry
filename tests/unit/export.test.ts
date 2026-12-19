@@ -110,7 +110,7 @@ describe("export a final group to a function", () => {
     expect(problems(m, FN_FILE)).toEqual([]);
     expect(fn(m).final).toMatchObject({ since: "2026-12-19", changed: false });
 
-    await replaceIn(dir, REGISTER, "    out: [StudentRecord]\n    steps:", "    out: [StudentRecord, School]\n    steps:");
+    await replaceIn(dir, REGISTER, "      StudentRecord: build-record", "      StudentRecord: build-record\n      School: resolve-school");
     expect(group(await load()).swap?.differs).toContain("out differs from its output");
   });
 

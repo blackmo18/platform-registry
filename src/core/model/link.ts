@@ -322,7 +322,7 @@ export function link(files: ParsedFile[]): Model {
       const path = ["processes", i];
       groupSteps.set(gid, entry.steps);
       groups.push({
-        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: payload(entry.out), final: entry.final ?? false,
+        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false,
         next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
       });

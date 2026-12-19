@@ -272,11 +272,12 @@ processes:
         gets: StudentRecord
   - group: Get Additional Data
     id: get-additional-data
-    in:  [ValidRequest]                 # what its first step is given: what the calling step has
-    out: [StudentRecord]                # what it returns to the step that calls it
+    in:  [ValidRequest]                 # what its steps start from: what the calling step has
+    out:                                # what it returns to the step that calls it,
+      StudentRecord: build-record       #   each result with the step of this group that puts it out
     steps:
-      - id: resolve-school …
-      - id: build-record …
+      - id: resolve-school              # in: [ValidRequest]          out: [School]
+      - id: build-record                # in: [ValidRequest, School]  out: [StudentRecord]
   - group: Persistence and Response
     id: persistence-and-response
     in: [StudentRecord]
@@ -293,7 +294,8 @@ processes:
 |---|---|---|
 | `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:` (steps), `calls:` (groups), `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
 | `in` | step, group | What it needs. A list of payload names (`[ValidRequest, School]`) is checked. A plain string is a free-text note and is not checked. |
-| `out` | step, group | What it hands on. A group's `out` is its return value: the step that calls it, and what comes after that step, get what was there before plus this. |
+| `out` | step | What it hands on: a list of payload names, or a free-text note. |
+| `out` | group | Its return value, as a map from each result to where it comes from: `{ StudentRecord: build-record }` names the step of the group that puts it out; `{ ValidRequest: in }` passes one of the group's own `in` through. The step that calls the group, and what comes after that step, get what was there before plus these names. When two steps put out the same name, the map says which one is returned. |
 | `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, and so it does when every entry has a `when` and none applies. |
 | `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
@@ -303,7 +305,7 @@ processes:
 
 **Payload names** start with a letter and use letters, digits, `.`, `-` or `_`. The entry provides `request` (`message` for a message entry) and each field of the request, so the first step can take in `[request]` or `[idNumber]`.
 
-**What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` narrows what its first step sees to those names.
+**What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
 **How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
@@ -498,7 +500,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
 - A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
-- A group's `out` must be put out by one of its steps, or be one of its own `in` (error).
+- A group's `out` is a map. Each result must name a step of the group that puts it out, with a "did you mean" for a typo, or `in` for a name the group takes in (error).
+- The step a group's result comes from must run on every path through the group: a branch that skips it leaves the caller without that result (error).
 - An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
 - A group's `next:` may only be `end` (error).
 - A step in a group that some step calls may not link out of the group: it returns to the caller (error).
@@ -648,7 +651,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
@@ -703,7 +706,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |

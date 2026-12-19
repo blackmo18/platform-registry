@@ -103,7 +103,10 @@ const stepGroup = z.strictObject({
   id: nodeIdText.optional().describe("Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working"),
   description: text.optional().describe("Shown on the box, under its title"),
   in: payloads("What the group receives").optional(),
-  out: payloads("What the group hands on when its steps finish").optional(),
+  out: z
+    .record(payloadName, z.union([z.literal("in"), nodeIdText]), { error: "a group's out names where each result comes from: write it as a map, out: { StudentRecord: <step id> }, or { ValidRequest: in } for one of its own in passed through" })
+    .optional()
+    .describe("What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged"),
   next: z.literal("end", { error: "a group can't link to a step or group: put next: on the step inside it that hands on. A group may only say next: end" }).optional().describe("Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on"),
   final: z.boolean().optional().describe("Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export"),
   steps: z.array(step).min(1, "a group needs at least one step").describe("The steps drawn in this box"),

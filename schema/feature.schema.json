@@ -324,7 +324,7 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
+                      "description": "What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
                       "type": "string",
                       "enum": [
                         "publish",
@@ -383,19 +383,24 @@
                 "description": "What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
               },
               "out": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "array",
-                    "items": {
+                "description": "What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][\\w.-]*$"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
                       "type": "string",
-                      "pattern": "^[A-Za-z][\\w.-]*$"
+                      "const": "in"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
                     }
-                  }
-                ],
-                "description": "What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                  ]
+                }
               },
               "next": {
                 "description": "Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on",
@@ -566,7 +571,7 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does, for the feature's Emits. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
+                            "description": "What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
                             "type": "string",
                             "enum": [
                               "publish",

@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 1.1.0
+version: 1.1.1
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
 entry:
@@ -55,13 +55,15 @@ processes:
       - to: get-additional-data # a group of this process: runs like a function, then this step goes on
         sends: "{ request }"
         gets: StudentRecord
-  # A group works like a function: in: is what it takes, out: is what it returns to the step that calls it.
+  # A group works like a function: in: is what all its steps start from; out: is what it returns to the
+  # step that calls it, each result with the step of the group that puts it out.
   - group: Get Additional Data
     id: get-additional-data
     final: true
     description: Looks up the school and builds the record.
     in: [ValidRequest]
-    out: [StudentRecord]
+    out:
+      StudentRecord: build-record # returned to the step that calls the group, from this step
     steps:
       - id: resolve-school
         kind: integration

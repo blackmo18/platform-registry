@@ -131,6 +131,20 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     const last = steps.find((s) => s.id === g.steps.at(-1));
     if (last && !(last.next && !continues(last))) edges.push({ from: last.id, to: exit(g.id) });
   }
+  /** Whether `to` can be reached from `from` without running `avoid`. */
+  const skips = (from: string, to: string, avoid: string) => {
+    const seenNodes = new Set([from]);
+    const queue = [from];
+    while (queue.length) {
+      const n = queue.shift()!;
+      if (n === to) return true;
+      for (const e of edges) if (e.from === n && e.to !== avoid && !seenNodes.has(e.to)) {
+        seenNodes.add(e.to);
+        queue.push(e.to);
+      }
+    }
+    return false;
+  };
   const outs = (id: string): Avail | string[] => {
     if (id.endsWith("#exit")) {
       const g = groupOf.get(id.slice(0, -5))!;
@@ -227,13 +241,25 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
       if (a !== undefined && !has(a, name))
         report({ ...at(id, "in"), message: `${label(id)} takes in ${name}, but not every path to it hands that on.`, hint: `Available here: ${show(a)}. Add ${name} to an earlier out:, or to the pass: of the link that comes here.` });
     }
-    // A group hands on only what its steps produce.
+    // A group returns each name of its out from the step it names, which runs on every path through it, or from its own in.
     const g = groupOf.get(id);
-    if (g?.out.names) {
-      const inner = g.steps.map((s) => nodes.get(s)!);
-      const free = inner.some((s) => s.out.text);
-      const made = new Set([...(g.in.names ?? []), ...inner.flatMap((s) => s.out.names ?? [])]);
-      for (const name of g.out.names) if (!free && !made.has(name)) report({ ...at(id, "out"), message: `group "${id}" hands on ${name}, but none of its steps puts it out.`, hint: `Its steps put out: ${[...made].join(", ") || "nothing"}.` });
+    for (const [name, from] of Object.entries(g?.sources ?? {})) {
+      const spot = at(id, "out", name);
+      if (from === "in") {
+        if (g!.in.names && !g!.in.names.includes(name))
+          report({ ...spot, message: `group "${id}" returns ${name} from its in, but its in does not take ${name}.`, hint: `Its in: ${g!.in.names.join(", ") || "nothing"}. Add ${name} to it, or name the step that puts it out.` });
+        continue;
+      }
+      if (!g!.steps.includes(from)) {
+        const guess = closest(from, g!.steps);
+        report({ ...spot, message: `group "${id}" returns ${name} from "${from}", which is no step of this group.`, hint: guess ? `Did you mean "${guess}"? Its steps: ${g!.steps.join(", ")}.` : `Its steps: ${g!.steps.join(", ")}, or in.` });
+        continue;
+      }
+      const made = nodes.get(from)!.out;
+      if (made.names && !made.names.includes(name))
+        report({ ...spot, message: `group "${id}" returns ${name} from step "${from}", which does not put it out.`, hint: `"${from}" puts out: ${made.names.join(", ") || "nothing"}. Add ${name} to its out:, or name another step.` });
+      else if (skips(g!.id, exit(g!.id), from))
+        report({ ...spot, message: `group "${id}" returns ${name} from step "${from}", but a path through the group skips that step.`, hint: `On that path nothing makes ${name}. Make every path through the group run "${from}", or put ${name} out on the other path too and return it from a step both paths run.` });
     }
   }
 

@@ -34,11 +34,14 @@ type Issue = z.core.$ZodIssue;
  * A list of steps holds steps and groups of steps. When an entry matches neither, report what is wrong
  * with the one it was meant to be, instead of a bare "invalid input".
  */
+/** The value at a path of the parsed YAML, or undefined when nothing is written there. */
+const valueAt = (data: unknown, path: Path) => path.reduce<unknown>((at, key) => (at as Record<string | number, unknown> | undefined)?.[key], data);
+
 function explain(issues: readonly Issue[], data: unknown, prefix: Path = []): { issue: Issue; path: Path }[] {
   return issues.flatMap((issue) => {
     const path = [...prefix, ...(issue.path as Path)];
     if (issue.code !== "invalid_union" || !issue.errors.length) return [{ issue, path }];
-    const value = path.reduce<unknown>((at, key) => (at as Record<string | number, unknown> | undefined)?.[key], data);
+    const value = valueAt(data, path);
     const isGroup = !!value && typeof value === "object" && ("group" in value || "steps" in value);
     return explain(issue.errors[isGroup ? 1 : 0], data, path);
   });
@@ -81,7 +84,8 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
       }
       const [l, c] = pos(path);
       const where = path.length ? `"${path.join(".")}"` : "The file";
-      const missing = issue.code === "invalid_type" && (issue as { input?: unknown }).input === undefined;
+      // Zod leaves the input out of its issues, so look in the file: a wrong type is not a missing key.
+      const missing = issue.code === "invalid_type" && valueAt(data, path) === undefined;
       diagnostics.push(invalid(file, l, c, missing ? `${where} is required.` : `${where} ${issue.message}`));
     }
     return { ...base, doc: null, positions: located.positions, diagnostics };

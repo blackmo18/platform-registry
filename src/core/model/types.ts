@@ -222,6 +222,8 @@ export interface Group extends FlowNode {
   description?: string;
   /** Settled; may be exported to a function of the service. */
   final: boolean;
+  /** Where each name of `out` comes from, as written: the id of a step of this group, or `in`. */
+  sources: Record<string, string>;
   /**
    * The service function with this group's id, if there is one: `same` when its steps, in and out
    * match, so the group could be replaced by a call to it; otherwise what differs.
