@@ -236,7 +236,7 @@ outcome:
   overlap: skip                       # schedules only: skip · queue · allow
 ```
 
-Every feature also gets an **Side effects** box: what it publishes to an event, queue or topic, and what it writes to a database or cache. Reads and calls to other services are left out. You never write Side effects. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
+Every feature also gets a **Side effects** box: what it publishes to an event, queue or topic, and what it creates, updates or deletes, in a database or cache, in another service or in an outside system. Reads are left out. You never write Side effects. It is worked out from the steps' calls (see [Call effects](#call-effects)), so it cannot fall out of date.
 
 #### Process flow: chaining steps and groups
 
@@ -244,7 +244,7 @@ By default, steps run top to bottom in the order written, and a feature without 
 
 **A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
 
-A call can say nothing comes back with `effect: publish` or `effect: write`, like a publish to a queue: the caller goes on, and the group's `out` is not added to what it has.
+A call can say nothing comes back with any `effect:` but `read`, such as `effect: publish`, like a publish to a queue: the caller goes on, and the group's `out` is not added to what it has.
 
 ```yaml
 processes:
@@ -509,7 +509,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
 - A group's `next:` may only be `end` (error).
 - A step in a group that some step calls may not link out of the group: it returns to the caller (error).
-- A call to a group with `effect: publish` or `write` while the group has an `out`: nothing comes back (warning).
+- A call to a group with an `effect:` other than `read` while the group has an `out`: nothing comes back (warning).
 - No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
 
 **Entries and contracts**
@@ -535,6 +535,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
 - A feature that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to functions and libraries don't count.
+- A call to another service, a feature or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
@@ -544,8 +545,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
-3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Side effects counts them as writes. Side effects lists writes to a database or cache, and publishes.
-4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
+4. **Say what a call to another service or outside system does there.** `effect: create`, `update` or `delete` when it changes something (it is then listed in Side effects), `effect: read` when it only looks, even over a POST, such as a token introspection. Elsewhere write `effect:` only to correct a wrong guess.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
@@ -724,7 +725,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -779,7 +780,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `publish`, `write`, `read`, `call` | What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
