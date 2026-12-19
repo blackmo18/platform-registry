@@ -37,14 +37,17 @@ architecture/
     resources/<resource>.yaml           # database · queue · topic · cache · external
     services/<service>/
       service.yaml
-      api.openapi.yaml                  # HTTP operations, inbound and outbound webhooks
-      <name>.proto                      # gRPC
-      asyncapi.yaml                     # message channels (AsyncAPI 3)
-      features/<feature>.yaml           # entry → steps → calls; outcome for one-way entries
+      contracts/v<n>/                   # one folder per major contract line
+        api.openapi.yaml                # HTTP operations, inbound and outbound webhooks
+        <name>.proto                    # gRPC
+        asyncapi.yaml                   # message channels (AsyncAPI 3)
+      features/<feature>/v<n>/feature.yaml  # entry → steps → calls; one folder per major line
       functions/<fn>.yaml
   libraries/<library>/{library.yaml, functions/<fn>.yaml}
   clients/<client>.yaml
 ```
+
+Features and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Each feature line has a `status` (`draft`, `current`, `live`, `deprecated`, `archived`), and the bare address names the current one.
 
 A feature starts from exactly one `entry`: `http`, `grpc`, `message`, `schedule` or `webhook`. Its inputs and outputs come from the contract the entry names. Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
 
@@ -64,6 +67,7 @@ The samples cover each kind:
 | `npm run new -- feature school/roster/enroll --entry http:post` | Creates a feature together with its contract. See [Create a feature with its contract](docs/architecture-dsl.md#create-a-feature-with-its-contract). |
 | `npm run check` | Validates every file and reference and prints `file:line:col` problems. Exits 1 on errors, and runs before every build. |
 | `npm run context -- student/student/register` | Prints one feature as a brief: entry, steps, side effects, callers, **what to check** and **gaps to resolve**. Add `--json` for tools. See [Using the registry as context](docs/using-as-context.md). |
+| `npm run versions -- student/student/register --major` | Starts the next major line of a feature as a draft copy. `--status <s>` on `…@v<n>` changes a line's status; `--contract` on a service starts its next contract line. See [Versions](docs/architecture-dsl.md#7-versions). |
 | `npm run schema` | Regenerates `schema/*.schema.json` from the Zod schemas. With the VS Code YAML extension, these give autocomplete and inline errors. |
 | `npm run docs` | Regenerates the reference section of `docs/architecture-dsl.md` from the same schemas. A unit test fails if you forget. |
 
@@ -79,7 +83,7 @@ Every file passes four gates before it is loaded:
 Then every reference is resolved. A reference to a file that does not exist is always an error, and the message names the expected path, a "did you mean" and the command that creates it:
 
 ```
-architecture/platforms/school/services/roster/features/enroll.yaml:39:9 error: Step "save-enrollment" calls "roster-dbb" → school/res/roster-dbb not found (expected platforms/school/resources/roster-dbb.yaml).
+architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml:39:9 error: Step "save-enrollment" calls "roster-dbb" → school/res/roster-dbb not found (expected platforms/school/resources/roster-dbb.yaml).
     Did you mean "school/res/roster-db"? Create it: npm run new -- resource school/res/roster-dbb
 ```
 

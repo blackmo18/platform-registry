@@ -16,6 +16,10 @@ export interface Brief {
   name: string;
   summary: string;
   version: string;
+  /** Where this line is in its life, and every line of the feature (this one included), each with what calls it. */
+  status: string;
+  sunset?: string;
+  versions: { address: Address; version: string; status: string; sunset?: string; callers: number }[];
   file: string;
   service: { address: Address; name: string; owner: string; runtime: string; repo?: string };
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
@@ -28,7 +32,7 @@ export interface Brief {
 }
 
 export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "delivery";
-export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description";
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
@@ -167,18 +171,28 @@ export function featureBrief(m: Model, address: Address): Brief {
   if (loose.length)
     gaps.push({ kind: "unchecked-payload", text: `${loose.length} of ${f.steps.length} steps write in or out as free text (${loose.map((st) => st.id).join(", ")}), so check cannot tell whether each step gets what it needs. Write them as lists, e.g. in: [ValidRequest].` });
 
-  const callers = Object.values(m.entities).flatMap((e) => {
+  const callersOf = (target: Address) => Object.values(m.entities).flatMap((e) => {
     if (e.kind === "feature")
       return (e as Feature).steps.flatMap((st) =>
-        st.calls.some((c) => c.to === address) ? [`${e.name} (${e.address}), step ${st.id}`]
+        st.calls.some((c) => c.to === target) ? [`${e.name} (${e.address}), step ${st.id}`]
         : st.calls.some((c) => c.to === f.service) ? [`${e.name} (${e.address}), step ${st.id}: calls the service without naming the feature, so it may not be this one`]
         : []);
     if (e.kind === "client") return (e as Client).uses.some((u) => u.to === f.service) ? [`${e.name} (${e.address}), client app`] : [];
     return [];
   });
+  const callers = callersOf(address);
+  // Only calls that name this line count: a call to the service could reach any line.
+  const named = (a: Address) => Object.values(m.entities).filter((e) => e.kind === "feature" && (e as Feature).steps.some((st) => st.calls.some((c) => c.to === a))).length;
+  const versions = (f.versions ?? []).map((v) => ({ address: v.address, version: v.version, status: v.status, sunset: v.sunset, callers: named(v.address) }));
+  if (f.versions?.length > 1 && f.status === "live" && !f.sunset)
+    gaps.push({ kind: "no-sunset", text: `This line is live next to ${f.versions.filter((v) => v.address !== address).map((v) => `v${v.major} (${v.status})`).join(", ")}, with no sunset date. Say when it stops, or that both lines stay.` });
+  if ((f.status === "deprecated" || f.status === "live") && f.versions?.some((v) => v.status === "current" && v.address !== address)) {
+    const n = named(address);
+    if (n && f.status === "deprecated") gaps.push({ kind: "deprecated-has-callers", text: `This line is deprecated${f.sunset ? ` until ${f.sunset}` : ""}, and ${n} caller(s) in the registry still name it. Each needs a plan to move to the current line.` });
+  }
 
   return {
-    address, name: f.name, summary: f.summary, version: f.version, file: `architecture/${f.source.file}`,
+    address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`,
     service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo },
     entry: {
       label: f.entry.label, badge: f.entry.badge, rows: f.entry.rows,
@@ -197,6 +211,9 @@ export function briefMarkdown(b: Brief): string {
   const out: string[] = [];
   const list = (title: string, items: string[], empty = "none") => out.push(`## ${title}`, "", ...(items.length ? items.map((x) => `- ${x}`) : [`_${empty}_`]), "");
   out.push(`# ${b.name} — \`${b.address}\` v${b.version}`, "", b.summary, "");
+  out.push(`- Status: ${b.status}${b.sunset ? ` until ${b.sunset}` : ""}`);
+  if (b.versions.length > 1)
+    out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${v.status}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
   out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
   out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
   list("Input", b.entry.input);

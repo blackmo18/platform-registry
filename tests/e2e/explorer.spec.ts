@@ -691,3 +691,17 @@ test("a dependency used by two steps is one card, and lighting it shows what eac
   // The card is as wide as the column the layout keeps for it.
   expect((await node(page, "uses:student/res/student-db").boundingBox())!.width).toBeGreaterThan((await node(page, "process:save-student").boundingBox())!.width);
 });
+
+test("a feature with several lines lists them, and each line has its own page", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const versions = page.locator("section").filter({ has: page.getByRole("heading", { name: "Versions (2)" }) });
+  await expect(versions.locator(".xm strong")).toHaveText(["v1", "v2 (this page)"]);
+  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.1 · deprecated until 2027-06-30");
+  // The other lines are not "other features".
+  const others = page.locator("section").filter({ has: page.getByRole("heading", { name: "Other features" }) });
+  await expect(others.getByText("Register student", { exact: false })).toHaveCount(0);
+  await versions.locator(".xm").first().click();
+  await expect(page).toHaveURL(/feature\/register(@|%40)v1$/);
+  await expect(versions.locator(".xm strong")).toHaveText(["v1 (this page)", "v2"]);
+  await expect(page.getByText("Register student v1").first()).toBeVisible();
+});

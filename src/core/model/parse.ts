@@ -107,6 +107,24 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
   return { ...base, doc, positions: located.positions, diagnostics };
 }
 
+/**
+ * A contract folder holds one major line: contracts/v2/ holds info.version 2.x.y, or a proto package
+ * ending .v2. A proto package without a .v<n> suffix is not checked. Warns, since the contract still loads.
+ */
+function lineMismatch(file: string, source: string, major: number, pkg?: string): Diagnostic[] {
+  const warn = (message: string, hint: string, line = 1): Diagnostic[] => [{ severity: "warning", group: "Versions", file, line, col: 1, message, hint }];
+  if (file.endsWith(".proto")) {
+    const m = /\.v(\d+)$/.exec(pkg ?? "");
+    if (!m || Number(m[1]) === major) return [];
+    return warn(`package ${pkg} is line v${m[1]}, but the folder v${major}/ holds line v${major}.`, `Rename the package to end in .v${major}, or move the file to contracts/v${m[1]}/.`);
+  }
+  // info.version, written as a block or inline: the first "version:" after "info:".
+  const info = /^info:[\s\S]*?\bversion:\s*["']?(\d+)\.[^\n]*/m.exec(source);
+  if (!info || Number(info[1]) === major) return [];
+  const line = source.slice(0, info.index + info[0].length).split("\n").length;
+  return warn(`info.version is ${info[1]}.x, but the folder v${major}/ holds the ${major}.x.y line.`, `Set info.version to ${major}.x.y, or move the file to contracts/v${info[1]}/ with npm run versions.`, line);
+}
+
 /** Parses one file according to where it sits. Never throws. */
 export async function parseFile(file: string, source: string): Promise<ParsedFile> {
   const role = classify(file);
@@ -115,15 +133,15 @@ export async function parseFile(file: string, source: string): Promise<ParsedFil
       return parseEntity(source, file, role.kind, role.address, role.idFromPath, role.major);
     case "openapi": {
       const r = await openApiAdapter.parse(source, file);
-      return { role: "openapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "openapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major)] };
     }
     case "grpc": {
       const r = await grpcAdapter.parse(source, file);
-      return { role: "grpc", file, service: role.service, major: role.major, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "grpc", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major, r.value?.package)] };
     }
     case "asyncapi": {
       const r = await asyncApiAdapter.parse(source, file);
-      return { role: "asyncapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "asyncapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major)] };
     }
     case "legacy-event":
       return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: "Event schemas now live in the service's asyncapi.yaml, so this file is not loaded.", hint: "Move the schema under components.messages.<name>.payload in asyncapi.yaml and add a channel for it." }] };

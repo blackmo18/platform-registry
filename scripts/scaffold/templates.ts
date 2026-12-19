@@ -18,6 +18,12 @@ export function withHeader(root: string, rel: string, kind: string, body: string
 
 /** What a new file starts at: the 0.x line, before its first release. */
 export const FIRST_VERSION = "0.1.0";
+/** The first version of a new file in a contracts/v<n>/ folder: 0.1.0 in v0/, else n.0.0. */
+export const lineVersion = (contractDir: string) => {
+  const n = Number(/\/v(\d+)$/.exec(contractDir)?.[1] ?? 0);
+  return n === 0 ? FIRST_VERSION : `${n}.0.0`;
+};
+const lineOfDir = (contractDir: string) => Number(/\/v(\d+)$/.exec(contractDir)?.[1] ?? 0);
 /** A feature is versioned: its first file is the current version of line 0. */
 export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: FIRST_VERSION, ...(kind === "feature" ? { status: "current" } : {}), name });
 
@@ -75,11 +81,11 @@ export function body(address: Address): string {
   }
 }
 
-export const asyncApiSkeleton = (service: string) => `# Message contracts of ${service} (AsyncAPI 3). Each channel is an event: ${service}/ev/<channel>.
+export const asyncApiSkeleton = (service: string, contractDir: string) => `# Message contracts of ${service} (AsyncAPI 3). Each channel is an event: ${service}/ev/<channel>.
 asyncapi: 3.0.0
 info:
   title: ${title(service.split("/")[1])} events
-  version: 0.1.0
+  version: ${lineVersion(contractDir)}
 channels:
   todo-happened:
     address: todo.happened
@@ -104,10 +110,10 @@ components:
             type: string
 `;
 
-export const protoSkeleton = (name: string) => `// gRPC contract. A feature starts from an rpc with entry: { grpc: ${pascal(name)}.TodoMethod }
+export const protoSkeleton = (name: string, contractDir: string) => `// gRPC contract. A feature starts from an rpc with entry: { grpc: ${pascal(name)}.TodoMethod }
 syntax = "proto3";
 
-package todo.v1;
+package todo.v${lineOfDir(contractDir)};
 
 service ${pascal(name)} {
   rpc TodoMethod (TodoRequest) returns (TodoResponse);

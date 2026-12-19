@@ -148,7 +148,37 @@ With the new gaps, six features reply without saying how they can fail: `fees/le
 ### 7.4 Next steps, updated
 
 1. ~~Fix 7.1.1 (box overlap in a pinned lane).~~ Done. It is a wrong diagram, and the fix is contained in `applyPins`.
-2. Warn on ambiguous bare references (3.1).
+2. Warn on ambiguous bare references (3.1), and on bare references that move when a version is promoted (8.3).
 3. Decide 7.2: template text in `check`, or brief only.
 4. Decide 7.1.2: home-page saving.
 5. Then the earlier list: model diff for pull requests, Side effects wording, lists for `in`/`out`, CI, `code:` pointers.
+
+## 8. Versions of features and contracts
+
+The owner asked for YAML versioning that is easy to manage, version, archive and update, with old versions **served side by side**, starting with what changes most: features and their contracts. Resources, clients and libraries follow the same pattern later.
+
+### 8.1 Review of the first proposal, and what was built instead
+
+| Proposal | Problem | Built |
+|---|---|---|
+| A file per full version, `features/register/version-1.1.0.yml` | A typo fix makes a new file. Patch and minor versions are never served side by side, so folders fill with files nobody serves, and pull requests show whole new files instead of diffs. | One folder per **major line**, `features/register/v1/feature.yaml`. Minor and patch changes edit it in place. |
+| `service.yml` names the current version of each feature | The current version is stated in three places (the map, the file name, `version:`), and every feature change touches the service file. | `status:` in each line: `draft`, `current`, `live`, `deprecated`, `archived`. `check` wants exactly one `current`, and the bare address names it. |
+| Contracts unchanged | v1 and v2 of a feature would read the same contract, so a breaking contract change overwrites the old one. | `contracts/v<n>/` per line; each feature names its line with `contract: v<n>`. |
+| No way to call an old version | — | `@v<n>` pins a line: `student/student/register@v1`. |
+
+The rules `check` enforces are listed in the DSL guide under "Versions". The sample now has `register` v1 (deprecated, sunset 2027-06-30, on contract v1 with `deprecated: true`) and v2 (current, on contract v2, `dateOfBirth` instead of `age`).
+
+This also answers **1.3** (no status per feature), for features. **3.5** stays open: nothing checks that `version` was bumped.
+
+### 8.2 Bugs found while building it
+
+- **A call to a feature that sorts later was "not found".** Features joined the model one by one, in alphabetical order, while their calls were resolved. `fees/payments/…` calling `student/student/register` failed; calls to features that sort earlier worked. The sample only had the second kind, so nobody saw it. Fixed: every feature is known before any call is resolved. Test: `validation.test.ts`.
+- **The scaffolder wrote a contract's version without looking at its folder.** A new `.proto` in `contracts/v0/` got `package ….v1`, and a new `asyncapi.yaml` added to an existing `v2/` got `info.version: 0.1.0`. Fixed, and `check` now warns when a contract's `info.version` or proto package suffix disagrees with its folder.
+- **The walkthrough would have failed.** `npm run new` now writes a feature at `v0/` with `0.1.0`, but `docs/create-a-platform.md` told the reader to paste `version: 1.0.0` over it. Updated to `v0`, with how to release 1.0.0.
+
+### 8.3 Open points
+
+- **Versioning does not fix 3.1, and adds a similar case.** Making v2 current moves every bare reference from v1 to v2 at once, the same "one file changes what others point at" problem. `npm run versions -- <f>@v2 --status current` should list the unpinned callers that move and ask before it changes anything. Proposed with the 3.1 warning.
+- **Releasing a v0 line is a manual rename** (`v0/` to `v1/`, version to 1.0.0). A `npm run versions -- <f> --release` would do it in one step.
+- **An unchanged copy of a contract line fails `check`** until the change goes in, because features without `contract:` then see two lines. That is intended (the copy is its own commit, then the change), but a reviewer of the copy commit alone sees errors.
+- **Phase 2 and 3 are not built:** resources, clients and libraries still have one file each.

@@ -45,7 +45,7 @@ platform ─┬─ service ─┬─ feature ── steps ── calls ──▶
           │           ├─ function (the service's own code)
           │           ├─ resource  (service level: its features only)
           │           ├─ library ── function   (service level: its features only)
-          │           └─ contracts: api.openapi.yaml · *.proto · asyncapi.yaml
+          │           └─ contracts/v<n>/: api.openapi.yaml · *.proto · asyncapi.yaml
           ├─ resource (database, queue, topic, cache, external)
           └─ library ── function   (platform level: its services only)
 library ──── function (global level: every platform)
@@ -56,12 +56,12 @@ client ───── uses client-facing services
 |---|---|---|
 | platform | A product area owned by one team, such as the School Directory | `platforms/<p>/platform.yaml` |
 | service | A deployable unit inside a platform | `platforms/<p>/services/<s>/service.yaml` |
-| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>.yaml` |
+| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>/v<n>/feature.yaml`, one folder per major line (see [Versions](#7-versions)) |
 | function | A piece of code important enough to draw | `.../services/<s>/functions/<fn>.yaml`, or `<library folder>/functions/<fn>.yaml` |
 | library | A package of functions, at the level it is shared at | `libraries/<l>/`, `platforms/<p>/libraries/<l>/` or `.../services/<s>/libraries/<l>/`, each with `library.yaml` |
 | resource | Something a platform or service owns but did not write: a database, queue, topic, cache, or outside system | `platforms/<p>/resources/<r>.yaml`, or `.../services/<s>/resources/<r>.yaml` for the service's own |
 | client | An app people use, such as a web app or portal | `clients/<c>.yaml` |
-| event | A message channel. It is never its own file: it comes from `asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
+| event | A message channel. It is never its own file: it comes from `contracts/v<n>/asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
 
 The folder decides what a file belongs to. A feature in `platforms/school/services/roster/features/` belongs to service `school/roster`, and no key inside the file can say otherwise.
 
@@ -75,14 +75,15 @@ architecture/
       payment-provider.yaml            # external
     services/payments/
       service.yaml
-      api.openapi.yaml                 # HTTP operations and outbound webhooks
-      asyncapi.yaml                    # message channels
-      features/create-payment.yaml
-      features/payment-confirmed.yaml
+      contracts/v1/
+        api.openapi.yaml               # HTTP operations and outbound webhooks
+        asyncapi.yaml                  # message channels
+      features/create-payment/v1/feature.yaml
+      features/payment-confirmed/v1/feature.yaml
     services/ledger/
       service.yaml
-      ledger.proto                     # gRPC
-      features/post-entry.yaml
+      contracts/v1/ledger.proto        # gRPC
+      features/post-entry/v1/feature.yaml
   libraries/shared/
     library.yaml
     functions/validate-uuid.yaml
@@ -178,7 +179,7 @@ version: 1.0.0
 name: Start a payment
 summary: A parent starts paying a fee; the provider gives back a checkout page.
 entry:
-  http: createPayment        # an operationId in ../api.openapi.yaml
+  http: createPayment        # an operationId in the service's contracts/v<n>/api.openapi.yaml
 processes:
   - group: Check the request          # optional: draws these steps in one numbered box
     steps:
@@ -434,7 +435,7 @@ uses:
 
 ## 4. Contracts
 
-Contracts sit in the service folder in their standard formats, so the code generators and linters you already use keep working on them.
+Contracts sit in the service's `contracts/v<n>/` folder, one folder per major line, in their standard formats and with their standard file names, so the code generators and linters you already use keep working on them. A service with one line needs nothing more; with several, each feature names its line with `contract: v<n>` (see [Versions](#7-versions)).
 
 | File | Format | Gives |
 |---|---|---|
@@ -544,9 +545,52 @@ Errors stop the build. Warnings are listed but do not stop it.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
-8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls, major for a changed entry or contract.
+8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
+
+## 7. Versions
+
+Features and contracts are kept as **major lines**, one folder each. Minor and patch changes edit a line in place, so the pull request shows a diff. A new folder is only for a breaking change that has to be served next to the old one while callers move.
+
+```
+services/student/
+  contracts/
+    v1/api.openapi.yaml       # info.version: 1.4.0 — registerStudent has deprecated: true
+    v2/api.openapi.yaml       # info.version: 2.0.0
+  features/register/
+    v1/feature.yaml           # version: 1.1.1   status: deprecated   sunset: 2027-06-30   contract: v1
+    v2/feature.yaml           # version: 2.0.0   status: current                          contract: v2
+```
+
+**Status.** Every feature has `status:`, one of `draft` (not served yet), `current` (what the bare address names), `live` (served next to current), `deprecated` (served, callers should move; may have `sunset: YYYY-MM-DD`) and `archived` (not served, kept as a record and left out of its service's diagram). Exactly one line is `current`. The folder `v<n>/` must hold a `version:` whose major is `n`; `v0/` is allowed for a design that has not been released.
+
+**Addresses.** The current line has the bare address (`student/student/register`). Any line can be named with `@v<n>` (`student/student/register@v1`), and a call pinned that way keeps reaching that line when another becomes current. Events follow their contract: `ev/x` is the newest line that declares it, `ev/x@v1` an older one.
+
+**Contract lines.** A feature names its line with `contract: v<n>`; it may leave it out only when the service has one line. A contract line has no status of its own: it is in use while a feature line that is not archived uses it. The feature's major and the contract's major are separate, so v2 of a contract can carry features still at v1.
+
+**What `check` enforces** (group *Versions*):
+- exactly one `current` line per feature, and the folder matching the major of `version:`
+- an existing `contract:` line, with a suggestion when it is wrong
+- no two served lines (not `draft`, not `archived`) on the same operation, rpc or channel of the same contract line
+- a `deprecated` line and its contract agree: the operation, rpc or channel carries `deprecated: true`, and nothing else does (warning)
+- `sunset` only on a deprecated line, and a warning once it has passed
+- a call to a deprecated line warns; a call to an archived line is an error
+- a contract line used only by archived lines (warning)
+- a file left in the old flat layout is an error that names its new place
+
+**Commands.**
+
+| Command | What it does |
+|---|---|
+| `npm run versions -- <feature> --major` | copies the current line to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft` |
+| `npm run versions -- <feature>@v<n> --status <status>` | sets one line's status; making a line current makes the old current line `live` |
+| `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
+| `npm run migrate-versions` | moves flat `features/<f>.yaml` and root contract files into version folders, once |
+
+**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. The copy commit may fail `check` until the second commit (a copied contract line serves the same operations), and that is expected. Then set the statuses: the new line `current`, the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract.
+
+**Reading versions.** The feature page lists every line under *Versions*, as a switcher. `npm run context -- <feature>[@v<n>]` names the line's status and every other line with the number of features that call it by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
 
 ## Reference
 

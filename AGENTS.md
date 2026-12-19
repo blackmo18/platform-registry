@@ -36,7 +36,11 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
+
+## Versions of features and contracts
+
+Each feature is a folder of major lines, `features/<f>/v<n>/feature.yaml`, and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <feature> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit. Exactly one line is `status: current`, and the bare address names it; `@v<n>` pins another. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
 
 ## Saved layouts
 

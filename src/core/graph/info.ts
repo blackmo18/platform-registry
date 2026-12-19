@@ -1,3 +1,4 @@
+import { lineName, versionText } from "../versions";
 import { freezeCommand } from "../commands";
 import { libraryOf, scopeOf, type Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
@@ -95,9 +96,11 @@ export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }
 export function featureInfo(m: Model, f: Feature): Info {
   const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
-    variant: "feature", title: f.name, description: f.summary, source: sourceOf(f),
+    variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f),
     rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ["Service", m.entities[f.service]?.name ?? f.service],
-      ["Version", f.version], ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
+      ["Version", versionText(f)], ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
+      ...((f.versions?.length ?? 0) > 1 ? [["Other lines", f.versions.filter((v) => v.address !== f.address).map((v) => `v${v.major} (${v.status})`).join(", ")] as [string, string]] : []),
+      ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
     action: { label: "Open feature tree", href: urlOf(f.address) },
   };
 }

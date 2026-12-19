@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Model } from "@/core/model/types";
+import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
 const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
@@ -31,6 +31,14 @@ describe("validation", () => {
   it("counts a call to another service's feature as a use of that service", async () => {
     const m = await loadVariant(async () => {});
     expect(m.diagnostics.filter((x) => x.message.includes("under uses"))).toEqual([]);
+  });
+
+  it("finds a call to a feature whose address sorts after the caller's", async () => {
+    // fees/… is linked before student/…; the call must not depend on that order.
+    const m = await loadVariant((dir) => replaceIn(dir, "platforms/fees/services/payments/features/create-payment/v1/feature.yaml", "to: student/student\n", "to: student/student/register\n"));
+    const step = (m.entities["fees/payments/create-payment"] as Feature).steps.find((st) => st.id === "check-student")!;
+    expect(step.calls[0].to).toBe("student/student/register");
+    expect(m.diagnostics.filter((d) => d.file.includes("create-payment") && d.severity === "error")).toEqual([]);
   });
 
   it("flags a deleted file every other file still refers to", async () => {

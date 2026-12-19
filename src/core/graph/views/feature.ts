@@ -1,3 +1,4 @@
+import { lineKey, lineName } from "../../versions";
 import { callVerb, consumedBy, emitsOf } from "../../model/effects";
 import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Model, Payload, Resource, Step } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
@@ -163,10 +164,10 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const focus: Record<string, string[]> = {};
   // The contract side always lights down to the feature. The Entry branch and its endpoint light every
   // contract box; one contract box lights only its own path.
-  const entryPath = [nodeId.feature(f.id), nodeId.api, nodeId.apiEndpoint];
+  const entryPath = [nodeId.feature(lineKey(f)), nodeId.api, nodeId.apiEndpoint];
   focus[nodeId.api] = focus[nodeId.apiEndpoint] = [...entryPath, ...contract.map((k) => k.id)];
   for (const k of contract) focus[k.id] = [...entryPath, k.id];
-  const spine = [nodeId.feature(f.id), nodeId.group("process"), nodeId.group("deps")];
+  const spine = [nodeId.feature(lineKey(f)), nodeId.group("process"), nodeId.group("deps")];
   // One card per dependency the steps use. Steps calling it draw one line each, labelled with the verb.
   const consumed = consumedBy(entry, m.entities);
   const verbOf = (st: Step, c: Call, t: Entity | null): string => {
@@ -342,7 +343,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     for (const fld of f[io]) aliases[`${io}:${fld.name}`] = io === "input" ? nodeId.inputFields : nodeId.outputFields;
 
   return {
-    root: { id: nodeId.feature(f.id), data: { variant: "feature", label: f.name, sub: subOf(f), big: true, info: featureInfo(m, f) } },
+    root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, info: featureInfo(m, f) } },
     left,
     process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets },
     aliases,

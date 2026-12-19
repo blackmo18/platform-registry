@@ -1,4 +1,5 @@
-import { addr, kindOf, platformOf, scopeOf, type Address } from "./address";
+import { lineKey, lineName, versionText } from "./versions";
+import { addr, kindOf, platformOf, scopeOf, withoutVersion, type Address } from "./address";
 import { nodeId } from "./graph/ids";
 import { entryLine, featureInfo, functionInfo, isServiceOnly, libraryInfo, platformInfo, serviceInfo, sourceOf } from "./graph/info";
 import type { Graph, Info } from "./graph/types";
@@ -75,9 +76,15 @@ const serviceCard = (m: Model, s: Service, viewer: { platform?: string }): SideC
   key: s.address, title: s.name, sub: `${s.code ?? s.id} · ${s.facing === "client" ? "client-facing" : "internal"}`, select: nodeId.service(s.address), info: serviceInfo(m, s, viewer),
 });
 const featureCard = (m: Model, f: Feature): SideCard => ({
-  key: f.address, title: f.name, sub: entryLine(f.entry), href: urlOf(f.address), hover: nodeId.feature(f.id),
+  key: f.address, title: lineName(f), sub: f.status === "current" ? entryLine(f.entry) : `${entryLine(f.entry)} · ${f.status}`, href: urlOf(f.address), hover: nodeId.feature(lineKey(f)),
   info: { ...featureInfo(m, f) },
 });
+/** The version switcher: every line of the feature, archived ones too, this one marked. */
+const versionCards = (m: Model, f: Feature): SideCard[] =>
+  f.versions.map((v) => {
+    const line = m.entities[v.address] as Feature;
+    return { key: v.address, title: `v${v.major}${v.address === f.address ? " (this page)" : ""}`, sub: versionText(v), href: urlOf(v.address), info: featureInfo(m, line) };
+  });
 const functionCard = (m: Model, fn: FunctionEntity): SideCard => ({
   key: fn.address, title: fn.name, sub: `${fn.visibility} ${fn.type}${fn.essential ? " · essential" : ""}`, href: urlOf(fn.address), star: fn.essential, info: functionInfo(m, fn),
 });
@@ -137,7 +144,10 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
       return {
         view: "feature", key: f.address, crumbs: crumbsFor(m, [m.entities[f.platform], s, f]), hint: HINTS.feature, legend: LEGENDS.feature, tree: featureSpec(m, f),
         overview: { ...featureInfo(m, f), action: undefined },
-        lists: [{ title: "Other features", cards: s.features.filter((a) => a !== f.address).map((a) => featureCard(m, m.entities[a] as Feature)) }],
+        lists: [
+          ...(f.versions.length > 1 ? [{ title: `Versions (${f.versions.length})`, cards: versionCards(m, f) }] : []),
+          { title: "Other features", cards: s.features.filter((a) => a !== f.address && withoutVersion(a) !== withoutVersion(f.address)).map((a) => featureCard(m, m.entities[a] as Feature)) },
+        ],
       };
     }
     case "function": {

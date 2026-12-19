@@ -494,6 +494,9 @@ export function link(files: ParsedFile[]): Model {
   // Features: entry point, steps and calls.
   const usedEntries = new Set<string>();
   const lineUsers = new Map<string, Status[]>(); // contract line → the status of each feature version in it
+  // Every feature is known before any call is resolved, so a call to a feature that is linked later is found.
+  for (const f of of("feature"))
+    entities[f.address] = { address: f.address, kind: "feature", platform: platformOf(f.address)!, service: serviceOf(f.address)! } as Feature;
   for (const f of of("feature")) {
     const d = f.doc as FeatureDoc;
     const service = serviceOf(f.address)!;
@@ -752,7 +755,8 @@ function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string,
     // Two served versions on one entry would draw two behaviours for the same endpoint, rpc or channel.
     const served = new Map<string, Feature>();
     for (const f of list) {
-      if (f.status === "archived" || f.entry.missing) continue;
+      // A draft is not served yet (a fresh --major copy shares its entry until changed); archived no longer is.
+      if (f.status === "archived" || f.status === "draft" || f.entry.missing) continue;
       const key = f.entry.event ?? `${f.entry.line ?? ""}#${f.entry.protocol}#${f.entry.ref}`;
       const before = served.get(key);
       if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}.`, hint: "Each served version needs its own operation, rpc or channel: give this one its own in a new contract line (contract: v<n>), or archive the older version." });

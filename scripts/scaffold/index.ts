@@ -90,8 +90,9 @@ function createContract(ws: Workspace, kind: "asyncapi" | "proto", address: stri
   const p = address.split("/");
   if (p.length !== (kind === "asyncapi" ? 2 : 3) || !p.every((x) => ID_PATTERN.test(x)))
     throw new ScaffoldError(kind === "asyncapi" ? "Usage: npm run new -- asyncapi <platform>/<service>" : "Usage: npm run new -- proto <platform>/<service>/<file-name>");
-  const rel = `${contractDirOf(ws, `platforms/${p[0]}/services/${p[1]}`)}/${kind === "asyncapi" ? "asyncapi.yaml" : `${p[2]}.proto`}`;
-  ws.create(rel, kind === "asyncapi" ? asyncApiSkeleton(`${p[0]}/${p[1]}`) : protoSkeleton(p[2]));
+  const dir = contractDirOf(ws, `platforms/${p[0]}/services/${p[1]}`);
+  const rel = `${dir}/${kind === "asyncapi" ? "asyncapi.yaml" : `${p[2]}.proto`}`;
+  ws.create(rel, kind === "asyncapi" ? asyncApiSkeleton(`${p[0]}/${p[1]}`, dir) : protoSkeleton(p[2], dir));
 }
 
 async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOptions) {
