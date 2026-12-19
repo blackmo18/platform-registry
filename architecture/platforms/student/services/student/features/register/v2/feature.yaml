@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 2.0.0
+version: 2.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -85,6 +85,7 @@ processes:
           - to: school/schools
             sends: "GET /schools/{id} · { id: schoolId }"
             gets: School { id, name, address } | 404
+            effect: read
       - id: build-record
         kind: transform
         label: Build record

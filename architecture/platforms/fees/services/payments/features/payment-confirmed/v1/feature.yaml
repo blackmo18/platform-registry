@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: payment-confirmed
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Record confirmed payment
 summary: The provider confirms a payment; it is posted to the ledger and announced on Kafka.
@@ -43,6 +43,7 @@ processes:
       - to: fees/ledger/post-entry
         sends: Ledger.PostEntry { paymentId, studentId, amount }
         gets: PostEntryResponse { entryId }
+        effect: create
   - id: publish-recorded
     kind: messaging
     label: Publish payment-recorded

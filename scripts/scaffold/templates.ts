@@ -54,6 +54,8 @@ const PROCESS_TEMPLATE =
   "    #     pass: [ValidRequest]\n" +
   "    # calls:\n" +
   "    #   - to: get-additional-data  # a group below: it runs like a function, then this step goes on\n" +
+  "    #   - to: <platform>/<service>   # another service or an outside system: say what the call does there\n" +
+  "    #     effect: read               # create · update · delete (listed in Side effects) · read\n" +
   "  # A group works like a function: in: is what it takes, out: what it returns to the step that calls it.\n" +
   "  # final: true lets npm run export copy it to a function.\n" +
   "  # - group: Get additional data\n" +

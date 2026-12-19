@@ -1,6 +1,6 @@
 import type { Address } from "./address";
 import { isDefaultLine, loadedBy } from "./versions";
-import { callVerb, consumedBy } from "./model/effects";
+import { callVerb, consumedBy, needsEffect } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
 
 /**
@@ -32,7 +32,7 @@ export interface Brief {
   diagnostics: Diagnostic[];
 }
 
-export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "delivery";
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "delivery";
 export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers";
 
 /** HTTP error statuses written in prose: 400–599. */
@@ -140,6 +140,13 @@ export function featureBrief(m: Model, address: Address): Brief {
     }
 
   const outcome = f.outcome ?? [];
+  // A change made in another service or outside system can't be rolled back with the feature's own data.
+  for (const e of f.emits) {
+    const t = m.entities[e.to] as Entity | undefined;
+    if (!t || !needsEffect(t) || e.effect === "publish") continue;
+    const at = [...new Set(e.calls.map((c) => c.step))];
+    scenarios.push({ kind: "remote-change", text: `It ${e.label} at ${at.join(", ")}: check that a timeout or retry of that call doesn't ${e.effect} twice there, and say whether the change is undone when a later step fails.`, at: at[0] });
+  }
   for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
   if (f.entry.repeats && !outcome.some(([k]) => /idempot/i.test(k)))
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });
@@ -150,7 +157,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   // Some formats (.proto) cannot declare errors; then the steps should say how it fails.
   if (f.entry.reply === "response" && !f.entry.errors.length && !f.steps.some((st) => FAILURE_WORDS.test(proseOf(st))))
     gaps.push({ kind: "no-errors", text: "Neither the contract nor any step says how it can fail, so callers are told nothing can." });
-  const writes = f.emits.filter((e) => e.effect === "write");
+  const writes = f.emits.filter((e) => e.effect !== "publish");
   const publishes = f.emits.filter((e) => e.effect === "publish");
   const atomic = f.steps.some((st) => ATOMIC_WORDS.test(proseOf(st)));
   // A cache write that is lost is refilled; a database row without its event (or the reverse) is not.

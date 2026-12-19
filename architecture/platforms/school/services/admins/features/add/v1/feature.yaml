@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: add
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Add school admin
 summary: Adds an admin to a school after checking the caller and the school.
@@ -22,6 +22,7 @@ processes:
       - to: identity/auth
         sends: POST /introspect · { token }
         gets: "{ active, sub, roles }"
+        effect: read
   - id: validate-input
     kind: validation
     label: Validate input
@@ -45,6 +46,7 @@ processes:
       - to: schools
         sends: "GET /schools/{id} · { id: schoolId }"
         gets: School | 404
+        effect: read
   - id: build-admin
     kind: transform
     label: Build admin

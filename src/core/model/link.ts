@@ -3,7 +3,7 @@ import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
-import { emitsOf, guessEffect } from "./effects";
+import { emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
@@ -484,6 +484,17 @@ export function link(files: ParsedFile[]): Model {
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
+        // Whether a call changes something in another service or outside system can't be told from the target,
+        // so it is written, and the feature's Side effects can list it (review 3.2). An archived line is a record.
+        const target = r.to ? entities[r.to] : undefined;
+        if (target && !c.effect && needsEffect(target) && (f.doc as { status?: string }).status !== "archived") {
+          const guess = looksLike({ sends: c.sends } as Call);
+          report({
+            ...at, severity: "warning", group: "Consistency",
+            message: `Step "${st.id}" calls ${"name" in target ? target.name : r.to} without saying what it does there, so Side effects can't tell whether it changes anything.`,
+            hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${c.sends ? ` "${c.sends}" looks like ${guess}.` : ""}`,
+          });
+        }
         return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, missing: r.missing, line: at.line };
       });
       return {

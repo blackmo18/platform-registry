@@ -268,11 +268,11 @@ describe("views", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     expect(g.nodes.filter((n) => n.id === "uses:student/res/student-db")).toHaveLength(1);
     const lines = g.edges.filter((e) => e.target === "uses:student/res/student-db");
-    expect(lines.map((e) => [e.source, e.label, e.quiet])).toEqual([["process:check-duplicate", "read", true], ["process:save-student", "write", true]]);
+    expect(lines.map((e) => [e.source, e.label, e.quiet])).toEqual([["process:check-duplicate", "read", true], ["process:save-student", "create", true]]);
     expect(g.nodes.filter((n) => n.id.startsWith("uses:")).every((n) => !n.data.io)).toBe(true);
     const db = g.nodes.find((n) => n.id === "uses:student/res/student-db")!;
     expect(db.data.sub).toContain("steps 2, 6");
-    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["6", "write"]]);
+    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["6", "create"]]);
     expect(g.focus!["uses:student/res/student-db"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student"]));
     expect(g.aliases?.["call:save-student:student-db"]).toBe("uses:student/res/student-db");
   });

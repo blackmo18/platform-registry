@@ -108,7 +108,7 @@ describe("versions", () => {
   });
 
   it("wants the folder to match the major of version:", async () => {
-    const m = await loadVariant((dir) => replaceIn(dir, V1, "version: 1.1.1", "version: 3.0.0"));
+    const m = await loadVariant((dir) => replaceIn(dir, V1, "version: 1.1.2", "version: 3.0.0"));
     expect(messages(m).join("\n")).toMatch(/version is 3\.0\.0, but the folder v1\/ holds the 1\.x\.y line/);
   });
 
@@ -192,7 +192,7 @@ describe("versions", () => {
     const m = await loadVariant(async () => {});
     const md = briefMarkdown(featureBrief(m, "student/student/register@v1"));
     expect(md).toMatch(/- Status: deprecated until 2027-06-30/);
-    expect(md).toMatch(/`student\/student\/register` 2\.0\.0 default/);
+    expect(md).toMatch(/`student\/student\/register` 2\.0\.1 default/);
     expect(md).toMatch(/- Default line named in: `architecture\/platforms\/student\/services\/student\/service\.yaml → features\.register`/);
     const pinned = await loadVariant((dir) => replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v1\n"));
     expect(featureBrief(pinned, "student/student/register@v1").gaps.map((g) => g.kind)).toContain("deprecated-has-callers");
