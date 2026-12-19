@@ -533,10 +533,10 @@ test("queues and topics show the broker they run on", async ({ page }) => {
 
 test.describe("a one-way entry shows its Outcome and Side effects instead of a response", () => {
   for (const [url, outcome, emit] of [
-    ["/platform/school/service/roster/feature/sync-student", "roster-dlq", "writes Roster DB"],
-    ["/platform/student/service/reporting/feature/rollup", "Idempotency", "writes"],
-    ["/platform/student/service/reporting/feature/nightly-summary", "skip this run", "writes"],
-    ["/platform/school/service/schools/feature/school-updated", "202 Accepted", "writes School DB"],
+    ["/platform/school/service/roster/feature/sync-student", "roster-dlq", "updates Roster DB"],
+    ["/platform/student/service/reporting/feature/rollup", "Idempotency", "updates Reporting DB"],
+    ["/platform/student/service/reporting/feature/nightly-summary", "skip this run", "creates in Reporting DB"],
+    ["/platform/school/service/schools/feature/school-updated", "202 Accepted", "updates School DB"],
   ]) {
     test(url.split("/").pop()!, async ({ page }) => {
       const errors = watchErrors(page);
@@ -686,7 +686,7 @@ test("a dependency used by two steps is one card, and lighting it shows what eac
   await expect(selected(page)).toHaveAttribute("data-node-id", "uses:student/res/student-db");
   await expect(node(page, "process:check-duplicate")).toHaveClass(/near/);
   await expect(node(page, "process:save-student")).toHaveClass(/near/);
-  await expect(page.locator(".fel.lit", { hasText: /^write$/ })).toBeVisible();
+  await expect(page.locator(".fel.lit", { hasText: /^create$/ })).toBeVisible();
   await expect(page.locator(".fel.lit", { hasText: /^read$/ })).toBeVisible();
   // The card is as wide as the column the layout keeps for it.
   expect((await node(page, "uses:student/res/student-db").boundingBox())!.width).toBeGreaterThan((await node(page, "process:save-student").boundingBox())!.width);
@@ -696,7 +696,7 @@ test("a feature with several lines lists them, and each line has its own page", 
   await page.goto("/platform/student/service/student/feature/register");
   const versions = page.locator("section").filter({ has: page.getByRole("heading", { name: "Versions (2)" }) });
   await expect(versions.locator(".xm strong")).toHaveText(["v1", "v2 (this page)"]);
-  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.1 · deprecated until 2027-06-30");
+  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.2 · deprecated until 2027-06-30");
   // The other lines are not "other features".
   const others = page.locator("section").filter({ has: page.getByRole("heading", { name: "Other features" }) });
   await expect(others.getByText("Register student", { exact: false })).toHaveCount(0);

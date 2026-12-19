@@ -80,6 +80,7 @@ Turn each **What to check** item into a scenario. They are prompts, not a full l
 | `rule` | Boundary tests: just inside, just outside. |
 | `branch` | One test per `when`, and one for "none applies". |
 | `call-outcome` | One test per answer of a dependency, with that dependency stubbed. |
+| `remote-change` | A timeout or retry of the call does not create (update, delete) twice in the other system, and a later failure undoes the change or leaves it on purpose. |
 | `delivery` | Redelivery with the same idempotency key changes nothing; after the last retry the message reaches the dead-letter queue. |
 
 Then look at what the brief does **not** list. It cannot know about authorization beyond the contract's `x-auth`, concurrency, data limits, performance, or anything nobody wrote down. Those are on the reviewer.
@@ -100,5 +101,5 @@ Scenario: a school the School Directory does not know
 
 - Run the brief for each changed feature on both branches and compare them. Every new gap, removed scenario or new caller is worth a comment.
 - Check that **Called by** is complete. A caller that calls the service without naming the feature is shown with a warning: it may or may not be affected.
-- Do not read **Side effects** as complete. It lists writes to a database or cache and publishes only. A POST to another service or an outside system, such as creating a payment at the provider, is not listed.
+- Read **Side effects** together with the `effect:` lines in the diff. A call to another service or an outside system is listed only by what its `effect:` says, so an `effect: read` on a call that changes something hides it. `check` warns only when `effect:` is missing, not when it is wrong.
 - `check` passing says the files are well formed. It does not say the design is right.

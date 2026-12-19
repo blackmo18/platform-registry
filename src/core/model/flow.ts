@@ -159,7 +159,7 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     let got: Avail = new Set();
     for (const call of s.calls ?? []) {
       const g = call.group ? groupOf.get(call.group) : undefined;
-      if (g && call.effect !== "publish" && call.effect !== "write") got = join(got, g.out.names ?? (g.out.text ? "any" : []));
+      if (g && (!call.effect || call.effect === "read")) got = join(got, g.out.names ?? (g.out.text ? "any" : []));
     }
     return got;
   }
@@ -301,11 +301,11 @@ export function checkFlow(c: FlowContext, flow: Link[]) {
     for (const name of n.out.names) if (!used.has(name)) report({ ...at(id, "out"), severity: "warning", message: `${label(id)} hands on ${name}, which nothing after it takes in.`, hint: "Add it to a later in:, or drop it from out:." });
   }
 
-  // A group called with nothing coming back (publish or write) while it has an out: nobody gets it.
+  // A group called with nothing coming back (any effect but read) while it has an out: nobody gets it.
   for (const st of steps)
     st.calls.forEach((call, j) => {
       const g = call.group ? groupOf.get(call.group) : undefined;
-      if (g?.out.names?.length && (call.effect === "publish" || call.effect === "write"))
+      if (g?.out.names?.length && call.effect && call.effect !== "read")
         report({ ...at(st.id, "calls", j), severity: "warning", message: `step "${st.id}" calls group "${g.id}" with effect ${call.effect}, so nothing comes back, but the group hands on ${g.out.names.join(", ")}.`, hint: "Drop effect: to get its out back, or drop the out from the group." });
     });
 }

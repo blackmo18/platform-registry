@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 1.1.1
+version: 1.1.2
 status: deprecated       # draft · current · live · deprecated · archived
 sunset: 2027-06-30       # served until then for callers still on contract v1
 contract: v1
@@ -86,6 +86,7 @@ processes:
           - to: school/schools
             sends: "GET /schools/{id} · { id: schoolId }"
             gets: School { id, name, address } | 404
+            effect: read
       - id: build-record
         kind: transform
         label: Build record
