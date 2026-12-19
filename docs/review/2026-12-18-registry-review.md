@@ -51,6 +51,8 @@ These questions come up in every design review and have no key to answer them, s
 
 Fix: warn when a bare id resolves to one kind while another kind with the same id exists (2.3).
 
+**Fixed (2026-12-19).** `check` now warns at every bare reference that fits more than one thing, names each match and how to write it (`res/schools` or `school/schools`), and keeps reading it as the first. With the database above added, it warns at all four places that say `schools`: the Roster and Admins services and two of their features, not only the one first found. The sample had seven such references already, every one a queue named after its channel (`roster-inbox`, `notify-inbox`, `email-jobs`, `sms-jobs`); they now say `res/…`, and the scaffolder writes `res/…` too.
+
 ### 3.2 "Side effects" looks complete and is not
 
 It lists database and cache writes and publishes. A POST to another service or an outside system is left out by design. `fees/payments/create-payment` shows one side effect, "writes Payments DB", and not the payment intent it creates at the provider, the one effect that involves money. A reviewer asking "what does this change?" gets a confident, short and wrong answer.
@@ -148,7 +150,7 @@ With the new gaps, six features reply without saying how they can fail: `fees/le
 ### 7.4 Next steps, updated
 
 1. ~~Fix 7.1.1 (box overlap in a pinned lane).~~ Done. It is a wrong diagram, and the fix is contained in `applyPins`.
-2. Warn on ambiguous bare references (3.1), and on bare references that move when a version is promoted (8.3).
+2. ~~Warn on ambiguous bare references (3.1), and on bare references that move when a version is promoted (8.3).~~ Done.
 3. Decide 7.2: template text in `check`, or brief only.
 4. Decide 7.1.2: home-page saving.
 5. Then the earlier list: model diff for pull requests, Side effects wording, lists for `in`/`out`, CI, `code:` pointers.
@@ -178,7 +180,7 @@ This also answers **1.3** (no status per feature), for features. **3.5** stays o
 
 ### 8.3 Open points
 
-- **Versioning does not fix 3.1, and adds a similar case.** Making v2 current moves every bare reference from v1 to v2 at once, the same "one file changes what others point at" problem. `npm run versions -- <f>@v2 --status current` should list the unpinned callers that move and ask before it changes anything. Proposed with the 3.1 warning.
+- ~~**Versioning does not fix 3.1, and adds a similar case.**~~ Fixed (2026-12-19): `npm run versions -- <f>@v<n> --status current` lists every call that names the feature without `@v<n>` and stops. `--yes` lets them move; `--pin` adds `@v<old>` to each, so the pull request shows which callers stay behind.
 - **Releasing a v0 line is a manual rename** (`v0/` to `v1/`, version to 1.0.0). A `npm run versions -- <f> --release` would do it in one step.
 - **An unchanged copy of a contract line fails `check`** until the change goes in, because features without `contract:` then see two lines. That is intended (the copy is its own commit, then the change), but a reviewer of the copy commit alone sees errors.
 - **Phase 2 and 3 are not built:** resources, clients and libraries still have one file each.

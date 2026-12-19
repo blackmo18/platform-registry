@@ -40,7 +40,11 @@ A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `m
 
 ## Versions of features and contracts
 
-Each feature is a folder of major lines, `features/<f>/v<n>/feature.yaml`, and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <feature> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit. Exactly one line is `status: current`, and the bare address names it; `@v<n>` pins another. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
+Each feature is a folder of major lines, `features/<f>/v<n>/feature.yaml`, and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <feature> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit. Exactly one line is `status: current`, and the bare address names it; `@v<n>` pins another. When `--status current` lists calls that would move, ask the person whether they move (`--yes`) or stay (`--pin`); never pick for them.
+
+## Short references
+
+A bare id (`schools`) is looked up in several places. When `check` warns that it could mean more than one thing, write the explicit form it suggests (`res/schools`, `ev/x`, `fn/x` or the full address). Write the explicit form from the start for a queue named after its channel. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
 
 ## Saved layouts
 

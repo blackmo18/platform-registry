@@ -121,7 +121,7 @@ Every reference between files is an address. Addresses are also the app's URLs: 
 
 Inside a platform you may write less:
 
-- `payments-db` is a bare id. It is looked up as a resource (the service's own, then the platform's), then a function or event of the current service, then a service of the platform, then a platform.
+- `payments-db` is a bare id. It is looked up as a resource (the service's own, then the platform's), then a function or event of the current service, then a service of the platform, then a platform. When it fits more than one of these, `check` warns and names each with its explicit form, because adding a file could otherwise change what it means. A queue named after the channel it carries is the usual case: write `res/roster-inbox` for the queue and `ev/roster-inbox` for the channel.
 - `fn/x` and `ev/x` mean the current service's function or event.
 - `res/x` and `lib/l/fn` look in the nearest level first: the current service, then its platform, then (libraries only) the global `libraries/` folder.
 - Anything in another platform needs the full address, for example `student/student` or `fees/res/payment-events`.
@@ -535,6 +535,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
+- A bare id that fits more than one thing, for example `schools` once both the Schools Service and a `schools` database exist. It names every match and how to write each (`res/schools`, `school/schools`), and goes on reading it as the first.
 
 ### Conventions (not checked, but follow them)
 
@@ -584,11 +585,11 @@ services/student/
 | Command | What it does |
 |---|---|
 | `npm run versions -- <feature> --major` | copies the current line to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft` |
-| `npm run versions -- <feature>@v<n> --status <status>` | sets one line's status; making a line current makes the old current line `live` |
+| `npm run versions -- <feature>@v<n> --status <status>` | sets one line's status; making a line current makes the old current line `live`. Calls that name the feature without `@v<n>` would move to the new line, so the command lists them and stops: add `--yes` to let them move, or `--pin` to add `@v<old>` to each |
 | `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
 | `npm run migrate-versions` | moves flat `features/<f>.yaml` and root contract files into version folders, once |
 
-**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. The copy commit may fail `check` until the second commit (a copied contract line serves the same operations), and that is expected. Then set the statuses: the new line `current`, the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract.
+**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. The copy commit may fail `check` until the second commit (a copied contract line serves the same operations), and that is expected. Then set the statuses: the new line `current`, the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract. Making the new line current lists every call that would move with it; decide for each whether it moves (`--yes`) or stays on the old line (`--pin`), so the pull request shows that decision.
 
 **Reading versions.** The feature page lists every line under *Versions*, as a switcher. `npm run context -- <feature>[@v<n>]` names the line's status and every other line with the number of features that call it by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
 

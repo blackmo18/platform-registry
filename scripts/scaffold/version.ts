@@ -12,7 +12,51 @@ export interface VersionOptions {
   contract?: boolean;
   /** Set one line's status; making it current makes the old current line live. */
   status?: string;
+  /** With status current: calls to pin to the line that stops being current, from movingCalls. */
+  pin?: MovingCall[];
   dryRun?: boolean;
+}
+
+/** A call that names a feature by its bare address, so it moves when another line becomes current. */
+export interface MovingCall {
+  file: string;
+  line: number;
+  ref: string;
+  from: string;
+  step: string;
+}
+
+/**
+ * The calls that would move if `address` (`p/s/f@v<n>`) became current: every step that calls the
+ * feature by its bare address. Calls pinned with @v<n> stay where they are. Empty when that line is
+ * already current.
+ */
+export async function movingCalls(root: string, address: string): Promise<{ from: number | null; calls: MovingCall[] }> {
+  const { ArchitectureLoader } = await import("../../src/core/model/load");
+  const { model } = await new ArchitectureLoader(root).load();
+  const bare = withoutVersion(address);
+  const current = model.entities[bare] as { kind: string; major?: number } | undefined;
+  if (current?.kind !== "feature" || current.major === versionOf(address)) return { from: current?.major ?? null, calls: [] };
+  const calls: MovingCall[] = [];
+  for (const e of Object.values(model.entities)) {
+    if (e.kind !== "feature" && e.kind !== "function") continue;
+    for (const st of (e as { steps: { id: string; calls: { to: string | null; ref: string; line: number }[] }[] }).steps)
+      for (const c of st.calls)
+        if (c.to === bare && versionOf(c.ref) === null) calls.push({ file: e.source.file, line: c.line, ref: c.ref, from: e.address, step: st.id });
+  }
+  return { from: current.major ?? null, calls };
+}
+
+/** Adds @v<major> to the reference written on each call's line. */
+function pinCalls(ws: Workspace, calls: MovingCall[], major: number) {
+  for (const c of calls) {
+    const lines = ws.read(c.file).split("\n");
+    const i = c.line - 1;
+    const at = lines[i]?.indexOf(c.ref) ?? -1;
+    if (at < 0) throw new ScaffoldError(`architecture/${c.file}:${c.line} no longer says ${c.ref}; run the command again.`);
+    lines[i] = `${lines[i].slice(0, at)}${c.ref}@v${major}${lines[i].slice(at + c.ref.length)}`;
+    ws.update(c.file, lines.join("\n"));
+  }
 }
 
 const lineOf = (dir: string) => Number(/^v(\d+)$/.exec(dir)?.[1] ?? NaN);
@@ -81,7 +125,13 @@ export function version(o: VersionOptions): Change[] {
   if (!target) throw new ScaffoldError(`${o.address} names no line. Lines: ${lines.map((l) => `v${l.n} (${l.status})`).join(", ")}.`);
   ws.update(target.file, setStatus(target.text, status));
   // One line is current: the one that was becomes live.
-  if (status === "current")
-    for (const l of lines) if (l !== target && l.status === "current") ws.update(l.file, setStatus(l.text, "live"));
+  if (status === "current") {
+    const old = lines.find((l) => l !== target && l.status === "current");
+    if (old) ws.update(old.file, setStatus(old.text, "live"));
+    if (o.pin?.length) {
+      if (!old) throw new ScaffoldError(`No other line of ${withoutVersion(o.address)} is current, so there is nothing to pin calls to.`);
+      pinCalls(ws, o.pin, old.n);
+    }
+  }
   return ws.commit(!!o.dryRun);
 }

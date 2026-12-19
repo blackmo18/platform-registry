@@ -228,9 +228,27 @@ export function link(files: ParsedFile[]): Model {
     } satisfies FunctionEntity;
   }
 
+  /** The shortest reference that names one thing: res/x, ev/x, fn/x, or the full address. */
+  const explicitRef = (a: Address, kind: EntityKind, v: number | null) => {
+    const id = withoutVersion(a).split("/").pop()!;
+    const short = kind === "resource" ? `res/${id}` : kind === "event" ? `ev/${id}` : kind === "function" && a.includes("/fn/") ? `fn/${id}` : withoutVersion(a);
+    return v !== null ? withVersion(short, v) : short;
+  };
+
   // ---- 2. Reference resolution, shared by every kind of reference ----
   const resolve = (ref: string, scope: RefScope, allowed: EntityKind[], at: { file: string; line: number; col: number }, what: string): { to: Address | null; targetKind?: EntityKind; missing?: Missing } => {
     const list = candidates(ref, scope);
+    // A short reference that fits more than one thing would silently change meaning when a file is added
+    // (review 3.1): name every match and ask for the full address. The first match is still used.
+    if (!withoutVersion(ref).includes("/")) {
+      const fits = [...new Set(list.map(canonical))].filter((c) => entities[c] && (allowed as string[]).includes(entities[c].kind));
+      if (fits.length > 1)
+        report({
+          ...at, severity: "warning", group: "Consistency",
+          message: `${what} "${ref}" could mean ${fits.map((c) => `${c} (${entities[c].kind})`).join(" or ")}. It is read as ${fits[0]}.`,
+          hint: `Say which one: ${fits.map((c) => `"${explicitRef(c, entities[c].kind, versionOf(ref))}"`).join(" or ")}.`,
+        });
+    }
     for (const c of list.map(canonical)) {
       const hit = entities[c];
       if (hit && (allowed as string[]).includes(hit.kind)) return { to: c, targetKind: hit.kind };

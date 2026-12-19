@@ -65,7 +65,8 @@ async function consume(kind: Kind, ref: string, ctx: EntryContext): Promise<Entr
   }
   const carriers = all.filter((e): e is Resource => e.kind === "resource" && e.events.includes(address));
   const carrier = carriers.find((r) => r.type === kind) ?? carriers[0];
-  if (carrier) uses(ctx, carrier.address.startsWith(`${ctx.platform}/`) ? carrier.id : carrier.address);
+  // res/<id>, not the bare id: a queue is often named after the channel it carries, and a bare id would fit both.
+  if (carrier) uses(ctx, carrier.address.startsWith(`${ctx.platform}/`) ? `res/${carrier.id}` : carrier.address);
   const key = event.fields[0]?.name;
   return { entry: { message: address }, outcome: { ack: "on-success", retry: RETRY, ...(key ? { idempotency: key } : {}) }, processes: PROCESSES };
 }
@@ -81,7 +82,7 @@ const messageEntry = (kind: Kind) => async (detail: string | undefined, ctx: Ent
   const resource = `${ctx.feature}-${kind}`;
   addResource(ctx, resource, kind, broker, `messages for ${ctx.feature}`, [channel]);
   if (kind === "queue") addResource(ctx, `${ctx.feature}-dlq`, "queue", broker, `messages ${ctx.feature} could not handle`);
-  uses(ctx, resource);
+  uses(ctx, `res/${resource}`);
   return {
     entry: { message: channel },
     outcome: { ack: "on-success", retry: RETRY, ...(kind === "queue" ? { "dead-letter": `res/${ctx.feature}-dlq` } : {}), idempotency: "id" },

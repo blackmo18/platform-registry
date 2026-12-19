@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: service
 id: roster
-version: 1.1.0
+version: 1.1.1
 name: Students Service
 code: SVC-SCH-STU
 facing: client
@@ -15,5 +15,5 @@ uses:
     how: read / write
   - to: schools
     how: check school exists
-  - to: roster-inbox
+  - to: res/roster-inbox
     how: consume student changes

@@ -7,7 +7,7 @@ import { briefMarkdown, featureBrief } from "@/core/context";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, Model, Service } from "@/core/model/types";
 import { migrateVersions } from "../../scripts/migrate-versions";
-import { version } from "../../scripts/scaffold/version";
+import { movingCalls, version } from "../../scripts/scaffold/version";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REG = "platforms/student/services/student/features/register";
@@ -169,6 +169,39 @@ describe("versions", () => {
       const after = await load(dir);
       expect((after.entities["student/student/register"] as Feature).major).toBe(3);
     });
+  });
+
+  it("lists the calls that move when another line becomes current, and can pin them to the old line", async () => {
+    await inCopy(
+      async (dir) => {
+        await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register\n");
+        version({ root: dir, address: "student/student/register", major: true });
+      },
+      async (dir) => {
+        const { from, calls } = await movingCalls(dir, "student/student/register@v3");
+        expect(from).toBe(2);
+        expect(calls).toEqual([{ file: PAY, line: 34, ref: "student/student/register", from: "fees/payments/create-payment", step: "check-student" }]);
+        // The line that is already current moves nothing.
+        expect((await movingCalls(dir, "student/student/register@v2")).calls).toEqual([]);
+
+        version({ root: dir, address: "student/student/register@v3", status: "current", pin: calls });
+        expect(await readFile(path.join(dir, PAY), "utf8")).toMatch(/^ {10}- to: student\/student\/register@v2$/m);
+        expect((await movingCalls(dir, "student/student/register@v2")).calls).toEqual([]);
+        const m = await load(dir);
+        const step = (m.entities["fees/payments/create-payment"] as Feature).steps.find((st) => st.id === "check-student")!;
+        expect(step.calls[0].to).toBe("student/student/register@v2");
+      },
+    );
+  });
+
+  it("does not count a call already pinned to a line as moving", async () => {
+    await inCopy(
+      async (dir) => {
+        await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v2\n");
+        version({ root: dir, address: "student/student/register", major: true });
+      },
+      async (dir) => expect((await movingCalls(dir, "student/student/register@v3")).calls).toEqual([]),
+    );
   });
 
   it("migrates once: running it on the migrated sample moves nothing", async () => {

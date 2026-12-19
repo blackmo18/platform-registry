@@ -33,6 +33,42 @@ describe("validation", () => {
     expect(m.diagnostics.filter((x) => x.message.includes("under uses"))).toEqual([]);
   });
 
+  describe("a short reference that fits more than one thing (review 3.1)", () => {
+    const addSchoolsDb = (dir: string) =>
+      writeFile(path.join(dir, "platforms/school/resources/schools.yaml"), "apiVersion: registry/v1\nkind: resource\nid: schools\nversion: 1.0.0\nname: Schools DB\ntype: database\n");
+    const ambiguous = (m: Model) => m.diagnostics.filter((d) => /could mean/.test(d.message));
+
+    // Every short "schools" in the School platform: two services and two of their features.
+    const REFS = [
+      "platforms/school/services/admins/features/add/v1/feature.yaml",
+      "platforms/school/services/admins/service.yaml",
+      "platforms/school/services/roster/features/enroll/v1/feature.yaml",
+      "platforms/school/services/roster/service.yaml",
+    ];
+
+    it("warns at each reference when a new file gives it a second meaning, naming both and how to say each", async () => {
+      const m = await loadVariant(addSchoolsDb);
+      expect(ambiguous(m).map((d) => d.file).sort()).toEqual(REFS);
+      const d = ambiguous(m).find((x) => x.file === "platforms/school/services/roster/service.yaml")!;
+      expect(d).toMatchObject({ severity: "warning", line: 16 });
+      expect(d.message).toBe('uses "schools" could mean school/res/schools (resource) or school/schools (service). It is read as school/res/schools.');
+      expect(d.hint).toBe('Say which one: "res/schools" or "school/schools".');
+    });
+
+    it("is quiet once each reference says which one", async () => {
+      const m = await loadVariant(async (dir) => {
+        await addSchoolsDb(dir);
+        for (const file of REFS) await replaceIn(dir, file, "to: schools\n", "to: school/schools\n");
+      });
+      expect(ambiguous(m)).toEqual([]);
+      expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    });
+
+    it("is quiet for a reference with one match, as in the sample", async () => {
+      expect(ambiguous(await loadVariant(async () => {}))).toEqual([]);
+    });
+  });
+
   it("finds a call to a feature whose address sorts after the caller's", async () => {
     // fees/… is linked before student/…; the call must not depend on that order.
     const m = await loadVariant((dir) => replaceIn(dir, "platforms/fees/services/payments/features/create-payment/v1/feature.yaml", "to: student/student\n", "to: student/student/register\n"));
