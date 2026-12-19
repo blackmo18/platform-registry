@@ -59,6 +59,8 @@ It lists database and cache writes and publishes. A POST to another service or a
 
 Fix: list calls to external resources and non-read calls to other services as a third kind, "calls", in the box, or title the box "Writes and publishes".
 
+**Fixed (2026-12-19).** A call to another service, a feature or an `external` resource now says what it does there with `effect:` (`create`, `update`, `delete`, `publish` or `read`), and `check` warns when it is missing, with a guess from `sends` in the hint. Every value but `read` is listed in Side effects, so create-payment now lists "creates in Payment provider". Database and cache calls are still guessed, and now say `create`, `update` or `delete` from the statement verb instead of "writes". The old `write` and `call` values are refused with a hint. The brief adds a prompt for each such remote change: what a timeout or retry does there, and whether it is undone when a later step fails. This also settles 2.5 for calls to services and outside systems; database calls are still guessed.
+
 ### 3.3 `check` passing is read as "the design is right"
 
 It means the files parse and connect. The brief added on this branch finds, in the samples, among others:
