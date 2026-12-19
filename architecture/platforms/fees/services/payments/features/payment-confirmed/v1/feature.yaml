@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: payment-confirmed
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Record confirmed payment
 summary: The provider confirms a payment; it is posted to the ledger and announced on Kafka.
 entry:

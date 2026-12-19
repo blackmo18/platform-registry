@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: finance-alert
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Alert finance team
 summary: When the nightly reconciliation finds a mismatch, emails the finance team.
 entry:

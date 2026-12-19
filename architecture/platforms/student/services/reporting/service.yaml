@@ -15,3 +15,6 @@ uses:
     how: consume student.registered
   - to: reporting-db
     how: upsert counts
+features:
+  nightly-summary: v1
+  rollup: v1

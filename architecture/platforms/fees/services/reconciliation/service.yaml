@@ -17,3 +17,5 @@ uses:
     how: download settlement report
   - to: finance-alerts
     how: publish reconcile-mismatch
+features:
+  nightly-reconcile: v1

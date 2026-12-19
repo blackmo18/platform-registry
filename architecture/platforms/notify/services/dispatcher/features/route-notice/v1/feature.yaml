@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: route-notice
 version: 1.0.1
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Route notice
 summary: Turns a notice request into one notice per channel the audience can receive.
 entry:

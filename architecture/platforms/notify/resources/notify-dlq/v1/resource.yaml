@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../../../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: notify-dlq
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: notify-dlq
+type: queue
+broker: sqs
+detail: failed notices, kept 14 days
+owner: Platform team

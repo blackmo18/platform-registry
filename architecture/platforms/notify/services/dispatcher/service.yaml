@@ -22,3 +22,7 @@ uses:
     how: put events
   - to: notify-db
     how: record notices
+features:
+  finance-alert: v1
+  payment-receipt: v1
+  route-notice: v1

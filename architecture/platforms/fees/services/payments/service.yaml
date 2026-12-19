@@ -22,3 +22,6 @@ uses:
     how: publish payment-recorded
   - to: student/student
     how: check student exists
+features:
+  create-payment: v1
+  payment-confirmed: v1

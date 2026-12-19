@@ -17,3 +17,5 @@ uses:
     how: send email
   - to: notify-db
     how: update status
+features:
+  send-email: v1

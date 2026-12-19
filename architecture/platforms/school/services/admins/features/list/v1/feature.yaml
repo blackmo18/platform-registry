@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: list
 version: 1.0.0
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: List school admins
 summary: Lists the admins of one school.
 entry:

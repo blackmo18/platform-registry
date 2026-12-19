@@ -14,3 +14,5 @@ description: Issues and verifies tokens and holds staff roles.
 uses:
   - to: user-db
     how: read users and roles
+features:
+  verify: v1

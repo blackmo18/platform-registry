@@ -1,9 +1,0 @@
-# yaml-language-server: $schema=../../../../schema/resource.schema.json
-apiVersion: registry/v1
-kind: resource
-id: roster-db
-version: 1.0.0
-name: Roster DB
-type: database
-detail: PostgreSQL · enrollments
-owner: School data team

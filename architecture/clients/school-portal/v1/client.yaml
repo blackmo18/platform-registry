@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../../../schema/client.schema.json
+apiVersion: registry/v1
+kind: client
+id: school-portal
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: School admin portal
+detail: Internal tool · school data team
+uses:
+  - to: school/admins
+    how: HTTPS
+  - to: school/roster
+    how: HTTPS
+  - to: school/schools
+    how: HTTPS

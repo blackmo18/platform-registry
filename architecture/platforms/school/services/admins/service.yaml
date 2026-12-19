@@ -17,3 +17,6 @@ uses:
     how: check school exists
   - to: identity/auth
     how: verify staff token
+features:
+  add: v1
+  list: v1

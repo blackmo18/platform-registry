@@ -3,7 +3,7 @@ apiVersion: registry/v1
 kind: feature
 id: sync-student
 version: 1.0.1
-status: current          # draft · current · live · deprecated · archived
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Sync student changes
 summary: Keeps the roster in step when the Student Platform registers, updates or removes a student.
 entry:

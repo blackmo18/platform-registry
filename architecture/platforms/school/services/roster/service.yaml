@@ -17,3 +17,7 @@ uses:
     how: check school exists
   - to: res/roster-inbox
     how: consume student changes
+features:
+  enroll: v1
+  list: v1
+  sync-student: v1
