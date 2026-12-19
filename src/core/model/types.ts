@@ -148,13 +148,13 @@ export interface EntryPoint {
 }
 
 /** What a step's call does to the world. Declared with `effect:` on the call, or guessed. */
-export type Effect = "publish" | "write" | "read" | "call";
+export type Effect = "create" | "update" | "delete" | "publish" | "read";
 
-/** One thing a feature does outside itself: publishes, writes or calls. Reads are left out. */
+/** One thing a feature does outside itself: publishes, creates, updates or deletes. Reads are left out. */
 export interface Emit {
   effect: Exclude<Effect, "read">;
   to: Address;
-  /** "publishes student.registered", "writes Roster DB", "calls Schools Service". */
+  /** "publishes student.registered", "updates Roster DB", "creates in Payment Provider". */
   label: string;
   /** Broker, or the target's kind. */
   detail: string;
@@ -174,8 +174,8 @@ export interface Call {
   sends?: string;
   gets?: string;
   /**
-   * As declared; when absent, Side effects guesses it from the target. On a call to a group, `publish` or `write`
-   * says nothing comes back: the group's `out` is not handed on to the caller.
+   * As declared; when absent, Side effects guesses it from the target (required on a service, feature or external
+   * system). On a call to a group, any value but `read` says nothing comes back: the group's `out` is not handed on.
    */
   effect?: Effect;
   missing?: Missing;

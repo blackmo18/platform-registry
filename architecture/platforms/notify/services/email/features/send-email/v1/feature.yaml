@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: send-email
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Send email
 summary: Sends one email notice and records that it went out.
@@ -32,6 +32,7 @@ processes:
       - to: email-provider
         sends: POST /v3/mail/send
         gets: 202 { messageId }
+        effect: create
   - id: mark-sent
     kind: persistence
     label: Mark sent

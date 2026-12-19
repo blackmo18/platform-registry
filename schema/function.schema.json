@@ -301,13 +301,14 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
+                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back.",
                       "type": "string",
                       "enum": [
+                        "create",
+                        "update",
+                        "delete",
                         "publish",
-                        "write",
-                        "read",
-                        "call"
+                        "read"
                       ]
                     }
                   },
@@ -548,13 +549,14 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does, for the feature's Side effects. Guessed from the target when left out: publish to an event, queue or topic, write to a database. On a call to a group, publish or write means nothing comes back.",
+                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back.",
                             "type": "string",
                             "enum": [
+                              "create",
+                              "update",
+                              "delete",
                               "publish",
-                              "write",
-                              "read",
-                              "call"
+                              "read"
                             ]
                           }
                         },

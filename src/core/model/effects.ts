@@ -4,37 +4,64 @@ import type { Call, Effect, Emit, Entity, EntryPoint, FunctionEntity, Resource, 
 
 /** A lookup on another service: an HTTP GET or HEAD, or a gRPC method like Ledger.ListBalances. It changes nothing there. */
 const READS = /^\s*(?:(?:GET|HEAD)\s|(?:\w+\.)?(?:Get|List|Find|Search|Lookup|Read|Fetch|Check|Verify|Validate|Describe|Count|Introspect)(?=[A-Z\s{(]|$))/;
-const WRITES = /^\s*(?:INSERT|UPDATE|UPSERT|DELETE|SET|PUT|MERGE|REPLACE|HSET|LPUSH|INCR)\b/i;
+const CREATES = /^\s*(?:INSERT|LPUSH|RPUSH|SADD|XADD)\b/i;
+const DELETES = /^\s*(?:DELETE|DEL|TRUNCATE|DROP)\b/i;
+const UPDATES = /^\s*(?:UPDATE|UPSERT|SET|PUT|MERGE|REPLACE|HSET|INCR|EXPIRE)\b/i;
+
+/** The values `effect:` takes. Every one but read is listed in Side effects. */
+export const EFFECTS = ["create", "update", "delete", "publish", "read"] as const;
 
 /**
- * What a call does when its `effect:` is not written. Only two things are worth listing for a feature:
- * what it publishes (an event, queue or topic) and what it writes to a database or cache. Reads, calls to
- * other services and functions are not guessed: write `effect:` on a call to list one anyway.
- * Calls to the channel the feature consumes, or to the queue carrying it, are receiving and acknowledging.
+ * A call whose effect cannot be told from what it reaches: another service, a feature or a system outside the
+ * platforms. A POST may only check something and a GET may start a job, so the author says which (review 3.2).
+ */
+export function needsEffect(target: Entity): boolean {
+  return target.kind === "service" || target.kind === "feature" || (target.kind === "resource" && target.type === "external");
+}
+
+/** What `sends` looks like, for the hint when `effect:` is missing on a call that needs it. */
+export function looksLike(call: Call): "read" | "create" | "update" | "delete" {
+  const s = call.sends ?? "";
+  if (READS.test(s)) return "read";
+  if (/^\s*DELETE\s/.test(s)) return "delete";
+  if (/^\s*(?:PUT|PATCH)\s/.test(s)) return "update";
+  return "create";
+}
+
+/**
+ * What a call does when its `effect:` is not written. Guessed only where the target says it: an event, queue or
+ * topic is published to; a database or cache is created in, updated or deleted from by the statement's verb, and
+ * read otherwise. A service, a feature or an external system is not guessed: `effect:` is required there, and
+ * check warns without it. Calls to the channel the feature consumes, or to the queue carrying it, are receiving.
  */
 export function guessEffect(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | null {
   if (consumed.has(target.address)) return null;
   if (target.kind === "event") return "publish";
   if (target.kind !== "resource") return null;
   if (target.type === "queue" || target.type === "topic") return "publish";
-  if (target.type === "database" || target.type === "cache") return WRITES.test(call.sends ?? "") || (step.kind === "persistence" && !call.sends) ? "write" : "read";
+  if (target.type === "database" || target.type === "cache") {
+    const s = call.sends ?? "";
+    if (CREATES.test(s)) return "create";
+    if (DELETES.test(s)) return "delete";
+    if (UPDATES.test(s) || (step.kind === "persistence" && !s)) return "update";
+    return "read";
+  }
   return null;
 }
 
 /**
- * The word on a call's line in the diagram: what the call does to what it reaches. Wider than what Side effects
- * counts: a cache write or a call to another service is named here, though it is not listed in Side effects.
+ * The word on a call's line in the diagram: what the call does to what it reaches. `call` is shown only where a
+ * call to a service, feature or external system does not say its effect yet (check warns about it).
  */
-export function callVerb(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | "receive" {
+export function callVerb(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | "receive" | "call" {
   if (call.effect) return call.effect;
   if (consumed.has(target.address)) return "receive";
   const effect = guessEffect(call, step, target, consumed);
   if (effect) return effect;
-  if (target.kind === "service" || target.kind === "feature") return READS.test(call.sends ?? "") ? "read" : "call";
-  return target.kind === "resource" ? "call" : "receive";
+  return target.kind === "resource" || needsEffect(target) ? "call" : "receive";
 }
 
-const VERB = { publish: "publishes", write: "writes", call: "calls" } as const;
+const VERB = { publish: "publishes", create: "creates in", update: "updates", delete: "deletes from" } as const;
 
 function describe(effect: Emit["effect"], t: Entity): { label: string; detail: string } {
   if (t.kind === "event") return { label: `${VERB[effect]} ${t.channel}`, detail: t.broker ? BROKER_LABEL[t.broker] : "event" };
@@ -57,7 +84,7 @@ export function consumedBy(entry: EntryPoint, entities: Readonly<Record<Address,
  * a group then takes on what the group's steps do. For the whole process leave it out: the group's own
  * steps are in the list already.
  */
-/** Everything a feature publishes or writes (or a call says it does), in step order, one row per target and effect. */
+/** Everything a feature publishes, creates, updates or deletes, in step order, one row per target and effect. */
 export function emitsOf(steps: Step[], entry: EntryPoint, entities: Readonly<Record<Address, Entity>>, all?: Step[]): Emit[] {
   const rows = new Map<string, Emit>();
   // A call into a function with a process takes on what that function's steps do, credited to the calling step.

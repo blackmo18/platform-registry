@@ -98,17 +98,17 @@ describe("emits", async () => {
   const emits = (a: string) => feature(m, a).emits.map((e) => `${e.effect} ${e.to}`);
 
   it("leaves out receiving and acknowledging the consumed message", () => {
-    expect(emits("school/roster/sync-student")).toEqual(["write school/res/roster-db"]);
+    expect(emits("school/roster/sync-student")).toEqual(["update school/res/roster-db"]);
   });
 
-  it("guesses writes from the statement and leaves reads out", () => {
-    expect(emits("school/schools/school-updated")).toEqual(["write school/res/school-db"]);
+  it("guesses create, update or delete from the statement and leaves reads out", () => {
+    expect(emits("school/schools/school-updated")).toEqual(["update school/res/school-db"]);
     expect(emits("school/schools/by-id")).toEqual([]);
   });
 
-  it("lists writes to a database or cache and publishes: not reads, and not calls to other services", () => {
+  it("lists changes to a database or cache and publishes, not reads; a service's effect is never guessed", () => {
     expect(emits("student/student/register")).toEqual([
-      "write student/student/res/registration-locks", "write student/res/student-db",
+      "update student/student/res/registration-locks", "create student/res/student-db",
       "publish student/res/student-events", "publish student/res/notifications-topic", "publish student/student/ev/registration-notice",
     ]);
     const service = { kind: "service", address: "x/y" } as Entity;
@@ -116,11 +116,39 @@ describe("emits", async () => {
     const step = { kind: "persistence" } as Step;
     const guess = (target: Entity, sends: string) => guessEffect({ sends } as Call, step, target, new Set());
     expect(["GET /schools/{id}", "POST /introspect", "Ledger.PostEntry { id }", "GetSchool"].map((s) => guess(service, s))).toEqual([null, null, null, null]);
-    expect(["SET NX lock:{id} EX 30", "GET school:{id}"].map((s) => guess(cache, s))).toEqual(["write", "read"]);
+    expect(["SET NX lock:{id} EX 30", "GET school:{id}", "INSERT x", "DELETE FROM x"].map((s) => guess(cache, s))).toEqual(["update", "read", "create", "delete"]);
   });
 
-  it("still lists a GET that says it has an effect", async () => {
-    const v = await loadVariant((d) => replaceIn(d, REGISTER, "            gets: School { id, name, address } | 404", "            gets: School { id, name, address } | 404\n            effect: call"));
+  // Review 3.2: a change made in another service or outside system was missing from Side effects.
+  it("lists a change in another service or outside system that the call says it makes", () => {
+    expect(emits("fees/payments/create-payment")).toEqual(["create fees/res/payments-db", "create fees/res/payment-provider"]);
+    expect(emits("fees/payments/payment-confirmed")).toContain("create fees/ledger/post-entry");
+    expect(emits("notify/email/send-email")).toEqual(["create notify/res/email-provider"]);
+    expect(feature(m, "fees/payments/create-payment").emits.map((e) => e.label)).toContain("creates in Payment provider");
+    // A lookup that says effect: read stays out.
+    expect(emits("fees/reconciliation/nightly-reconcile")).not.toContain("read fees/res/payment-provider");
+    expect(emits("school/admins/add").some((e) => e.endsWith("identity/auth"))).toBe(false);
+  });
+
+  it("warns when a call to a service or outside system doesn't say its effect, and guesses one in the hint", async () => {
+    const PAY = "platforms/fees/services/payments/features/create-payment/v1/feature.yaml";
+    const v = await loadVariant(async (d) => {
+      await replaceIn(d, PAY, "            effect: create\n", "");
+      await replaceIn(d, PAY, "            gets: Student | 404\n            effect: read\n", "            gets: Student | 404\n");
+    });
+    const warns = v.diagnostics.filter((x) => x.file.endsWith(PAY) && /without saying what it does there/.test(x.message));
+    expect(warns.map((x) => x.severity)).toEqual(["warning", "warning"]);
+    expect(warns.map((x) => x.hint?.match(/looks like (\w+)/)?.[1])).toEqual(["read", "create"]);
+    // Without effect:, the provider call is no longer listed: the warning is the only trace.
+    expect(feature(v, "fees/payments/create-payment").emits.map((e) => e.to)).toEqual(["fees/res/payments-db"]);
+  });
+
+  it("asks for nothing on a database, queue or event: the target says what happens", () => {
+    expect(m.diagnostics.filter((x) => /without saying what it does there/.test(x.message))).toEqual([]);
+  });
+
+  it("still lists a GET that says it changes something", async () => {
+    const v = await loadVariant((d) => replaceIn(d, REGISTER, "            gets: School { id, name, address } | 404\n            effect: read", "            gets: School { id, name, address } | 404\n            effect: update"));
     expect(feature(v, "student/student/register").emits.map((e) => e.to)).toContain("school/schools");
   });
 

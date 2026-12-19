@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: create-payment
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Start a payment
 summary: A parent starts paying a fee; the provider gives back a checkout page.
@@ -34,6 +34,7 @@ processes:
           - to: student/student
             sends: GET /students/{studentId}
             gets: Student | 404
+            effect: read
   - group: Take the payment
     steps:
       - id: save-pending
@@ -56,6 +57,7 @@ processes:
           - to: payment-provider
             sends: POST /v1/intents { amount, currency, metadata.paymentId }
             gets: "{ intentId, checkoutUrl }"
+            effect: create
       - id: respond
         kind: response
         label: Respond
