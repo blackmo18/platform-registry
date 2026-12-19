@@ -6,6 +6,7 @@ paths:
   /students:
     post:
       operationId: registerStudent
+      deprecated: true # replaced by registerStudent in contracts/v2
       summary: Register student
       description: Creates a student after confirming the school exists in the School Directory.
       x-auth: Registrar role

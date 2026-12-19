@@ -12,7 +12,7 @@ const rows = (f: Feature) => Object.fromEntries(f.outcome ?? []);
 
 const SYNC = "platforms/school/services/roster/features/sync-student/v1/feature.yaml";
 const HOOK = "platforms/school/services/schools/features/school-updated/v1/feature.yaml";
-const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
 const NIGHTLY = "platforms/student/services/reporting/features/nightly-summary/v1/feature.yaml";
 const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
 

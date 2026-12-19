@@ -105,7 +105,10 @@ async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOpt
   const ctx: EntryContext = { ws, platform, service, feature, dir, contractDir: contractDirOf(ws, dir), path: o.path, from: o.from };
   const plan = await make(rest.join(":") || undefined, ctx);
   const { entry, outcome, processes } = plan;
-  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", entry, ...(outcome ? { outcome } : {}), processes }));
+  // A service with several contract lines needs to be told which one the entry is in.
+  const lines = ws.list(`${dir}/contracts`).filter((d) => /^v\d+$/.test(d));
+  const contract = lines.length > 1 ? { contract: ctx.contractDir.split("/").pop() } : {};
+  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }));
 }
 
 /** Creates the files for `npm run new`. Writes all of them or, when anything is wrong, none. */

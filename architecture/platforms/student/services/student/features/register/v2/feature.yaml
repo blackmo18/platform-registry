@@ -3,9 +3,10 @@ apiVersion: registry/v1
 kind: feature
 id: register
 version: 2.0.0
-status: draft          # draft · current · live · deprecated · archived
+status: current          # draft · current · live · deprecated · archived
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
+contract: v2             # dateOfBirth replaces age
 entry:
   http: registerStudent
 processes:
@@ -24,11 +25,11 @@ processes:
         out: [ValidRequest]
         rules:
           - fullName is 1–120 characters
-          - age is a whole number from 3 to 99
+          - dateOfBirth is a date; the age on the day of registering is 3 to 99
           - schoolId is non-empty
         calls:
           - to: lib/student-rules/check-age
-            sends: "{ age, schoolType }"
+            sends: "{ age from dateOfBirth, schoolType }"
             gets: ok | AGE_OUT_OF_RANGE → 400
       - id: check-duplicate
         kind: persistence

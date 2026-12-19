@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BROKER_LABEL } from "../brokers";
 import type { EventEntity, Feature, Resource } from "../model/types";
+import { namesWithLines } from "../versions";
 import { unresolved, type EntryKind } from "./types";
 
 const nameOf = (e: { name: string } | undefined, a: string) => e?.name ?? a;
@@ -34,7 +35,7 @@ export const message: EntryKind<string, "message"> = {
       && e.steps.some((s) => s.calls.some((c) => c.to === event || (!!c.to && carriers.has(c.to)))));
     return {
       ...entry,
-      rows: [...entry.rows, ["Published by", publishers.map((p) => p.name).join(", ") || "—"], ["Through", through.map((t) => t.name).join(", ") || "—"]],
+      rows: [...entry.rows, ["Published by", namesWithLines(publishers) || "—"], ["Through", through.map((t) => t.name).join(", ") || "—"]],
     };
   },
   unused(used, ctx) {

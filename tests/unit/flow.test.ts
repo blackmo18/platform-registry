@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
-const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
 const FILTER = "platforms/student/services/student/features/filter/v1/feature.yaml";
 const ofFile = (m: Model, file: string) => m.diagnostics.filter((d) => d.file === file);
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));

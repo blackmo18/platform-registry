@@ -4,7 +4,7 @@ import { ArchitectureLoader } from "@/core/model/load";
 import { scaffold } from "../../scripts/scaffold";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
-const REGISTER = "platforms/student/services/student/features/register/v1/feature.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
 const kinds = (b: ReturnType<typeof featureBrief>) => b.gaps.map((g) => g.kind);
 
 describe("feature brief (npm run context)", async () => {

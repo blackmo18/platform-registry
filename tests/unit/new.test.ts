@@ -145,7 +145,8 @@ describe("what stops it", () => {
 
   it("a missing platform or service, unless asked to create it", () => refused(feature("billing/invoices/pay", "http:post"), /billing does not exist[\s\S]*--create-parent/));
   it("a feature that exists", () => refused(feature("student/student/register", "http:post"), /already exists/));
-  it("an operationId in use", () => refused(feature("student/student/find-student", "http:post"), /findStudent/));
+  // A new operation goes into the service's newest contract line (v2), so the name must be free there.
+  it("an operationId in use", () => refused(feature("student/student/register-student", "http:post"), /registerStudent/));
   it("a method and path in use", () => refused(feature("student/student/add-one", "http:post", { path: "/students" }), /POST \/students/));
   it("an http entry with no method", () => refused(feature("student/student/do-thing", "http"), /http:post/));
   it("an unknown entry", () => refused(feature("student/student/do-thing", "soap"), /http:<method>/));

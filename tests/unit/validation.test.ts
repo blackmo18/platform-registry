@@ -24,7 +24,7 @@ describe("validation", () => {
     const m = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/service.yaml", "  - to: notifications-topic\n    how: publish student-changed\n", ""));
     const ds = m.diagnostics.filter((x) => x.message.includes("does not list student/res/notifications-topic"));
     expect(ds).toHaveLength(1);
-    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register/v1/feature.yaml" });
+    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register/v2/feature.yaml" });
     expect(ds[0].hint).toContain("platforms/student/services/student/service.yaml");
   });
 

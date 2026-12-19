@@ -6,6 +6,7 @@ version: 1.0.0
 status: current          # draft · current · live · deprecated · archived
 name: Find student
 summary: Looks a student up by id, or lists students whose last name matches.
+contract: v1
 entry:
   http: findStudent
 processes:

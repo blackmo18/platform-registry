@@ -113,7 +113,7 @@ describe("entry points in the sample", async () => {
 
   it("names who publishes a consumed message, and what carries it", () => {
     const rows = Object.fromEntries(feature(m, "student/reporting/rollup").entry.rows);
-    expect(rows).toMatchObject({ Broker: "Kafka", "Published by": "Register student", Through: "student-events" });
+    expect(rows).toMatchObject({ Broker: "Kafka", "Published by": "Register student (v1, v2)", Through: "student-events" });
   });
 });
 

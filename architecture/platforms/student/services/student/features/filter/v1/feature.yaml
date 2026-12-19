@@ -6,6 +6,7 @@ version: 1.0.0
 status: current          # draft · current · live · deprecated · archived
 name: Filter students
 summary: Lists students by school and age range, 50 per page.
+contract: v1
 entry:
   http: filterStudent
 processes:
