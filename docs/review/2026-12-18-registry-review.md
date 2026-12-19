@@ -124,12 +124,12 @@ Problems:
 
 | # | Problem | Evidence | Severity |
 |---|---|---|---|
-| 7.1.1 | **A new box inside a pinned lane can land on an existing box, or outside its lane.** `applyPins` only nudges top-level boxes ("never moves children") and keeps the saved lane size. | Save the School platform page as laid out today, then add two client-facing services. `service:school/timetable` overlaps `service:school/admins`, and `service:school/grades` sits at y 282 to 370 in a lane saved as 339.6 high (the automatic layout would now make it 555.6). Reproduced with the real layout code and a throw-away copy. The overlap test in `views.test.ts` covers only automatic layouts. | High: a box hidden under another one is a wrong diagram, and the page gives no sign of it beyond "added". |
+| 7.1.1 | **A new box inside a pinned lane can land on an existing box, or outside its lane.** `applyPins` only nudges top-level boxes ("never moves children") and keeps the saved lane size. | Save the School platform page as laid out today, then add two client-facing services. `service:school/timetable` overlaps `service:school/admins`, and `service:school/grades` sits at y 282 to 370 in a lane saved as 339.6 high (the automatic layout would now make it 555.6). Reproduced with the real layout code and a throw-away copy. The overlap test in `views.test.ts` covers only automatic layouts. | High: a box hidden under another one is a wrong diagram, and the page gives no sign of it beyond "added". **Fixed:** an unpinned box now moves clear of its siblings in a lane as at the top level, a lane grows to hold its boxes (an inner lane first), and siblings below or to the right of a grown lane move by as much. `tests/unit/pins.test.ts` replays this School page case. |
 | 7.1.2 | **A saved layout of `/` can undo the owner's chosen arrangement for everyone.** AGENTS.md fixes the home page in rows (clients, platforms, libraries). Anyone can drag a library above a platform under `npm run dev`, save, and commit. | Lines still route cleanly (the `routeLines` test moves boxes upward), but nothing keeps the rows. | Medium: needs a decision, not necessarily code. |
 | 7.1.3 | **`npm run check` does not look at `layouts/`.** An invalid file is skipped with a server log line only. A file for a page that no longer exists, after a rename, stays forever. | `scripts/check.ts` loads `architecture/` only; `readLayoutFile` returns null and logs a warning. | Low: harmless at runtime, but it builds up and hides mistakes in review. |
 
 Proposed fixes:
-- 7.1.1: grow a pinned lane to fit its unpinned children, and move an unpinned child below its pinned siblings, as top-level boxes already are. Then extend the overlap test to a saved layout plus a new service.
+- 7.1.1 (done): grow a pinned lane to fit its unpinned children, and move an unpinned child below its pinned siblings, as top-level boxes already are. Then extend the overlap test to a saved layout plus a new service.
 - 7.1.2: either refuse to save the home page, or keep row order when pins are applied there. The owner decides.
 - 7.1.3: have `check` validate `layouts/*.json` and warn on a file whose page does not exist.
 
@@ -147,7 +147,7 @@ With the new gaps, six features reply without saying how they can fail: `fees/le
 
 ### 7.4 Next steps, updated
 
-1. Fix 7.1.1 (box overlap in a pinned lane). It is a wrong diagram, and the fix is contained in `applyPins`.
+1. ~~Fix 7.1.1 (box overlap in a pinned lane).~~ Done. It is a wrong diagram, and the fix is contained in `applyPins`.
 2. Warn on ambiguous bare references (3.1).
 3. Decide 7.2: template text in `check`, or brief only.
 4. Decide 7.1.2: home-page saving.

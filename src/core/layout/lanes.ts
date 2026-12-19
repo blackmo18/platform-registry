@@ -1,6 +1,6 @@
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { Graph, GraphNode, Group, NodeData } from "../graph/types";
-import { BOX } from "./sizes";
+import { BOX, LANE_PADDING as PADDING } from "./sizes";
 
 const elk = new ELK();
 
@@ -24,7 +24,6 @@ const OPTIONS = {
 };
 
 /** Room above a box's contents for its title (and, on a lane, its note). */
-const PADDING = { lane: { top: 66, side: 22 }, nested: { top: 44, side: 14 } };
 const elkPadding = ({ top, side }: typeof PADDING.lane) => `[top=${top},left=${side},bottom=${side},right=${side}]`;
 
 /**
