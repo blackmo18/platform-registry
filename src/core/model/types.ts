@@ -252,13 +252,17 @@ export interface VersionRef {
   sunset?: string;
 }
 
-export interface Feature extends Base {
-  kind: "feature";
+/** What every versioned entity (feature, resource, library, client) knows about its own line. */
+export interface Lifecycle {
   major: number;
   status: Status;
   sunset?: string;
-  /** Every line of this feature, oldest first, this one included. */
+  /** Every line of this entity, oldest first, this one included. */
   versions: VersionRef[];
+}
+
+export interface Feature extends Base, Lifecycle {
+  kind: "feature";
   platform: Address;
   service: Address;
   summary: string;
@@ -298,7 +302,7 @@ export interface FunctionEntity extends Base {
   final?: { since: string; fingerprint: string; changed: boolean };
 }
 
-export interface Library extends Base {
+export interface Library extends Base, Lifecycle {
   kind: "library";
   /** Where it is declared, which sets who may use it. */
   level: ScopeLevel;
@@ -310,7 +314,7 @@ export interface Library extends Base {
   functions: Address[];
 }
 
-export interface Resource extends Base {
+export interface Resource extends Base, Lifecycle {
   kind: "resource";
   platform: Address;
   /** Set when declared inside a service folder: only that service may use it. */
@@ -324,7 +328,7 @@ export interface Resource extends Base {
   events: Address[];
 }
 
-export interface Client extends Base {
+export interface Client extends Base, Lifecycle {
   kind: "client";
   detail?: string;
   uses: Use[];

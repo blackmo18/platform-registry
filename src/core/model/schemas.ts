@@ -26,6 +26,21 @@ const header = {
 
 const use = z.strictObject({ to: ref, how: z.string().optional().describe("What it is used for; shown on the line") });
 
+/**
+ * Where a version is in its life. `current` is never written in a version file: the parent file names the
+ * default line (service.yaml features:, platform.yaml resources:, registry.yaml clients:, …), and that line
+ * is `current` in the model.
+ */
+export const STATUSES = ["draft", "current", "live", "deprecated", "archived"] as const;
+export const FILE_STATUSES = ["draft", "live", "deprecated", "archived"] as const;
+const lifecycle = {
+  status: z.enum(FILE_STATUSES).describe("draft: not served yet · live: served · deprecated: served, callers should move · archived: no longer served, kept as a record. Which line is the default is said by the parent file, not here"),
+  sunset: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date, YYYY-MM-DD").optional().describe("Deprecated versions: the day it stops being served; check warns once it has passed"),
+};
+/** A parent's list of children: id → the line its bare address loads. */
+const lines = (what: string) =>
+  z.record(id, z.string().regex(/^v(?:0|[1-9]\d*)$/, "must name a line, such as v1")).describe(`Every ${what} it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded`);
+
 export const PlatformSchema = z.strictObject({
   ...header,
   kind: z.literal("platform"),
@@ -33,6 +48,8 @@ export const PlatformSchema = z.strictObject({
   owner: text.describe("Team that owns it"),
   repo: z.string().optional().describe("Where the code lives"),
   description: text.describe("What the platform is for, in a sentence or two"),
+  resources: lines("platform resource").optional(),
+  libraries: lines("platform library").optional(),
 });
 
 export const ServiceSchema = z.strictObject({
@@ -46,6 +63,9 @@ export const ServiceSchema = z.strictObject({
   provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
   description: text.describe("What the service does"),
   uses: z.array(use).optional().describe("Everything it depends on: resources, services, events, functions"),
+  features: lines("feature").optional(),
+  resources: lines("service resource").optional(),
+  libraries: lines("service library").optional(),
 });
 
 export const STEP_KINDS = ["validation", "transform", "processing", "integration", "persistence", "messaging", "response"] as const;
@@ -115,13 +135,6 @@ const stepGroup = z.strictObject({
 /** Steps in order, alone or in groups: the body of a feature, or of a function. */
 const processList = z.array(z.union([step, stepGroup]));
 
-/** Where a version is in its life. One version of each entity is `current`: its bare address names it. */
-export const STATUSES = ["draft", "current", "live", "deprecated", "archived"] as const;
-const lifecycle = {
-  status: z.enum(STATUSES).describe("draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record"),
-  sunset: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date, YYYY-MM-DD").optional().describe("Deprecated versions: the day it stops being served; check warns once it has passed"),
-};
-
 export const FeatureSchema = z.strictObject({
   ...header,
   ...lifecycle,
@@ -161,6 +174,7 @@ export const FunctionSchema = z
 
 export const LibrarySchema = z.strictObject({
   ...header,
+  ...lifecycle,
   kind: z.literal("library"),
   module: z.string().regex(/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/, "must be a valid package name such as @org/validation").describe("Package name, e.g. @org/validation"),
   owner: text.describe("Team that owns it"),
@@ -170,6 +184,7 @@ export const LibrarySchema = z.strictObject({
 export const ResourceSchema = z
   .strictObject({
     ...header,
+    ...lifecycle,
     kind: z.literal("resource"),
     type: z.enum(["database", "queue", "topic", "cache", "external"]).describe("What kind of resource; external is a system outside your platforms"),
     broker: z.enum(BROKERS).optional().describe("For queues and topics: what it runs on"),
@@ -184,10 +199,20 @@ export const ResourceSchema = z
 
 export const ClientSchema = z.strictObject({
   ...header,
+  ...lifecycle,
   kind: z.literal("client"),
   detail: z.string().optional().describe("One line shown on the box, e.g. React SPA · registrar staff"),
   uses: z.array(use).min(1, "a client must use at least one service").describe("Client-facing services it calls"),
 });
+
+/** registry.yaml at the root of the architecture folder: the clients and global libraries it loads. */
+export const RegistrySchema = z.strictObject({
+  apiVersion: header.apiVersion,
+  kind: z.literal("registry"),
+  clients: lines("client app").optional(),
+  libraries: lines("global library").optional(),
+});
+export type RegistryDoc = z.infer<typeof RegistrySchema>;
 
 export const SCHEMAS = {
   platform: PlatformSchema,

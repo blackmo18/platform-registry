@@ -1,4 +1,4 @@
-import { addr, candidates, ID_PATTERN, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryDir, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
+import { addr, candidates, ID_PATTERN, listedIn, REGISTRY_FILE, VERSIONED_KINDS, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryDir, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
 import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
@@ -94,30 +94,94 @@ export function link(files: ParsedFile[]): Model {
   const report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) =>
     diagnostics.push({ severity: "error", group: "Consistency", ...d });
 
-  // ---- Versions: each line is a file; the current line takes the bare address ----
-  const versionAlias = new Map<Address, Address>(); // `x@v<n>` of the current line → x
+  // ---- Versions and explicit loading ----
+  // A feature, resource, library or client is a folder of lines (v<n>/). Its parent file lists it with the
+  // line its bare address loads: service.yaml features:/resources:/libraries:, platform.yaml resources:/
+  // libraries:, registry.yaml clients:/libraries:. That line takes the bare address and status current;
+  // the others keep `…@v<n>`. A folder its parent does not list is not loaded.
+  const registryFile = files.find((f): f is Extract<ParsedFile, { role: "registry" }> => f.role === "registry");
+  const versionAlias = new Map<Address, Address>(); // `x@v<n>` of the default line → x
+  const unlisted = new Map<Address, { file: string; parent: string }>(); // any address of an unlisted entity → why
+  const isLine = (f: EntityFile) => (VERSIONED_KINDS as string[]).includes(f.kind) && versionOf(f.address) !== null;
   const lineFiles = new Map<Address, EntityFile[]>(); // bare address → its lines, oldest first
   for (const f of docs.values()) {
-    if (versionOf(f.address) === null) continue;
+    if (!isLine(f)) continue;
     const bare = withoutVersion(f.address);
     lineFiles.set(bare, [...(lineFiles.get(bare) ?? []), f].sort((a, b) => versionOf(a.address)! - versionOf(b.address)!));
   }
+  /** The parent's map for an entity, with where to report problems in it. Null when the parent is not loaded. */
+  const parentMap = (bare: Address) => {
+    const at = listedIn(bare)!;
+    if (at.parent === "registry") {
+      const map = registryFile?.doc?.[at.key as "clients" | "libraries"] ?? {};
+      const pos = (path: (string | number)[]) => { const [line, col] = positionOf(registryFile?.positions ?? {}, path); return { file: REGISTRY_FILE, line, col }; };
+      return { ...at, map: map as Record<string, string>, pos, loaded: true };
+    }
+    const parent = docs.get(at.parent);
+    const map = ((parent?.doc as Record<string, unknown> | undefined)?.[at.key] ?? {}) as Record<string, string>;
+    return { ...at, map, pos: (path: (string | number)[]) => (parent ? src(parent, path) : { file: at.file, line: 1, col: 1 }), loaded: !!parent };
+  };
   const statusOf = (f: EntityFile) => (f.doc as { status: Status }).status;
+  /** Moves a doc, and for a library every function and signature under it, from one address to another. */
+  const rekey = (from: Address, to: Address) => {
+    for (const [a, d] of [...docs]) {
+      if (a !== from && !a.startsWith(`${from}/`)) continue;
+      const moved = to + a.slice(from.length);
+      docs.delete(a);
+      versionAlias.set(a, moved);
+      docs.set(moved, { ...d, address: moved, ...(a === from ? { doc: { ...d.doc, status: "current" } } : {}) });
+    }
+  };
+  const dropUnder = (from: Address, why: { file: string; parent: string }) => {
+    for (const a of [...docs.keys()]) if (a === from || a.startsWith(`${from}/`)) { docs.delete(a); unlisted.set(a, why); }
+  };
   for (const [bare, list] of lineFiles) {
-    const current = list.filter((f) => statusOf(f) === "current");
-    const names = (l: EntityFile[]) => l.map((f) => `v${versionOf(f.address)}`).join(", ");
-    if (current.length > 1)
-      for (const f of current.slice(0, -1))
-        report({ ...src(f, ["status"]), group: "Versions", message: `${bare} has ${current.length} current versions (${names(current)}). Exactly one may be current: a bare address names it.`, hint: `Make the others live, deprecated or archived: npm run versions -- ${f.address} --status live` });
-    if (!current.length)
-      report({ ...src(list[list.length - 1], ["status"]), group: "Versions", message: `${bare} has no current version (${names(list)}), so its bare address names nothing.`, hint: `Mark one status: current: npm run versions -- ${list[list.length - 1].address} --status current` });
-    const pick = current[current.length - 1];
-    if (!pick) continue;
-    docs.delete(pick.address);
-    versionAlias.set(pick.address, bare);
-    docs.set(bare, { ...pick, address: bare });
+    const at = parentMap(bare);
+    if (!at.loaded) continue; // the parent's own error is reported
+    const names = list.map((f) => `v${versionOf(f.address)}`).join(", ");
+    const entry = at.map[at.id];
+    if (entry === undefined) {
+      const suggest = [...list].reverse().find((f) => statusOf(f) !== "archived" && statusOf(f) !== "draft") ?? list[list.length - 1];
+      report({ ...src(list[0]), group: "Versions", message: `${bare} is not loaded: ${at.file} does not list it under ${at.key}.`, hint: `List it there: ${at.key}: { ${at.id}: v${versionOf(suggest.address)} }. Its lines: ${names}.` });
+      const why = { file: list[0].file, parent: at.file };
+      unlisted.set(bare, why);
+      for (const f of list) dropUnder(f.address, why);
+      continue;
+    }
+    const major = Number(entry.slice(1));
+    const pick = list.find((f) => versionOf(f.address) === major);
+    if (!pick) {
+      report({ ...at.pos([at.key, at.id]), group: "Versions", message: `${at.key}.${at.id} loads v${major}, but ${bare} has no v${major}/ (lines: ${names}).`, hint: `Name one of its lines, or create v${major}/ with npm run versions -- ${bare} --major.` });
+      continue;
+    }
+    const st = statusOf(pick);
+    if (st === "draft" || st === "archived")
+      report({ ...at.pos([at.key, at.id]), group: "Versions", message: `${at.key}.${at.id} loads v${major}, which is ${st}${st === "draft" ? " and not served yet" : " and no longer served"}.`, hint: `Load a live line, or set its status to live: npm run versions -- ${pick.address} --status live` });
+    else if (st === "deprecated")
+      report({ ...at.pos([at.key, at.id]), group: "Versions", severity: "warning", message: `${at.key}.${at.id} loads v${major}, which is deprecated, so every bare reference to ${bare} reaches a line that is going away.`, hint: list.some((f) => f !== pick && statusOf(f) === "live") ? `Load a live line: npm run versions -- ${withVersion(bare, versionOf(list.find((f) => f !== pick && statusOf(f) === "live")!.address)!)} --default` : "Make a live line to move to." });
+    rekey(pick.address, bare);
   }
-  /** The address an entity is stored under: the bare address for a current line. */
+  // A map entry for something that has no folder at all.
+  const parents: { address: Address | "registry"; doc: Record<string, unknown> | undefined }[] = [
+    ...[...docs.values()].filter((f) => f.kind === "service" || f.kind === "platform").map((f) => ({ address: f.address, doc: f.doc as Record<string, unknown> })),
+    { address: "registry", doc: registryFile?.doc as Record<string, unknown> | undefined },
+  ];
+  for (const { address, doc } of parents)
+    for (const key of ["features", "resources", "libraries", "clients"] as const) {
+      for (const id of Object.keys((doc?.[key] ?? {}) as Record<string, string>)) {
+        const child = childAddress(address, key, id);
+        if (!child || lineFiles.has(child)) continue;
+        const at = parentMap(child);
+        const line = Number(at.map[id].slice(1));
+        report({ ...at.pos([key, id]), group: "Missing files", message: `${key}.${id} loads ${child}, which has no folder (expected ${expectedFile(withVersion(child, line))}).`, hint: `Create it: npm run new -- ${kindOf(child)} ${child}, or remove the line.` });
+      }
+    }
+  /** A line's place in its life, as the model keeps it on every versioned entity. */
+  const lifeOf = (f: EntityFile) => {
+    const d = f.doc as { status: Status; sunset?: string };
+    return { major: f.major ?? 0, status: d.status, ...(d.sunset ? { sunset: d.sunset } : {}), versions: [] as VersionRef[] };
+  };
+  /** The address an entity is stored under: the bare address for a default line. */
   const canonical = (a: Address) => versionAlias.get(a) ?? a;
 
   // ---- 1. Entities, without references resolved yet ----
@@ -129,7 +193,7 @@ export function link(files: ParsedFile[]): Model {
   }
   for (const f of of("resource")) {
     const d = f.doc as ResourceDoc;
-    entities[f.address] = { address: f.address, kind: "resource", id: d.id, version: d.version, name: d.name, source: src(f), platform: platformOf(f.address)!, service: serviceOf(f.address) ?? undefined, type: d.type, broker: d.broker, detail: d.detail, owner: d.owner, url: d.url, events: [] } satisfies Resource;
+    entities[f.address] = { address: f.address, kind: "resource", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), platform: platformOf(f.address)!, service: serviceOf(f.address) ?? undefined, type: d.type, broker: d.broker, detail: d.detail, owner: d.owner, url: d.url, events: [] } satisfies Resource;
   }
   for (const f of of("service")) {
     const d = f.doc as ServiceDoc;
@@ -142,7 +206,7 @@ export function link(files: ParsedFile[]): Model {
   for (const f of of("library")) {
     const d = f.doc as LibraryDoc;
     const scope = scopeOf(f.address)!;
-    entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, description: d.description, functions: [] } satisfies Library;
+    entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, description: d.description, functions: [] } satisfies Library;
   }
   // An event declared in several contract lines: the newest line takes the bare address, older ones `@v<n>`.
   const newestEvent = new Map<Address, number>();
@@ -212,7 +276,8 @@ export function link(files: ParsedFile[]): Model {
     let signature = d.signature ? { input: d.signature.input.map(toField), output: d.signature.output.map(toField), throws: d.signature.throws ?? [] } : null;
     if (d.contract) {
       const [fileName, name] = d.contract.split("#");
-      const ownerDir = libraryOf(f.address) ? libraryDir(owner) : f.file.split("/").slice(0, 4).join("/");
+      // Next to library.yaml (in the line's folder) or service.yaml.
+      const ownerDir = libraryOf(f.address) ? f.file.split("/functions/")[0] : f.file.split("/").slice(0, 4).join("/");
       const contractFile = `${ownerDir}/${fileName}`;
       const sig = signatureFiles.get(contractFile)?.contract?.signatures[name ?? ""];
       if (sig) signature = { input: sig.input, output: sig.output, throws: sig.throws };
@@ -257,6 +322,12 @@ export function link(files: ParsedFile[]): Model {
         return { to: null, missing: { ref, reason: `points at a ${hit.kind}` } };
       }
     }
+    const unlistedHit = list.find((c) => unlisted.has(c));
+    if (unlistedHit) {
+      const why = unlisted.get(unlistedHit)!;
+      report({ ...at, group: "Missing files", message: `${what} "${ref}" points at ${withoutVersion(unlistedHit)}, which is not loaded because ${why.parent} does not list it.`, hint: `List it in ${why.parent} (see the error at ${why.file}).` });
+      return { to: null, missing: { ref, reason: `not listed in ${why.parent}`, expectedFile: why.file } };
+    }
     const blockedHit = list.find((c) => blockedEntities.has(c));
     if (blockedHit) {
       const file = blockedEntities.get(blockedHit)!;
@@ -289,8 +360,11 @@ export function link(files: ParsedFile[]): Model {
   for (const f of of("resource")) {
     const r = entities[f.address] as Resource;
     const d = f.doc as ResourceDoc;
-    if (r.service) (entities[r.service] as Service | undefined)?.resources.push(r.address);
-    else (entities[r.platform] as Platform | undefined)?.resources.push(r.address);
+    // Parents list the line they load; other lines are reached by @v<n> and the Versions list.
+    if (r.address === withoutVersion(r.address)) {
+      if (r.service) (entities[r.service] as Service | undefined)?.resources.push(r.address);
+      else (entities[r.platform] as Platform | undefined)?.resources.push(r.address);
+    }
     if (d.ref) r.ref = resolve(d.ref, { platform: r.platform }, TARGETS.resourceRef, src(f, ["ref"]), "ref").to;
     d.events?.forEach((e, i) => {
       const at = src(f, ["events", i]);
@@ -310,7 +384,7 @@ export function link(files: ParsedFile[]): Model {
   }
   for (const l of Object.values(entities).filter((e): e is Library => e.kind === "library")) {
     const holder = l.scope ? entities[l.scope] : undefined;
-    if (holder?.kind === "platform" || holder?.kind === "service") holder.libraries.push(l.address);
+    if ((holder?.kind === "platform" || holder?.kind === "service") && l.address === withoutVersion(l.address)) holder.libraries.push(l.address);
   }
   for (const ev of Object.values(entities).filter((e): e is EventEntity => e.kind === "event")) (entities[ev.service] as Service | undefined)?.events.push(ev.address);
 
@@ -617,7 +691,7 @@ export function link(files: ParsedFile[]): Model {
       if (r.to && (entities[r.to] as Service).facing !== "client") report({ ...at, message: `Client uses ${r.to}, which is internal.`, hint: "Clients may only use client-facing services; set facing: client on the service or remove the use." });
       return { ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing };
     });
-    entities[f.address] = { address: f.address, kind: "client", id: d.id, version: d.version, name: d.name, source: src(f), detail: d.detail, uses } satisfies Client;
+    entities[f.address] = { address: f.address, kind: "client", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), detail: d.detail, uses } satisfies Client;
   }
 
   // ---- Versions: every line of an entity, and what each line promises ----
@@ -633,7 +707,7 @@ export function link(files: ParsedFile[]): Model {
   for (const p of Object.values(entities).filter((e): e is Platform => e.kind === "platform"))
     if (!p.services.length) report({ file: p.source.file, line: p.source.line, col: 1, message: `Platform "${p.id}" has no services.`, hint: `Add one: npm run new -- service ${p.id}/<service-id>` });
   for (const l of Object.values(entities).filter((e): e is Library => e.kind === "library"))
-    if (!l.functions.length) report({ severity: "warning", file: l.source.file, line: l.source.line, col: 1, message: `Library "${l.id}" has no functions in ${libraryDir(l.address)}/functions/.` });
+    if (!l.functions.length) report({ severity: "warning", file: l.source.file, line: l.source.line, col: 1, message: `Library "${l.id}" has no functions in ${l.source.file.replace(/\/library\.ya?ml$/, "")}/functions/.` });
   for (const fn of Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function"))
     if (fn.visibility === "private" && fn.essential)
       report({ severity: "warning", file: fn.source.file, line: fn.source.line, col: 1, message: `${fn.name} is private, so it can't also be essential: nobody outside ${entities[fn.owner]?.name ?? fn.owner} sees it.`, hint: "Make it internal so others can see it, or drop essential." });
@@ -650,7 +724,8 @@ export function link(files: ParsedFile[]): Model {
   for (const cycle of serviceCycles(entities)) report({ severity: "warning", file: (entities[cycle[0]] as Service).source.file, line: 1, col: 1, message: `Services depend on each other in a cycle: ${cycle.join(" → ")}.` });
 
   diagnostics.sort((a, b) => (a.severity === b.severity ? a.file.localeCompare(b.file) || a.line - b.line : a.severity === "error" ? -1 : 1));
-  const list = (k: Entity["kind"]) => Object.values(entities).filter((e) => e.kind === k).map((e) => e.address).sort();
+  // Only the lines that parents load; other lines stay in `entities` under `…@v<n>`.
+  const list = (k: Entity["kind"]) => Object.values(entities).filter((e) => e.kind === k && e.address === withoutVersion(e.address)).map((e) => e.address).sort();
   return { entities, platforms: list("platform"), libraries: list("library"), clients: list("client"), diagnostics, stale: false };
 }
 
@@ -764,12 +839,19 @@ const today = () => new Date().toISOString().slice(0, 10);
 function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string, Status[]>, contracts: Contracts, report: (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void) {
   const group = "Versions" as const;
   const features = Object.values(entities).filter((e): e is Feature => e.kind === "feature");
+  type Versioned = Feature | Resource | Library | Client;
+  const versioned = Object.values(entities).filter((e): e is Versioned => (VERSIONED_KINDS as string[]).includes(e.kind));
+  const all = new Map<Address, Versioned[]>();
+  for (const e of versioned) all.set(withoutVersion(e.address), [...(all.get(withoutVersion(e.address)) ?? []), e]);
+  for (const list of all.values()) {
+    list.sort((a, b) => a.major - b.major);
+    const versions: VersionRef[] = list.map((e) => ({ address: e.address, major: e.major, version: e.version, status: e.status, ...(e.sunset ? { sunset: e.sunset } : {}) }));
+    for (const e of list) e.versions = versions;
+  }
   const lines = new Map<Address, Feature[]>();
   for (const f of features) lines.set(withoutVersion(f.address), [...(lines.get(withoutVersion(f.address)) ?? []), f]);
   for (const list of lines.values()) {
     list.sort((a, b) => a.major - b.major);
-    const versions: VersionRef[] = list.map((f) => ({ address: f.address, major: f.major, version: f.version, status: f.status, ...(f.sunset ? { sunset: f.sunset } : {}) }));
-    for (const f of list) f.versions = versions;
     // Two served versions on one entry would draw two behaviours for the same endpoint, rpc or channel.
     const served = new Map<string, Feature>();
     for (const f of list) {
@@ -790,29 +872,53 @@ function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string,
       if (f.entry.deprecated && f.status !== "deprecated" && f.status !== "archived")
         report({ ...at, group, severity: "warning", message: `The contract marks ${f.entry.label} deprecated, but ${f.name} v${f.major} is ${f.status}.`, hint: `Set status: deprecated, or remove deprecated from the contract.` });
     }
-    if (f.sunset && f.status !== "deprecated")
-      report({ ...at, group, severity: "warning", message: `${f.name} v${f.major} has sunset: ${f.sunset}, but only a deprecated version has a sunset.`, hint: "Set status: deprecated, or remove sunset." });
-    else if (f.sunset && f.sunset < now)
-      report({ ...at, group, severity: "warning", message: `${f.name} v${f.major} passed its sunset on ${f.sunset} and is still deprecated.`, hint: `Archive it once nobody calls it: npm run versions -- ${f.address} --status archived` });
   }
-  // A call to a version that is going away.
+  for (const e of versioned) {
+    const at = { file: e.source.file, line: e.source.line, col: 1 };
+    if (e.sunset && e.status !== "deprecated")
+      report({ ...at, group, severity: "warning", message: `${e.name} v${e.major} has sunset: ${e.sunset}, but only a deprecated version has a sunset.`, hint: "Set status: deprecated, or remove sunset." });
+    else if (e.sunset && e.sunset < now)
+      report({ ...at, group, severity: "warning", message: `${e.name} v${e.major} passed its sunset on ${e.sunset} and is still deprecated.`, hint: `Archive it once nothing uses it: npm run versions -- ${e.address} --status archived` });
+  }
+  // A call or use that reaches a line going away: a feature or resource line, or a function in a library line.
+  const goingAway = (a: Address | null | undefined) => {
+    const t = a ? entities[a] : undefined;
+    const line = t?.kind === "function" && libraryOf(t.address) ? entities[libraryOf(t.address)!] : t;
+    return line && (VERSIONED_KINDS as string[]).includes(line.kind) && ((line as Versioned).status === "deprecated" || (line as Versioned).status === "archived") ? (line as Versioned) : null;
+  };
+  const warnGoing = (to: Versioned, file: string, line: number, what: string) => {
+    const current = to.versions.find((v) => v.status === "current");
+    report({
+      group, file, line, col: 1, severity: to.status === "archived" ? "error" : "warning",
+      message: `${what} ${to.name} v${to.major}, which is ${to.status}${to.sunset ? ` (sunset ${to.sunset})` : ""}.`,
+      hint: current ? `Use the current line instead: ${withoutVersion(to.address)} (v${current.major}).` : "It has no current line to move to.",
+    });
+  };
   const callers = [...features, ...Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function")];
   for (const from of callers)
     for (const st of from.steps)
       for (const c of st.calls) {
-        const to = c.to ? entities[c.to] : undefined;
-        if (to?.kind !== "feature" || (to.status !== "deprecated" && to.status !== "archived")) continue;
-        const current = to.versions.find((v) => v.status === "current");
-        report({
-          group, file: from.source.file, line: c.line, col: 1, severity: to.status === "archived" ? "error" : "warning",
-          message: `Step "${st.id}" calls ${to.name} v${to.major}, which is ${to.status}${to.sunset ? ` (sunset ${to.sunset})` : ""}.`,
-          hint: current ? `Call the current version instead: ${withoutVersion(to.address)} (v${current.major}).` : "Its feature has no current version to move to.",
-        });
+        const to = goingAway(c.to);
+        if (to) warnGoing(to, from.source.file, c.line, `Step "${st.id}" calls`);
       }
+  for (const s of Object.values(entities).filter((e): e is Service => e.kind === "service"))
+    for (const u of s.uses) {
+      if (u.origin === "feature") continue; // reported at the call
+      const to = goingAway(u.to);
+      if (to) warnGoing(to, s.source.file, s.source.line, `${s.name} uses`);
+    }
   // A contract line whose only users are archived versions is a record too.
   for (const [key, statuses] of lineUsers) {
     if (!statuses.length || statuses.some((x) => x !== "archived")) continue;
     const file = contracts.openapi.get(key)?.file ?? contracts.grpc.get(key)?.files[0];
     if (file) report({ group, severity: "warning", file, line: 1, col: 1, message: `Contract line ${key.split("@")[1]} of ${key.split("@")[0]} is used only by archived versions.`, hint: "Delete the line's folder once nothing is served from it." });
   }
+}
+
+/** The address a parent's map entry names: `features.register` in service s/x is s/x/register. */
+function childAddress(parent: Address | "registry", key: "features" | "resources" | "libraries" | "clients", id: string): Address | null {
+  if (parent === "registry") return key === "clients" ? addr.client(id) : key === "libraries" ? addr.library(id) : null;
+  const [p, sv] = parent.split("/");
+  if (sv === undefined) return key === "resources" ? addr.resource(p, id) : key === "libraries" ? addr.platformLibrary(p, id) : null;
+  return key === "features" ? addr.feature(p, sv, id) : key === "resources" ? addr.serviceResource(p, sv, id) : key === "libraries" ? addr.serviceLibrary(p, sv, id) : null;
 }

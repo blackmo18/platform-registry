@@ -38,3 +38,14 @@ export function append(source: string, at: string[], key: string | null, value: 
   const cut = eol < 0 ? source.length : eol;
   return `${source.slice(0, cut)}\n${indented(added, indentAt(source, start))}${source.slice(cut)}`;
 }
+
+/**
+ * Replaces the scalar at `at` (e.g. ["features", "register"]) with `value`, keeping the rest of the
+ * file, comments included, as written. Adds the entry with `append` when it is not there.
+ */
+export function setValue(source: string, at: string[], value: string): string {
+  const node = parseDocument(source).getIn(at, true) as Node | undefined;
+  if (!node) return append(source, at.slice(0, -1), at[at.length - 1], value);
+  if (isCollection(node) || !node.range) throw new ScaffoldError(`Cannot set ${at.join(".")}: it is not a single value. Change it by hand.`);
+  return source.slice(0, node.range[0]) + value + source.slice(node.range[1]);
+}
