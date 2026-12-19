@@ -43,7 +43,7 @@ A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `m
 A page's box positions have two layers, and neither ever changes `architecture/`.
 
 - **Draft, in the browser.** Each drop (`onNodeDragStop`) pins every box on the page and keeps it in localStorage under `platform-registry-layout:<page key>` (`src/ui/state/layouts.ts`). Nothing is written during a drag; writes are debounced and idle. Re-arrange makes a draft of the automatic layout (`auto`).
-- **Saved file.** "Save layout" (`npm run dev` only) calls the `saveLayout` action, which writes `layouts/<page key>.json` (`src/server/layouts.ts`, `LAYOUTS_DIR` overrides the folder). The file is committed, so the team shares it. `RouteView` reads it with `readLayout` (cache tag `layouts`, apart from the page's own cache) and passes it to `Explorer`.
+- **Saved file.** Save in the layout panel (`npm run dev` only) calls the `saveLayout` action, which writes `layouts/<page key>.json` (`src/server/layouts.ts`, `LAYOUTS_DIR` overrides the folder). The file is committed, so the team shares it. `RouteView` reads it with `readLayout` (cache tag `layouts`, apart from the page's own cache) and passes it to `Explorer`.
 
 A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place (a top-level one that would overlap a pinned box moves below it), and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
 

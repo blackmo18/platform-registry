@@ -126,7 +126,7 @@ src/ui       React: Explorer page shell, Canvas (React Flow), details box, side 
 
 ## Saving a diagram layout
 
-Drag boxes to arrange a page: your moves are kept in this browser as a draft (the details box says "Draft · saved in this browser"). Under `npm run dev`, press **Save layout** to write `layouts/<page>.json`, then commit that file to share the layout. **Discard** drops the draft; **Re-arrange** goes back to the automatic layout, and saving after it removes the file. New or removed boxes never break a saved layout: the rest stays pinned and new boxes are placed automatically.
+Drag boxes to arrange a page: your moves are kept in this browser as a draft (the layout panel under the details box says "Draft"; hover it for details). Under `npm run dev`, press **Save** to write `layouts/<page>.json`, then commit that file to share the layout. **Discard** drops the draft; **Re-arrange** goes back to the automatic layout, and saving after it removes the file. New or removed boxes never break a saved layout: the rest stays pinned and new boxes are placed automatically.
 
 ## Tests
 
