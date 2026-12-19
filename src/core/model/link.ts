@@ -1,4 +1,4 @@
-import { addr, candidates, ID_PATTERN, createCommand, expectedFile, kindOf, libraryDir, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
+import { addr, candidates, ID_PATTERN, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryDir, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
 import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
@@ -10,7 +10,7 @@ import { requiredParents } from "./files";
 import type { ParsedFile } from "./parse";
 import { positionOf } from "./positions";
 import type { ClientDoc, FeatureDoc, OutcomeDoc, FunctionDoc, LibraryDoc, PlatformDoc, ResourceDoc, ServiceDoc, StepDoc } from "./schemas";
-import type { Call, Client, Diagnostic, Entity, EventEntity, Feature, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
+import type { Call, Client, Diagnostic, Entity, EventEntity, Feature, Status, VersionRef, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
 
 type EntityFile = Extract<ParsedFile, { role: "entity" }>;
 
@@ -77,7 +77,13 @@ export function link(files: ParsedFile[]): Model {
   for (const [parent, children] of blockedBy)
     diagnostics.push({ severity: "error", group: "Invalid files", file: parent, line: 1, col: 1, message: `${children.length} file(s) in this folder are not loaded until ${parent} is fixed.`, hint: children.slice(0, 4).join(", ") + (children.length > 4 ? ", …" : "") });
   const loaded = <R extends ParsedFile["role"]>(role: R) => files.filter((f): f is Extract<ParsedFile, { role: R }> => f.role === role && !orphaned.has(f.file));
-  const openapi = new Map(loaded("openapi").map((f) => [f.service, f]));
+  const lineKey = (service: Address, major: number) => `${service}@v${major}`;
+  const openapi = new Map(loaded("openapi").map((f) => [lineKey(f.service, f.major), f]));
+  // The contract lines of each service, oldest first.
+  const serviceLines = new Map<Address, number[]>();
+  for (const f of files)
+    if ((f.role === "openapi" || f.role === "grpc" || f.role === "asyncapi") && !orphaned.has(f.file))
+      serviceLines.set(f.service, [...new Set([...(serviceLines.get(f.service) ?? []), f.major])].sort((a, b) => a - b));
   const asyncapi = loaded("asyncapi");
   const signatureFiles = new Map(files.filter((f) => f.role === "signatures").map((f) => [f.file, f as Extract<ParsedFile, { role: "signatures" }>]));
 
@@ -87,6 +93,32 @@ export function link(files: ParsedFile[]): Model {
   };
   const report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) =>
     diagnostics.push({ severity: "error", group: "Consistency", ...d });
+
+  // ---- Versions: each line is a file; the current line takes the bare address ----
+  const versionAlias = new Map<Address, Address>(); // `x@v<n>` of the current line → x
+  const lineFiles = new Map<Address, EntityFile[]>(); // bare address → its lines, oldest first
+  for (const f of docs.values()) {
+    if (versionOf(f.address) === null) continue;
+    const bare = withoutVersion(f.address);
+    lineFiles.set(bare, [...(lineFiles.get(bare) ?? []), f].sort((a, b) => versionOf(a.address)! - versionOf(b.address)!));
+  }
+  const statusOf = (f: EntityFile) => (f.doc as { status: Status }).status;
+  for (const [bare, list] of lineFiles) {
+    const current = list.filter((f) => statusOf(f) === "current");
+    const names = (l: EntityFile[]) => l.map((f) => `v${versionOf(f.address)}`).join(", ");
+    if (current.length > 1)
+      for (const f of current.slice(0, -1))
+        report({ ...src(f, ["status"]), group: "Versions", message: `${bare} has ${current.length} current versions (${names(current)}). Exactly one may be current: a bare address names it.`, hint: `Make the others live, deprecated or archived: npm run versions -- ${f.address} --status live` });
+    if (!current.length)
+      report({ ...src(list[list.length - 1], ["status"]), group: "Versions", message: `${bare} has no current version (${names(list)}), so its bare address names nothing.`, hint: `Mark one status: current: npm run versions -- ${list[list.length - 1].address} --status current` });
+    const pick = current[current.length - 1];
+    if (!pick) continue;
+    docs.delete(pick.address);
+    versionAlias.set(pick.address, bare);
+    docs.set(bare, { ...pick, address: bare });
+  }
+  /** The address an entity is stored under: the bare address for a current line. */
+  const canonical = (a: Address) => versionAlias.get(a) ?? a;
 
   // ---- 1. Entities, without references resolved yet ----
   const of = <K extends string>(kind: K) => [...docs.values()].filter((f) => f.kind === kind).sort((a, b) => a.address.localeCompare(b.address));
@@ -112,28 +144,43 @@ export function link(files: ParsedFile[]): Model {
     const scope = scopeOf(f.address)!;
     entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, description: d.description, functions: [] } satisfies Library;
   }
+  // An event declared in several contract lines: the newest line takes the bare address, older ones `@v<n>`.
+  const newestEvent = new Map<Address, number>();
+  const noteEvent = (service: Address, id: string, major: number) => {
+    const [p, s] = service.split("/");
+    const bare = addr.event(p, s, id);
+    newestEvent.set(bare, Math.max(newestEvent.get(bare) ?? 0, major));
+  };
+  for (const f of asyncapi) for (const ch of Object.values(f.contract?.channels ?? {})) noteEvent(f.service, ch.id, f.major);
+  for (const f of openapi.values()) for (const wh of Object.values(f.contract?.webhooks ?? {})) noteEvent(f.service, wh.name, f.major);
+  const eventAddress = (service: Address, id: string, major: number) => {
+    const [p, s] = service.split("/");
+    const bare = addr.event(p, s, id);
+    if (newestEvent.get(bare) !== major) return withVersion(bare, major);
+    versionAlias.set(withVersion(bare, major), bare);
+    return bare;
+  };
   // Each AsyncAPI channel is an event, owned by the service whose folder holds the file.
   for (const f of asyncapi) {
-    const [p, s] = f.service.split("/");
     for (const ch of Object.values(f.contract?.channels ?? {})) {
-      const address = addr.event(p, s, ch.id);
+      const address = eventAddress(f.service, ch.id, f.major);
       const broker = brokerOf(ch.protocol);
       if (ch.protocol && !broker) diagnostics.push({ severity: "warning", group: "Contracts", file: f.file, line: ch.line, col: 1, message: `Channel "${ch.id}" uses protocol "${ch.protocol}", which the registry does not know, so it shows no broker.`, hint: `Known: ${Object.values(BROKER_LABEL).join(", ")}.` });
       entities[address] = {
         address, kind: "event", id: ch.id, version: "contract", name: ch.title ?? ch.address, source: { file: f.file, line: ch.line }, service: f.service, description: ch.description,
         fields: ch.fields, channel: ch.address, broker, messages: ch.messages, sends: ch.sends, receives: ch.receives, delivery: ch.delivery,
+        major: f.major, ...(ch.deprecated ? { deprecated: true } : {}),
       } satisfies EventEntity;
     }
   }
   // Outbound webhooks (OpenAPI 3.1 `webhooks:`) are events too, so a step publishes one the way it publishes a message.
   for (const f of openapi.values()) {
-    const [p, s] = f.service.split("/");
     for (const wh of Object.values(f.contract?.webhooks ?? {})) {
-      const address = addr.event(p, s, wh.name);
       if (!ID_PATTERN.test(wh.name)) {
         diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: wh.line, col: 1, message: `Webhook name "${wh.name}" must be kebab-case, because it becomes the event id (…/ev/${wh.name}).` });
         continue;
       }
+      const address = eventAddress(f.service, wh.name, f.major);
       const clash = entities[address];
       if (clash) {
         diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: wh.line, col: 1, message: `Webhook "${wh.name}" has the same id as a channel in ${clash.source.file}.`, hint: "Rename one: both would be " + address + "." });
@@ -141,7 +188,7 @@ export function link(files: ParsedFile[]): Model {
       }
       entities[address] = {
         address, kind: "event", id: wh.name, version: "contract", name: wh.name, source: { file: f.file, line: wh.line }, service: f.service, description: wh.description,
-        fields: wh.fields, channel: `${wh.method} to subscribers`, broker: "webhook", messages: [], sends: true, receives: false, delivery: [],
+        fields: wh.fields, channel: `${wh.method} to subscribers`, broker: "webhook", messages: [], sends: true, receives: false, delivery: [], major: f.major,
       } satisfies EventEntity;
     }
   }
@@ -149,13 +196,14 @@ export function link(files: ParsedFile[]): Model {
   const grpc: Contracts["grpc"] = new Map();
   for (const f of loaded("grpc")) {
     if (!f.contract) continue;
-    const into = grpc.get(f.service) ?? { files: [], contract: { rpcs: {} } as GrpcContract };
-    for (const [key, rpc] of Object.entries(f.contract.rpcs)) {
-      const before = into.contract.rpcs[key];
-      if (before) diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: rpc.line, col: 1, message: `rpc "${key}" is also declared in ${before.file}.`, hint: "Each Service.Method may be declared once per service." });
-      else into.contract.rpcs[key] = rpc;
+    const key = lineKey(f.service, f.major);
+    const into = grpc.get(key) ?? { files: [], contract: { rpcs: {} } as GrpcContract };
+    for (const [name, rpc] of Object.entries(f.contract.rpcs)) {
+      const before = into.contract.rpcs[name];
+      if (before) diagnostics.push({ severity: "error", group: "Contracts", file: f.file, line: rpc.line, col: 1, message: `rpc "${name}" is also declared in ${before.file}.`, hint: "Each Service.Method may be declared once per contract line." });
+      else into.contract.rpcs[name] = rpc;
     }
-    grpc.set(f.service, { files: [...into.files, f.file], contract: into.contract });
+    grpc.set(key, { files: [...into.files, f.file], contract: into.contract });
   }
   const contracts: Contracts = { openapi, grpc };
   for (const f of of("function")) {
@@ -183,7 +231,7 @@ export function link(files: ParsedFile[]): Model {
   // ---- 2. Reference resolution, shared by every kind of reference ----
   const resolve = (ref: string, scope: RefScope, allowed: EntityKind[], at: { file: string; line: number; col: number }, what: string): { to: Address | null; targetKind?: EntityKind; missing?: Missing } => {
     const list = candidates(ref, scope);
-    for (const c of list) {
+    for (const c of list.map(canonical)) {
       const hit = entities[c];
       if (hit && (allowed as string[]).includes(hit.kind)) return { to: c, targetKind: hit.kind };
       if (hit) {
@@ -322,7 +370,7 @@ export function link(files: ParsedFile[]): Model {
       const path = ["processes", i];
       groupSteps.set(gid, entry.steps);
       groups.push({
-        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: payload(entry.out), final: entry.final ?? false,
+        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false,
         next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
       });
@@ -445,6 +493,10 @@ export function link(files: ParsedFile[]): Model {
 
   // Features: entry point, steps and calls.
   const usedEntries = new Set<string>();
+  const lineUsers = new Map<string, Status[]>(); // contract line → the status of each feature version in it
+  // Every feature is known before any call is resolved, so a call to a feature that is linked later is found.
+  for (const f of of("feature"))
+    entities[f.address] = { address: f.address, kind: "feature", platform: platformOf(f.address)!, service: serviceOf(f.address)! } as Feature;
   for (const f of of("feature")) {
     const d = f.doc as FeatureDoc;
     const service = serviceOf(f.address)!;
@@ -452,15 +504,31 @@ export function link(files: ParsedFile[]): Model {
     const scope = { platform: platform, service: service.split("/")[1] };
     const feature: Feature = {
       address: f.address, kind: "feature", id: d.id, version: d.version, name: d.name, source: src(f), platform, service, summary: d.summary,
+      major: f.major ?? 1, status: d.status, ...(d.sunset ? { sunset: d.sunset } : {}), versions: [],
       entry: undefined!, outcome: null, emits: [], input: [], output: [], errors: [], groups: [], steps: [], flow: [],
     };
+    // The contract line: named with contract:, or the service's only line.
+    const have = serviceLines.get(service) ?? [];
+    const named = d.contract ? Number(d.contract.slice(1)) : null;
+    if (named !== null && have.length && !have.includes(named)) {
+      const guess = closest(d.contract!, have.map((n) => `v${n}`));
+      report({ ...src(f, ["contract"]), message: `contract: ${d.contract} names a line ${service} does not have (contracts/${d.contract}/).`, hint: guess ? `Did you mean "${guess}"? Lines: ${have.map((n) => `v${n}`).join(", ")}.` : `Create it with npm run versions -- ${service} --contract.` });
+    }
+    if (named === null && have.length > 1)
+      report({ ...src(f), message: `${service} has contract lines ${have.map((n) => `v${n}`).join(", ")}, so this feature must say which its entry is in.`, hint: `Add contract: v${have[have.length - 1]} next to entry:.` });
+    const line = `v${named ?? have[have.length - 1] ?? 1}`;
+    const contract = `${service}@${line}`;
     const protocol = protocolOf(d.entry);
     const at = src(f, ["entry", protocol]);
     const entry = ENTRY_KINDS[protocol].resolve(d.entry[protocol] as never, {
-      feature: f.address, service, file: f.file, at, entities, contracts, report,
+      feature: f.address, service, file: f.file, at, entities, contracts, report, contract, contractDir: `${f.file.split("/").slice(0, 4).join("/")}/contracts/${line}`,
       resolve: (ref, allowed, what) => resolve(ref, scope, allowed, at, what),
     });
-    if (!entry.missing) usedEntries.add(`${service}#${entry.event ?? entry.ref}`);
+    if (!entry.missing) usedEntries.add(entry.event ? `${service}#${entry.event}` : `${contract}#${entry.ref}`);
+    if (have.length) {
+      entry.line = line;
+      lineUsers.set(contract, [...(lineUsers.get(contract) ?? []), d.status]);
+    }
     Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
     const proc = linkProcess(f, d.processes, service, scope);
     Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
@@ -469,12 +537,21 @@ export function link(files: ParsedFile[]): Model {
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;
       const fn = entities[fnAddr];
-      if (fn?.kind === "function") g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
+      if (fn?.kind !== "function") continue;
+      g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
+      // Exported and not yet swapped: the group still runs, so it is held to the same promise as its frozen function.
+      if (g.final && (fn as FunctionEntity).final && !g.swap.same)
+        report({
+          severity: "warning", file: f.file, line: g.line, col: 1,
+          message: `Group "${g.title}" is final and was exported to fn/${g.id}, but no longer matches it: ${g.swap.differs.join(", ")}.`,
+          hint: `Undo the change, make the same change to ${expectedFile(fnAddr)} (then npm run freeze -- ${fnAddr}), or swap the group for a call to fn/${g.id}.`,
+        });
     }
     feature.emits = emitsOf(feature.steps, feature.entry, entities);
     feature.outcome = linkOutcome(d.outcome, feature, f, scope);
     entities[f.address] = feature;
-    (entities[service] as Service | undefined)?.features.push(f.address);
+    // An archived version is a record: it stays out of the service's diagrams.
+    if (d.status !== "archived") (entities[service] as Service | undefined)?.features.push(f.address);
     for (const st of feature.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: f.address, step: st.id });
   }
 
@@ -489,6 +566,22 @@ export function link(files: ParsedFile[]): Model {
       s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
       if (r.to) seen.add(r.to);
     });
+    // A feature that calls a resource or another service the service does not declare: the service page
+    // and the home page then show a dependency nobody wrote down, with no `how`. Warn once per target.
+    const undeclared = new Set<Address>();
+    for (const fa of s.features) {
+      const feature = entities[fa] as Feature;
+      for (const st of feature.steps) for (const c of st.calls) {
+        const dep = c.to ? dependencyOf(c.to, entities) : null;
+        if (!dep || dep === s.address || seen.has(dep) || undeclared.has(dep)) continue;
+        undeclared.add(dep);
+        report({
+          severity: "warning", file: feature.source.file, line: c.line, col: 1,
+          message: `Step "${st.id}" calls ${c.to}, but ${s.address} does not list ${dep} under uses.`,
+          hint: `Add it to ${s.source.file}: uses: - { to: ${dep}, how: <what for> }`,
+        });
+      }
+    }
     for (const fa of s.features) {
       for (const st of (entities[fa] as Feature).steps) for (const c of st.calls) {
         if (!c.to || seen.has(c.to) || c.to === s.address) continue;
@@ -508,6 +601,9 @@ export function link(files: ParsedFile[]): Model {
     });
     entities[f.address] = { address: f.address, kind: "client", id: d.id, version: d.version, name: d.name, source: src(f), detail: d.detail, uses } satisfies Client;
   }
+
+  // ---- Versions: every line of an entity, and what each line promises ----
+  checkVersions(entities, lineUsers, contracts, report);
 
   // ---- 3. Whole-model checks ----
   const modelCtx: ModelContext = { entities, contracts, report };
@@ -625,4 +721,80 @@ export function withoutExits(steps: StepDoc[]): StepDoc[] {
     const { next: _next, ...rest } = st; // eslint-disable-line @typescript-eslint/no-unused-vars
     return inside.length ? { ...rest, next: inside } : rest;
   });
+}
+
+/**
+ * What a call to `to` makes its service depend on, for the uses check: a resource itself, or the service
+ * behind a service, feature or event. Functions and libraries are code, not runtime dependencies: null.
+ */
+export function dependencyOf(to: Address, entities: Readonly<Record<Address, Entity>>): Address | null {
+  const t = entities[to];
+  if (!t) return null;
+  if (t.kind === "resource" || t.kind === "service") return to;
+  if (t.kind === "feature" || t.kind === "event") return serviceOf(to);
+  return null;
+}
+
+/** "2026-12-19": today, as `sunset:` dates are written. */
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Lines of the same feature: each gets the list of all of them; two that are still served may not
+ * share an entry; a version's status agrees with its contract's `deprecated`; a sunset is kept; and
+ * nothing calls a version that is going away. A contract line that only archived versions use is noted.
+ */
+function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string, Status[]>, contracts: Contracts, report: (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void) {
+  const group = "Versions" as const;
+  const features = Object.values(entities).filter((e): e is Feature => e.kind === "feature");
+  const lines = new Map<Address, Feature[]>();
+  for (const f of features) lines.set(withoutVersion(f.address), [...(lines.get(withoutVersion(f.address)) ?? []), f]);
+  for (const list of lines.values()) {
+    list.sort((a, b) => a.major - b.major);
+    const versions: VersionRef[] = list.map((f) => ({ address: f.address, major: f.major, version: f.version, status: f.status, ...(f.sunset ? { sunset: f.sunset } : {}) }));
+    for (const f of list) f.versions = versions;
+    // Two served versions on one entry would draw two behaviours for the same endpoint, rpc or channel.
+    const served = new Map<string, Feature>();
+    for (const f of list) {
+      // A draft is not served yet (a fresh --major copy shares its entry until changed); archived no longer is.
+      if (f.status === "archived" || f.status === "draft" || f.entry.missing) continue;
+      const key = f.entry.event ?? `${f.entry.line ?? ""}#${f.entry.protocol}#${f.entry.ref}`;
+      const before = served.get(key);
+      if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}.`, hint: "Each served version needs its own operation, rpc or channel: give this one its own in a new contract line (contract: v<n>), or archive the older version." });
+      else served.set(key, f);
+    }
+  }
+  const now = today();
+  for (const f of features) {
+    const at = { file: f.source.file, line: f.source.line, col: 1 };
+    if (f.entry.deprecated !== undefined && !f.entry.missing) {
+      if (f.status === "deprecated" && !f.entry.deprecated)
+        report({ ...at, group, severity: "warning", message: `${f.name} v${f.major} is deprecated, but its contract does not mark ${f.entry.label} deprecated, so API consumers are not told.`, hint: "Add deprecated: true to the operation or messages (option deprecated = true on an rpc)." });
+      if (f.entry.deprecated && f.status !== "deprecated" && f.status !== "archived")
+        report({ ...at, group, severity: "warning", message: `The contract marks ${f.entry.label} deprecated, but ${f.name} v${f.major} is ${f.status}.`, hint: `Set status: deprecated, or remove deprecated from the contract.` });
+    }
+    if (f.sunset && f.status !== "deprecated")
+      report({ ...at, group, severity: "warning", message: `${f.name} v${f.major} has sunset: ${f.sunset}, but only a deprecated version has a sunset.`, hint: "Set status: deprecated, or remove sunset." });
+    else if (f.sunset && f.sunset < now)
+      report({ ...at, group, severity: "warning", message: `${f.name} v${f.major} passed its sunset on ${f.sunset} and is still deprecated.`, hint: `Archive it once nobody calls it: npm run versions -- ${f.address} --status archived` });
+  }
+  // A call to a version that is going away.
+  const callers = [...features, ...Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function")];
+  for (const from of callers)
+    for (const st of from.steps)
+      for (const c of st.calls) {
+        const to = c.to ? entities[c.to] : undefined;
+        if (to?.kind !== "feature" || (to.status !== "deprecated" && to.status !== "archived")) continue;
+        const current = to.versions.find((v) => v.status === "current");
+        report({
+          group, file: from.source.file, line: c.line, col: 1, severity: to.status === "archived" ? "error" : "warning",
+          message: `Step "${st.id}" calls ${to.name} v${to.major}, which is ${to.status}${to.sunset ? ` (sunset ${to.sunset})` : ""}.`,
+          hint: current ? `Call the current version instead: ${withoutVersion(to.address)} (v${current.major}).` : "Its feature has no current version to move to.",
+        });
+      }
+  // A contract line whose only users are archived versions is a record too.
+  for (const [key, statuses] of lineUsers) {
+    if (!statuses.length || statuses.some((x) => x !== "archived")) continue;
+    const file = contracts.openapi.get(key)?.file ?? contracts.grpc.get(key)?.files[0];
+    if (file) report({ group, severity: "warning", file, line: 1, col: 1, message: `Contract line ${key.split("@")[1]} of ${key.split("@")[0]} is used only by archived versions.`, hint: "Delete the line's folder once nothing is served from it." });
+  }
 }

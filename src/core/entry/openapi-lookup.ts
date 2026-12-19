@@ -9,13 +9,13 @@ import { unresolved, type ResolveContext } from "./types";
  * Shared by every entry that is an HTTP endpoint: `http` and `webhook`.
  */
 export function lookupOperation(ref: string, ctx: ResolveContext, protocol: "http" | "webhook", badge: string): Operation | EntryPoint {
-  const contract = ctx.contracts.openapi.get(ctx.service);
+  const contract = ctx.contracts.openapi.get(ctx.contract);
   const op = contract?.contract?.operations[ref];
   if (op) return op;
   if (!contract) {
-    const expected = `${ctx.file.split("/").slice(0, 4).join("/")}/api.openapi.yaml`;
+    const expected = `${ctx.contractDir}/api.openapi.yaml`;
     ctx.report({ ...ctx.at, group: "Missing files", message: `entry ${protocol} "${ref}" needs the service contract, but ${expected} does not exist.`, hint: `Create the OpenAPI 3.1 file with an operation whose operationId is ${ref}.` });
-    return unresolved(protocol, ref, badge, `Missing operation ${ref}`, { ref, reason: "the service has no OpenAPI contract", expectedFile: expected });
+    return unresolved(protocol, ref, badge, `Missing operation ${ref}`, { ref, reason: "the contract line has no OpenAPI file", expectedFile: expected });
   }
   const ops = Object.keys(contract.contract?.operations ?? {});
   const guess = closest(ref, ops);

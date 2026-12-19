@@ -7,6 +7,8 @@ export interface EntryContext {
   feature: string;
   /** The service's folder, relative to the architecture folder. */
   dir: string;
+  /** Where its contract files go: the newest contracts/v<n>/, or contracts/v0/ for a service with none. */
+  contractDir: string;
   path?: string;
   from?: string;
 }

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
-const REGISTER = "platforms/student/services/student/features/register.yaml";
-const FILTER = "platforms/student/services/student/features/filter.yaml";
+const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
+const FILTER = "platforms/student/services/student/features/filter/v1/feature.yaml";
 const ofFile = (m: Model, file: string) => m.diagnostics.filter((d) => d.file === file);
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
 const feature = (m: Model, address: string) => m.entities[address] as Feature;
@@ -79,9 +79,47 @@ describe("process flow", () => {
     expect(find(m, `passes Receipt to "reject-duplicate", which doesn't take it in`)).toMatchObject({ severity: "error" });
   });
 
-  it("reports a group out: that none of its steps puts out", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    out: [StudentRecord]\n    steps:", "    out: [StudentRecord, Receipt]\n    steps:"));
-    expect(find(m, `group "get-additional-data" hands on Receipt, but none of its steps`)).toMatchObject({ severity: "error" });
+  describe("a group's out names the step each result comes from", () => {
+    const OUT = "    out:\n      StudentRecord: build-record # returned to the step that calls the group, from this step\n";
+    const withOut = (out: string) => (d: string) => replaceIn(d, REGISTER, OUT, `    out:\n${out}\n`);
+    const audit = (out: string) => `      - id: audit\n        kind: processing\n        label: Audit\n        does: Notes the lookup.\n        in: [School]\n        out: [${out}]\n  - group: Persistence and Response`;
+
+    it("rejects the old list form with a hint to write a map", async () => {
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, OUT, "    out: [StudentRecord]\n"));
+      expect(find(m, "write it as a map, out: { StudentRecord: <step id> }")).toMatchObject({ severity: "error", file: REGISTER });
+    });
+
+    it("rejects a step that is not in the group, with a did you mean", async () => {
+      const d = find(await loadVariant(withOut("      StudentRecord: build-recrd")), `returns StudentRecord from "build-recrd", which is no step of this group`);
+      expect(d).toMatchObject({ severity: "error" });
+      expect(d!.hint).toContain(`Did you mean "build-record"?`);
+    });
+
+    it("rejects a step that does not put the result out", async () => {
+      expect(find(await loadVariant(withOut("      StudentRecord: resolve-school")), `from step "resolve-school", which does not put it out`)).toMatchObject({ severity: "error" });
+    });
+
+    it("rejects a step that a path through the group skips", async () => {
+      const m = await loadVariant(async (d) => {
+        await replaceIn(d, REGISTER, "        out: [School]\n", "        out: [School]\n        next:\n          - to: audit\n            when: school is closed\n");
+        await replaceIn(d, REGISTER, "  - group: Persistence and Response", audit("Note"));
+      });
+      expect(find(m, `from step "build-record", but a path through the group skips that step`)).toMatchObject({ severity: "error" });
+    });
+
+    it("lets the group choose when two steps put out the same name", async () => {
+      const m = await loadVariant(async (d) => {
+        await replaceIn(d, REGISTER, "  - group: Persistence and Response", audit("StudentRecord"));
+        await withOut("      StudentRecord: audit")(d);
+      });
+      expect(m.diagnostics.filter((x) => x.file === REGISTER && x.severity === "error")).toEqual([]);
+      expect((m.entities["student/student/register"] as Feature).groups.find((g) => g.id === "get-additional-data")!.sources).toEqual({ StudentRecord: "audit" });
+    });
+
+    it("passes one of its own in through with `in`, and only one it takes", async () => {
+      expect((await loadVariant(withOut("      StudentRecord: build-record\n      ValidRequest: in"))).diagnostics.filter((x) => x.file === REGISTER && x.severity === "error")).toEqual([]);
+      expect(find(await loadVariant(withOut("      StudentRecord: build-record\n      School: in")), `returns School from its in, but its in does not take School`)).toMatchObject({ severity: "error" });
+    });
   });
 
   it("warns about an out: nothing after it takes in", async () => {
@@ -101,7 +139,7 @@ describe("process flow", () => {
   });
 
   it("checks what a called group takes in against what the calling step has", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    in: [ValidRequest]\n    out: [StudentRecord]\n    steps:", "    in: [ValidRequest, Timetable]\n    out: [StudentRecord]\n    steps:"));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "    description: Looks up the school and builds the record.\n    in: [ValidRequest]\n", "    description: Looks up the school and builds the record.\n    in: [ValidRequest, Timetable]\n"));
     expect(find(m, `group "get-additional-data" takes in Timetable`)).toMatchObject({ severity: "error", file: REGISTER });
   });
 
@@ -135,7 +173,7 @@ describe("process flow", () => {
 
   it("lets only steps link onward: a group may say next: end, nothing else", async () => {
     for (const to of ["persistence-and-response", "reject-duplicate"]) {
-      const m = await loadVariant((d) => replaceIn(d, REGISTER, "    out: [StudentRecord]\n    steps:", `    out: [StudentRecord]\n    next: [{ to: ${to} }]\n    steps:`));
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, "    id: get-additional-data\n", `    id: get-additional-data\n    next: [{ to: ${to} }]\n`));
       const d = find(m, "a group can't link to a step or group");
       expect(d, to).toMatchObject({ severity: "error", file: REGISTER });
       expect(d!.message + (d!.hint ?? "")).toContain("put next: on the step inside it");

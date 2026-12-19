@@ -24,11 +24,11 @@ describe("loader", () => {
       expect(again.stats.reused).toBe(first.stats.files);
       expect(again.model).toBe(first.model); // linking is memoised too
 
-      const file = path.join(dir, "platforms/school/services/roster/features/enroll.yaml");
+      const file = path.join(dir, "platforms/school/services/roster/features/enroll/v1/feature.yaml");
       const later = new Date(Date.now() + 5000);
       await utimes(file, later, later);
       const third = await loader.load();
-      expect(third.stats.parsed).toEqual(["platforms/school/services/roster/features/enroll.yaml"]);
+      expect(third.stats.parsed).toEqual(["platforms/school/services/roster/features/enroll/v1/feature.yaml"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

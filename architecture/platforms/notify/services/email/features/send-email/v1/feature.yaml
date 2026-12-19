@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: send-email
+version: 1.0.0
+status: current          # draft · current · live · deprecated · archived
+name: Send email
+summary: Sends one email notice and records that it went out.
+entry:
+  message: ev/email-jobs
+outcome:
+  ack: on-success
+  idempotency: noticeId
+processes:
+  - id: normalize
+    kind: validation
+    label: Normalize address
+    does: Lower-cases and checks the address.
+    in: EmailNotice
+    out: clean address
+    calls:
+      - to: lib/shared/normalize-email
+        sends: to
+        gets: email | invalid
+  - id: send
+    kind: integration
+    label: Send
+    does: Hands the email to the provider.
+    in: notice
+    out: provider message id
+    calls:
+      - to: email-provider
+        sends: POST /v3/mail/send
+        gets: 202 { messageId }
+  - id: mark-sent
+    kind: persistence
+    label: Mark sent
+    does: Records the provider's message id.
+    in: messageId
+    out: notice row
+    calls:
+      - to: notify-db
+        sends: UpdateItem notices SET status = sent
+        gets: ok

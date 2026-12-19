@@ -1,10 +1,10 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Model } from "@/core/model/types";
+import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
-const ENROLL = "platforms/school/services/roster/features/enroll.yaml";
+const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
 const errors = (m: Model) => m.diagnostics.filter((d) => d.severity === "error");
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
 
@@ -18,6 +18,27 @@ describe("validation", () => {
     expect(`${d!.message} ${d!.hint}`).toContain("platforms/school/resources/roster-dbb.yaml");
     expect(`${d!.message} ${d!.hint}`).toContain("roster-db");
     expect(`${d!.message} ${d!.hint}`).toContain("npm run new -- resource");
+  });
+
+  it("warns when a feature calls a resource its service does not list under uses, once per target, at the call", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/service.yaml", "  - to: notifications-topic\n    how: publish student-changed\n", ""));
+    const ds = m.diagnostics.filter((x) => x.message.includes("does not list student/res/notifications-topic"));
+    expect(ds).toHaveLength(1);
+    expect(ds[0]).toMatchObject({ severity: "warning", file: "platforms/student/services/student/features/register/v2/feature.yaml" });
+    expect(ds[0].hint).toContain("platforms/student/services/student/service.yaml");
+  });
+
+  it("counts a call to another service's feature as a use of that service", async () => {
+    const m = await loadVariant(async () => {});
+    expect(m.diagnostics.filter((x) => x.message.includes("under uses"))).toEqual([]);
+  });
+
+  it("finds a call to a feature whose address sorts after the caller's", async () => {
+    // fees/… is linked before student/…; the call must not depend on that order.
+    const m = await loadVariant((dir) => replaceIn(dir, "platforms/fees/services/payments/features/create-payment/v1/feature.yaml", "to: student/student\n", "to: student/student/register\n"));
+    const step = (m.entities["fees/payments/create-payment"] as Feature).steps.find((st) => st.id === "check-student")!;
+    expect(step.calls[0].to).toBe("student/student/register");
+    expect(m.diagnostics.filter((d) => d.file.includes("create-payment") && d.severity === "error")).toEqual([]);
   });
 
   it("flags a deleted file every other file still refers to", async () => {
@@ -44,7 +65,7 @@ describe("validation", () => {
     expect(`${find(m, "enrolRoster")?.message} ${find(m, "enrolRoster")?.hint}`).toContain("enrollRoster");
   });
 
-  const FILTER = "platforms/student/services/student/features/filter.yaml";
+  const FILTER = "platforms/student/services/student/features/filter/v1/feature.yaml";
 
   it("rejects two step groups with the same name", async () => {
     const m = await loadVariant((d) => replaceIn(d, FILTER, "group: Return result", "group: Data persistence"));
@@ -91,8 +112,8 @@ describe("validation", () => {
   });
 
   it("rejects an invalid OpenAPI contract", async () => {
-    const m = await loadVariant((d) => replaceIn(d, "platforms/school/services/roster/api.openapi.yaml", "openapi:", "openapix:"));
-    expect(m.diagnostics.some((x) => x.file === "platforms/school/services/roster/api.openapi.yaml" && x.severity === "error")).toBe(true);
+    const m = await loadVariant((d) => replaceIn(d, "platforms/school/services/roster/contracts/v1/api.openapi.yaml", "openapi:", "openapix:"));
+    expect(m.diagnostics.some((x) => x.file === "platforms/school/services/roster/contracts/v1/api.openapi.yaml" && x.severity === "error")).toBe(true);
   });
 
   it("rejects YAML that does not parse", async () => {

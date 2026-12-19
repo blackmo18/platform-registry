@@ -8,6 +8,7 @@ Workflow:
 2. Fill it in. With the VS Code YAML extension, `schema/*.schema.json` gives autocomplete and inline errors.
 3. Run `npm run check` until it reports `0 error(s), 0 warning(s)`.
 4. Open the page in the app and check the diagram reads the way you meant.
+5. For a feature, run `npm run context -- <feature address>` and read its **Gaps to resolve in review**. See [Using the registry as context](using-as-context.md).
 
 ### Create a feature with its contract
 
@@ -44,7 +45,7 @@ platform ─┬─ service ─┬─ feature ── steps ── calls ──▶
           │           ├─ function (the service's own code)
           │           ├─ resource  (service level: its features only)
           │           ├─ library ── function   (service level: its features only)
-          │           └─ contracts: api.openapi.yaml · *.proto · asyncapi.yaml
+          │           └─ contracts/v<n>/: api.openapi.yaml · *.proto · asyncapi.yaml
           ├─ resource (database, queue, topic, cache, external)
           └─ library ── function   (platform level: its services only)
 library ──── function (global level: every platform)
@@ -55,12 +56,12 @@ client ───── uses client-facing services
 |---|---|---|
 | platform | A product area owned by one team, such as the School Directory | `platforms/<p>/platform.yaml` |
 | service | A deployable unit inside a platform | `platforms/<p>/services/<s>/service.yaml` |
-| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>.yaml` |
+| feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>/v<n>/feature.yaml`, one folder per major line (see [Versions](#7-versions)) |
 | function | A piece of code important enough to draw | `.../services/<s>/functions/<fn>.yaml`, or `<library folder>/functions/<fn>.yaml` |
 | library | A package of functions, at the level it is shared at | `libraries/<l>/`, `platforms/<p>/libraries/<l>/` or `.../services/<s>/libraries/<l>/`, each with `library.yaml` |
 | resource | Something a platform or service owns but did not write: a database, queue, topic, cache, or outside system | `platforms/<p>/resources/<r>.yaml`, or `.../services/<s>/resources/<r>.yaml` for the service's own |
 | client | An app people use, such as a web app or portal | `clients/<c>.yaml` |
-| event | A message channel. It is never its own file: it comes from `asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
+| event | A message channel. It is never its own file: it comes from `contracts/v<n>/asyncapi.yaml`, or from OpenAPI `webhooks:` | — |
 
 The folder decides what a file belongs to. A feature in `platforms/school/services/roster/features/` belongs to service `school/roster`, and no key inside the file can say otherwise.
 
@@ -74,14 +75,15 @@ architecture/
       payment-provider.yaml            # external
     services/payments/
       service.yaml
-      api.openapi.yaml                 # HTTP operations and outbound webhooks
-      asyncapi.yaml                    # message channels
-      features/create-payment.yaml
-      features/payment-confirmed.yaml
+      contracts/v1/
+        api.openapi.yaml               # HTTP operations and outbound webhooks
+        asyncapi.yaml                  # message channels
+      features/create-payment/v1/feature.yaml
+      features/payment-confirmed/v1/feature.yaml
     services/ledger/
       service.yaml
-      ledger.proto                     # gRPC
-      features/post-entry.yaml
+      contracts/v1/ledger.proto        # gRPC
+      features/post-entry/v1/feature.yaml
   libraries/shared/
     library.yaml
     functions/validate-uuid.yaml
@@ -177,7 +179,7 @@ version: 1.0.0
 name: Start a payment
 summary: A parent starts paying a fee; the provider gives back a checkout page.
 entry:
-  http: createPayment        # an operationId in ../api.openapi.yaml
+  http: createPayment        # an operationId in the service's contracts/v<n>/api.openapi.yaml
 processes:
   - group: Check the request          # optional: draws these steps in one numbered box
     steps:
@@ -271,11 +273,12 @@ processes:
         gets: StudentRecord
   - group: Get Additional Data
     id: get-additional-data
-    in:  [ValidRequest]                 # what its first step is given: what the calling step has
-    out: [StudentRecord]                # what it returns to the step that calls it
+    in:  [ValidRequest]                 # what its steps start from: what the calling step has
+    out:                                # what it returns to the step that calls it,
+      StudentRecord: build-record       #   each result with the step of this group that puts it out
     steps:
-      - id: resolve-school …
-      - id: build-record …
+      - id: resolve-school              # in: [ValidRequest]          out: [School]
+      - id: build-record                # in: [ValidRequest, School]  out: [StudentRecord]
   - group: Persistence and Response
     id: persistence-and-response
     in: [StudentRecord]
@@ -292,7 +295,8 @@ processes:
 |---|---|---|
 | `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:` (steps), `calls:` (groups), `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
 | `in` | step, group | What it needs. A list of payload names (`[ValidRequest, School]`) is checked. A plain string is a free-text note and is not checked. |
-| `out` | step, group | What it hands on. A group's `out` is its return value: the step that calls it, and what comes after that step, get what was there before plus this. |
+| `out` | step | What it hands on: a list of payload names, or a free-text note. |
+| `out` | group | Its return value, as a map from each result to where it comes from: `{ StudentRecord: build-record }` names the step of the group that puts it out; `{ ValidRequest: in }` passes one of the group's own `in` through. The step that calls the group, and what comes after that step, get what was there before plus these names. When two steps put out the same name, the map says which one is returned. |
 | `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, and so it does when every entry has a `when` and none applies. |
 | `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
@@ -302,7 +306,7 @@ processes:
 
 **Payload names** start with a letter and use letters, digits, `.`, `-` or `_`. The entry provides `request` (`message` for a message entry) and each field of the request, so the first step can take in `[request]` or `[idNumber]`.
 
-**What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` narrows what its first step sees to those names.
+**What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
 **How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
@@ -320,9 +324,9 @@ The command creates `services/<service>/functions/<group id>.yaml` and **changes
 - its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
 - `final: { since, fingerprint }`.
 
-It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, or a step links both inside and out of the group.
+It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, a step links both inside and out of the group, or the group has a `response` step: that step answers the feature's caller, and a function only returns to whoever calls it.
 
-**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Nothing is reported as a problem, since two things may share a name on purpose.
+**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
 
 **Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
 
@@ -431,7 +435,7 @@ uses:
 
 ## 4. Contracts
 
-Contracts sit in the service folder in their standard formats, so the code generators and linters you already use keep working on them.
+Contracts sit in the service's `contracts/v<n>/` folder, one folder per major line, in their standard formats and with their standard file names, so the code generators and linters you already use keep working on them. A service with one line needs nothing more; with several, each feature names its line with `contract: v<n>` (see [Versions](#7-versions)).
 
 | File | Format | Gives |
 |---|---|---|
@@ -497,7 +501,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
 - A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
-- A group's `out` must be put out by one of its steps, or be one of its own `in` (error).
+- A group's `out` is a map. Each result must name a step of the group that puts it out, with a "did you mean" for a typo, or `in` for a name the group takes in (error).
+- The step a group's result comes from must run on every path through the group: a branch that skips it leaves the caller without that result (error).
 - An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
 - A group's `next:` may only be `end` (error).
 - A step in a group that some step calls may not link out of the group: it returns to the caller (error).
@@ -517,6 +522,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - Each `signature.output` type should be put out by one of its steps (warning).
 - Functions may not call each other in a loop (error).
 - A function with `final:` that changed since its fingerprint (warning, at `final:`).
+- A `final` group that no longer matches the frozen function it was exported to (warning, at the group).
 - `outcome.dead-letter` must be a queue or topic.
 - `outcome.idempotency` must be a field of the payload.
 
@@ -525,6 +531,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A queue or topic whose `broker` disagrees with its channel's binding.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
+- A feature that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to functions and libraries don't count.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
@@ -535,12 +542,55 @@ Errors stop the build. Warnings are listed but do not stop it.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
 3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database writes with the statement verb (`INSERT`, `UPDATE`, `UPSERT`…) so Side effects counts them as writes. Side effects lists writes to a database or cache, and publishes.
 4. **Write `effect:` only to correct a wrong guess**, for example `effect: read` on a call to another feature that only reads.
-5. **`uses` matches the calls.** If a feature calls it, the service uses it.
+5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
-8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls, major for a changed entry or contract.
+8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
+
+## 7. Versions
+
+Features and contracts are kept as **major lines**, one folder each. Minor and patch changes edit a line in place, so the pull request shows a diff. A new folder is only for a breaking change that has to be served next to the old one while callers move.
+
+```
+services/student/
+  contracts/
+    v1/api.openapi.yaml       # info.version: 1.4.0 — registerStudent has deprecated: true
+    v2/api.openapi.yaml       # info.version: 2.0.0
+  features/register/
+    v1/feature.yaml           # version: 1.1.1   status: deprecated   sunset: 2027-06-30   contract: v1
+    v2/feature.yaml           # version: 2.0.0   status: current                          contract: v2
+```
+
+**Status.** Every feature has `status:`, one of `draft` (not served yet), `current` (what the bare address names), `live` (served next to current), `deprecated` (served, callers should move; may have `sunset: YYYY-MM-DD`) and `archived` (not served, kept as a record and left out of its service's diagram). Exactly one line is `current`. The folder `v<n>/` must hold a `version:` whose major is `n`; `v0/` is allowed for a design that has not been released.
+
+**Addresses.** The current line has the bare address (`student/student/register`). Any line can be named with `@v<n>` (`student/student/register@v1`), and a call pinned that way keeps reaching that line when another becomes current. Events follow their contract: `ev/x` is the newest line that declares it, `ev/x@v1` an older one.
+
+**Contract lines.** A feature names its line with `contract: v<n>`; it may leave it out only when the service has one line. A contract line has no status of its own: it is in use while a feature line that is not archived uses it. The feature's major and the contract's major are separate, so v2 of a contract can carry features still at v1.
+
+**What `check` enforces** (group *Versions*):
+- exactly one `current` line per feature, and the folder matching the major of `version:`
+- an existing `contract:` line, with a suggestion when it is wrong
+- no two served lines (not `draft`, not `archived`) on the same operation, rpc or channel of the same contract line
+- a `deprecated` line and its contract agree: the operation, rpc or channel carries `deprecated: true`, and nothing else does (warning)
+- `sunset` only on a deprecated line, and a warning once it has passed
+- a call to a deprecated line warns; a call to an archived line is an error
+- a contract line used only by archived lines (warning)
+- a file left in the old flat layout is an error that names its new place
+
+**Commands.**
+
+| Command | What it does |
+|---|---|
+| `npm run versions -- <feature> --major` | copies the current line to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft` |
+| `npm run versions -- <feature>@v<n> --status <status>` | sets one line's status; making a line current makes the old current line `live` |
+| `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
+| `npm run migrate-versions` | moves flat `features/<f>.yaml` and root contract files into version folders, once |
+
+**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. The copy commit may fail `check` until the second commit (a copied contract line serves the same operations), and that is expected. Then set the statuses: the new line `current`, the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract.
+
+**Reading versions.** The feature page lists every line under *Versions*, as a switcher. `npm run context -- <feature>[@v<n>]` names the line's status and every other line with the number of features that call it by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
 
 ## Reference
 
@@ -597,7 +647,10 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `id` | yes | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | kebab-case; must match the file or folder name |
 | `version` | yes | string | matches `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$` | Semantic version of this file; bump it when the file changes |
 | `name` | yes | string |  | Display name shown on boxes and cards |
+| `status` | yes | one of | `draft`, `current`, `live`, `deprecated`, `archived` | draft: not served yet · current: the version a bare address names (exactly one) · live: served alongside current · deprecated: served, callers should move · archived: no longer served, kept as a record |
+| `sunset` |  | string | matches `^\d{4}-\d{2}-\d{2}$` | Deprecated versions: the day it stops being served; check warns once it has passed |
 | `kind` | yes | literal | `feature` | Always feature |
+| `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
 | `summary` | yes | string |  | What the feature does, in a sentence |
 | `entry` | yes | object |  | How the feature is started: exactly one of http, grpc, message, schedule, webhook |
 | `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
@@ -645,7 +698,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
@@ -700,7 +753,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the group hands on when its steps finish: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
@@ -826,9 +879,9 @@ Every reference is an address. The file it points at:
 |---|---|---|
 | `school` | platform | `architecture/platforms/school/platform.yaml` |
 | `school/roster` | service | `architecture/platforms/school/services/roster/service.yaml` |
-| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll.yaml` |
+| `school/roster/enroll` | feature | `architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml` |
 | `school/roster/fn/map-enrollment` | function | `architecture/platforms/school/services/roster/functions/map-enrollment.yaml` |
-| `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/asyncapi.yaml` |
+| `school/roster/ev/roster-inbox` | event | `architecture/platforms/school/services/roster/contracts/v1/asyncapi.yaml` |
 | `school/res/roster-db` | resource | `architecture/platforms/school/resources/roster-db.yaml` |
 | `school/roster/res/cache` | resource | `architecture/platforms/school/services/roster/resources/cache.yaml` |
 | `lib/shared` | library | `architecture/libraries/shared/library.yaml` |

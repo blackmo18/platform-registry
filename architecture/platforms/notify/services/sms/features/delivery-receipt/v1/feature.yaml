@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: delivery-receipt
+version: 1.0.0
+status: current          # draft · current · live · deprecated · archived
+name: Delivery receipt
+summary: The SMS gateway says whether a text arrived; the notice is updated and partners are told.
+entry:
+  webhook:
+    operation: smsReceipts
+    from: notify/res/sms-gateway
+    event: message.status
+    signature: Basic auth + gateway IP allow-list
+    sender-retries: once after 60 seconds
+outcome:
+  ack: on-receive
+  idempotency: MessageSid
+processes:
+  - id: find-notice
+    kind: persistence
+    label: Find notice
+    does: Finds the notice by the gateway's message id.
+    in: MessageSid
+    out: notice
+    calls:
+      - to: notify-db
+        sends: Query notices BY sid = :MessageSid
+        gets: notice | none
+  - id: update-status
+    kind: persistence
+    label: Update status
+    does: Saves delivered or failed.
+    in: MessageStatus
+    out: notice row
+    calls:
+      - to: notify-db
+        sends: UpdateItem notices SET status = :MessageStatus
+        gets: ok
+  - id: tell-partners
+    kind: messaging
+    label: Tell partners
+    does: Calls every partner subscribed to notice-delivered.
+    in: delivered notice
+    out: deliveries
+    rules:
+      - only for status delivered
+    calls:
+      - to: ev/notice-delivered
+        sends: "POST { noticeId, channel: sms, deliveredAt }"
+        gets: 2xx per subscriber

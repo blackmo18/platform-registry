@@ -4,7 +4,7 @@ import { getPage, getParams } from "@/server/registry";
 import { RouteView } from "@/app/_view/RouteView";
 
 type Props = PageProps<"/platform/[platformId]/service/[serviceId]/feature/[featureId]">;
-const route = (params: Props["params"]) => params.then((p): Route => ({ view: "feature", platform: p.platformId, service: p.serviceId, feature: p.featureId }));
+const route = (params: Props["params"]) => params.then((p): Route => ({ view: "feature", platform: p.platformId, service: p.serviceId, feature: decodeURIComponent(p.featureId) }));
 
 export async function generateStaticParams() {
   return (await getParams()).features;

@@ -8,7 +8,7 @@ const code = (s: string) => s.replace(/\/\/.*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])
 const messages = (method: string) => `message ${method}Request {\n  string id = 1;\n}\n\nmessage ${method}Response {\n  string id = 1;\n}\n`;
 const rpc = (method: string) => `  rpc ${method} (${method}Request) returns (${method}Response);\n`;
 const proto = (ctx: EntryContext, service: string, method: string) =>
-  `syntax = "proto3";\n\npackage ${ctx.platform}.${ctx.service}.v1;\n`.replace(/-/g, "_") + `\nservice ${service} {\n${rpc(method)}}\n\n${messages(method)}`;
+  `syntax = "proto3";\n\npackage ${ctx.platform}.${ctx.service}.v${/\/v(\d+)$/.exec(ctx.contractDir)?.[1] ?? 0};\n`.replace(/-/g, "_") + `\nservice ${service} {\n${rpc(method)}}\n\n${messages(method)}`;
 
 /** Where the closing brace of the block opened at `open` is. */
 function closing(text: string, open: number): number {
@@ -26,8 +26,8 @@ function closing(text: string, open: number): number {
  */
 export function grpc(_detail: string | undefined, ctx: EntryContext): EntryPlan {
   const method = pascal(ctx.feature);
-  const files = ctx.ws.list(ctx.dir).filter((f) => f.endsWith(".proto")).map((f) => {
-    const rel = `${ctx.dir}/${f}`;
+  const files = ctx.ws.list(ctx.contractDir).filter((f) => f.endsWith(".proto")).map((f) => {
+    const rel = `${ctx.contractDir}/${f}`;
     const source = ctx.ws.read(rel);
     const text = code(source);
     return { rel, source, text, services: [...text.matchAll(/\bservice\s+(\w+)\s*\{/g)] };
@@ -46,7 +46,7 @@ export function grpc(_detail: string | undefined, ctx: EntryContext): EntryPlan 
   } else {
     const name = files.length ? ctx.feature : ctx.service;
     service = files.length ? `${method}Service` : pascal(ctx.service);
-    ctx.ws.create(`${ctx.dir}/${name}.proto`, proto(ctx, service, method));
+    ctx.ws.create(`${ctx.contractDir}/${name}.proto`, proto(ctx, service, method));
   }
   return {
     entry: { grpc: `${service}.${method}` },

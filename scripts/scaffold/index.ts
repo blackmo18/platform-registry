@@ -65,8 +65,23 @@ function checkIds(address: Address) {
   if (bad !== undefined) throw new ScaffoldError(`"${bad}" is not a valid id: use lower-case letters, digits and single dashes.`);
 }
 
+/** The newest contract line of a service folder: contracts/v<n>/, or contracts/v0/ when it has none yet. */
+export function contractDirOf(ws: Workspace, serviceDir: string): string {
+  const lines = ws.list(`${serviceDir}/contracts`).map((d) => /^v(\d+)$/.exec(d)?.[1]).filter((n): n is string => n !== undefined).map(Number);
+  return `${serviceDir}/contracts/v${lines.length ? Math.max(...lines) : 0}`;
+}
+
+/** Where a new entity goes. A feature starts as line 0, unless some line of it already exists. */
+function fileFor(ws: Workspace, address: Address): string {
+  if (kindOf(address) !== "feature") return expectedFile(address)!;
+  const dir = expectedFile(address)!.split("/").slice(0, -2).join("/");
+  const taken = ws.list(dir).find((d) => /^v\d+$/.test(d));
+  if (taken) throw new ScaffoldError(`architecture/${dir}/${taken}/ already exists. Start a new line with npm run versions -- ${address} --major.`);
+  return `${dir}/v0/feature.yaml`;
+}
+
 function createEntity(ws: Workspace, address: Address, content = body(address)) {
-  const rel = expectedFile(address)!;
+  const rel = fileFor(ws, address);
   ws.create(rel, withHeader(ws.root, rel, kindOf(address)!, content));
 }
 
@@ -75,8 +90,9 @@ function createContract(ws: Workspace, kind: "asyncapi" | "proto", address: stri
   const p = address.split("/");
   if (p.length !== (kind === "asyncapi" ? 2 : 3) || !p.every((x) => ID_PATTERN.test(x)))
     throw new ScaffoldError(kind === "asyncapi" ? "Usage: npm run new -- asyncapi <platform>/<service>" : "Usage: npm run new -- proto <platform>/<service>/<file-name>");
-  const rel = `platforms/${p[0]}/services/${p[1]}/${kind === "asyncapi" ? "asyncapi.yaml" : `${p[2]}.proto`}`;
-  ws.create(rel, kind === "asyncapi" ? asyncApiSkeleton(`${p[0]}/${p[1]}`) : protoSkeleton(p[2]));
+  const dir = contractDirOf(ws, `platforms/${p[0]}/services/${p[1]}`);
+  const rel = `${dir}/${kind === "asyncapi" ? "asyncapi.yaml" : `${p[2]}.proto`}`;
+  ws.create(rel, kind === "asyncapi" ? asyncApiSkeleton(`${p[0]}/${p[1]}`, dir) : protoSkeleton(p[2], dir));
 }
 
 async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOptions) {
@@ -85,12 +101,15 @@ async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOpt
   const make = Object.hasOwn(ENTRIES, type) ? ENTRIES[type] : undefined;
   if (!make) throw new ScaffoldError(`Unknown entry "${o.entry}". Use one of: ${ENTRY_USAGE}.`);
   // Fails before any contract is touched when the feature is already there.
-  const rel = expectedFile(address)!;
-  if (ws.find(rel)) throw new ScaffoldError(`architecture/${ws.find(rel)} already exists.`);
-  const ctx: EntryContext = { ws, platform, service, feature, dir: `platforms/${platform}/services/${service}`, path: o.path, from: o.from };
+  fileFor(ws, address);
+  const dir = `platforms/${platform}/services/${service}`;
+  const ctx: EntryContext = { ws, platform, service, feature, dir, contractDir: contractDirOf(ws, dir), path: o.path, from: o.from };
   const plan = await make(rest.join(":") || undefined, ctx);
   const { entry, outcome, processes } = plan;
-  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", entry, ...(outcome ? { outcome } : {}), processes }));
+  // A service with several contract lines needs to be told which one the entry is in.
+  const lines = ws.list(`${dir}/contracts`).filter((d) => /^v\d+$/.test(d));
+  const contract = lines.length > 1 ? { contract: ctx.contractDir.split("/").pop() } : {};
+  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }));
 }
 
 /** Creates the files for `npm run new`. Writes all of them or, when anything is wrong, none. */

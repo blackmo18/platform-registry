@@ -9,8 +9,8 @@ import { functionCatalogue, pageView } from "@/core/page";
 import { urlOf } from "@/core/urls";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
-const ROLLUP = "platforms/student/services/reporting/features/rollup.yaml";
-const ENROLL = "platforms/school/services/roster/features/enroll.yaml";
+const ROLLUP = "platforms/student/services/reporting/features/rollup/v1/feature.yaml";
+const ENROLL = "platforms/school/services/roster/features/enroll/v1/feature.yaml";
 const SVC_LIB_FN = "student/student/lib/student-rules/check-age";
 const PLT_LIB_FN = "student/lib/student-shared/school-day";
 const SVC_RES = "student/student/res/registration-locks";

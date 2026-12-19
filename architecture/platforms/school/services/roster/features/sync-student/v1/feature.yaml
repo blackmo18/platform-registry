@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: sync-student
+version: 1.0.0
+status: current          # draft · current · live · deprecated · archived
+name: Sync student changes
+summary: Keeps the roster in step when the Student Platform registers, updates or removes a student.
+entry:
+  message: ev/roster-inbox
+outcome:
+  ack: after delete-message
+  idempotency: studentId
+  dead-letter: res/roster-dlq
+processes:
+  - id: receive
+    kind: messaging
+    label: Receive message
+    does: Long-polls the queue for up to 10 messages.
+    in: poll
+    out: StudentChanged
+    calls:
+      - to: roster-inbox
+        sends: "ReceiveMessage { MaxNumberOfMessages: 10, WaitTimeSeconds: 20 }"
+        gets: "StudentChanged[] { studentId, schoolId, change }"
+  - id: apply-change
+    kind: persistence
+    label: Apply change
+    does: Inserts, updates or removes the roster row.
+    in: StudentChanged
+    out: roster row
+    rules:
+      - removed students are soft-deleted
+    calls:
+      - to: roster-db
+        sends: UPSERT enrollments WHERE studentId = :studentId
+        gets: row | none
+  - id: delete-message
+    kind: messaging
+    label: Delete message
+    does: Removes the message so it is not delivered again.
+    in: receipt handle
+    out: ack
+    calls:
+      - to: roster-inbox
+        sends: "DeleteMessage { ReceiptHandle }"
+        gets: ok

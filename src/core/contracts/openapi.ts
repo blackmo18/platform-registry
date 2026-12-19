@@ -17,6 +17,7 @@ type Schema = {
 type Param = { name: string; in: string; required?: boolean; description?: string; schema?: Schema };
 type Op = {
   operationId?: string;
+  deprecated?: boolean;
   security?: Record<string, string[]>[];
   "x-auth"?: string;
   tags?: string[];
@@ -94,6 +95,7 @@ export const openApiAdapter: ContractAdapter<ApiContract> = {
           output: fieldsOf(jsonBody(ok?.[1].content)),
           errors: responses.filter(([code]) => !code.startsWith("2")).map(([code, r]) => [code, r.description ?? ""]),
           source: { file, line: where[0] },
+          ...(op.deprecated ? { deprecated: true } : {}),
         };
       }
     }

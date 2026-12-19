@@ -1,0 +1,104 @@
+# Using the registry as context
+
+The registry says what a feature is meant to do: how it starts, its steps, what it calls, what it changes, and how it fails. This guide is about using that before you write code or tests, and while you review a change. It is written for people and for AI assistants alike.
+
+The registry is a **design**, not the code. It can be wrong, out of date, or silent. So use it as context: something to check the code and the tests against, and to ask questions of. Never as proof that the code does what it says.
+
+## The brief
+
+```bash
+npm run context -- student/student/register
+```
+
+```bash
+npm run context -- student/student/register --json
+```
+
+It prints one feature as a single document, built from the same model the app draws:
+
+| Section | From | Use it for |
+|---|---|---|
+| Entry, Input, Output, Errors | the contract the entry names | the shape of the request, reply and failures |
+| Outcome | the contract and `outcome:` | acks, retries, dead letter, idempotency |
+| Process | the steps, groups, `rules`, `calls`, `next` | the order of work, branches, and what crosses the wire |
+| Side effects | worked out from the calls | what must have happened after a successful run |
+| Called by | other features' calls and client apps | who is affected when this changes |
+| **What to check** | errors, rules, branches, call outcomes, outcome rows | prompts for acceptance criteria and tests |
+| **Gaps to resolve in review** | inconsistencies between those | questions for the design review, before code |
+| Problems from check | `npm run check` | errors and warnings in this feature's file |
+
+`npm run check` can pass while the brief still lists gaps. Check proves that the files are well formed and connected. The gaps are about whether the design is complete, which only a person can decide.
+
+### What each gap means
+
+| Gap | Means | Usually fixed by |
+|---|---|---|
+| `placeholder` | Text written by `npm run new` is still there (summary, a step's `does:`, `TODO` owner). A scaffolded feature passes `check` on purpose, so this is the only place it shows as unfinished. | Writing the real text. |
+| `no-errors` | The entry replies, but neither the contract nor any step says how it can fail. | Error responses in the contract, or a rule in the step (a `.proto` cannot declare them). |
+| `error-not-produced` | The contract lists an error that no step says it answers. | A rule such as `404 → stop with 422`, or removing the error from the contract. |
+| `error-not-in-contract` | A step answers a status the contract does not list, so clients are never told about it. | Adding the response to the contract. A downstream answer such as `School \| 404` is not counted; only what follows the last `→`. |
+| `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule that says it expires, is rolled back, or is meant to stay. |
+| `dual-write` | A database write and a publish happen in separate steps and nothing names an outbox, CDC or a shared transaction. | Naming the mechanism in the step, or accepting the risk in review. |
+| `unhandled-failure` | A call to another service or an outside system says nothing about failure or timeout. | `gets: … \| 503`, or a rule such as `Timeout 2 s → stop with 503`. |
+| `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
+| `unchecked-payload` | Steps write `in`/`out` as free text, so check cannot follow data through the flow. | Writing them as lists: `in: [ValidRequest]`. |
+| `no-description` | A step has no `does:` line. | One sentence for someone who has never seen the code. |
+
+The gaps come from wording, so they can be wrong both ways. A rule written as "stop with a conflict" instead of "409" is not counted. Treat each one as a question, not as a defect.
+
+## Workflows
+
+### Changing code behind a feature
+
+1. Run the brief for the feature. Read **Called by** first: that is who you can break.
+2. Decide whether the change is a design change. If the entry, a step, a call, a rule or a side effect changes, change the YAML or the contract in the same pull request, and bump `version` (see the conventions in [architecture-dsl.md](architecture-dsl.md#conventions-not-checked-but-follow-them)).
+3. Run `npm run check`, then the brief again, and compare the two briefs. A new gap is a question for the reviewer.
+4. Give an AI assistant the brief with the task. It is shorter and more exact than the YAML, the contract and the code together.
+
+### Creating a feature
+
+1. `npm run new -- feature <p>/<s>/<f> --entry <kind>` writes the feature and its contract.
+2. Write the contract first: request, reply and errors. Then the steps.
+3. Run the brief until **Gaps to resolve in review** is empty, or each remaining gap is a choice you can explain in the pull request.
+4. Review the YAML pull request before any code is written. The diagram and the brief are the review material.
+
+### Fixing a bug
+
+1. Find the step where the code and the design disagree. Link to it: `/platform/<p>/service/<s>/feature/<f>#process:<step-id>`.
+2. Decide which one is wrong.
+   - If the code is wrong, the brief's **What to check** item for that step is the regression test to write.
+   - If the design was wrong or silent, fix the YAML in the same pull request, and say so in its description. A bug in an area the brief listed as a gap is a sign that the gap needed an answer.
+
+### Writing tests and acceptance criteria
+
+Turn each **What to check** item into a scenario. They are prompts, not a full list.
+
+| Item | Becomes |
+|---|---|
+| `happy-path` | One test per Side effects row: after a good request, it happened. |
+| `error` | One test per error: the condition, the status, and that the side effects after that step did not happen. |
+| `rule` | Boundary tests: just inside, just outside. |
+| `branch` | One test per `when`, and one for "none applies". |
+| `call-outcome` | One test per answer of a dependency, with that dependency stubbed. |
+| `delivery` | Redelivery with the same idempotency key changes nothing; after the last retry the message reaches the dead-letter queue. |
+
+Then look at what the brief does **not** list. It cannot know about authorization beyond the contract's `x-auth`, concurrency, data limits, performance, or anything nobody wrote down. Those are on the reviewer.
+
+Example, from `student/student/register`:
+
+```gherkin
+Scenario: a school the School Directory does not know
+  Given the School Directory answers 404 for schoolId "s-404"
+  When a registrar posts a valid student with schoolId "s-404"
+  Then the reply is 422
+  And no row is written to Student DB
+  And nothing is published to student-events, student-changed or registration-notice
+  # Gap from the brief: the registration lock for the idNumber is still held (expires after 30 s)
+```
+
+## Reviewing a pull request that changes `architecture/`
+
+- Run the brief for each changed feature on both branches and compare them. Every new gap, removed scenario or new caller is worth a comment.
+- Check that **Called by** is complete. A caller that calls the service without naming the feature is shown with a warning: it may or may not be affected.
+- Do not read **Side effects** as complete. It lists writes to a database or cache and publishes only. A POST to another service or an outside system, such as creating a payment at the provider, is not listed.
+- `check` passing says the files are well formed. It does not say the design is right.

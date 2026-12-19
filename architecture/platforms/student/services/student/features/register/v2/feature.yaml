@@ -1,0 +1,166 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: register
+version: 2.0.0
+status: current          # draft · current · live · deprecated · archived
+name: Register student
+summary: Creates a student after confirming the school exists in the School Directory.
+contract: v2             # dateOfBirth replaces age
+entry:
+  http: registerStudent
+processes:
+  # Steps run top to bottom unless one says where it goes next (next:, step to step). A step starts a group
+  # by calling it (calls:), like a function. Steps and groups share one set of ids. in/out as lists are
+  # checked: everything a step takes in must be handed to it on every path.
+  - group: Input validation
+    id: input-validation
+    description: Checks the request and rejects a duplicate.
+    steps:
+      - id: validate-input
+        kind: validation
+        label: Validate input
+        does: Checks required fields, formats and ranges before any outside call.
+        in: [request]
+        out: [ValidRequest]
+        rules:
+          - fullName is 1–120 characters
+          - dateOfBirth is a date; the age on the day of registering is 3 to 99
+          - schoolId is non-empty
+        calls:
+          - to: lib/student-rules/check-age
+            sends: "{ age from dateOfBirth, schoolType }"
+            gets: ok | AGE_OUT_OF_RANGE → 400
+      - id: check-duplicate
+        kind: persistence
+        label: Check duplicate
+        does: Rejects an idNumber that is already registered.
+        in: [ValidRequest]
+        out: [ValidRequest]
+        next:
+          - to: reject-duplicate # step → step, only on this condition; otherwise the item below runs
+            when: idNumber already registered
+        calls:
+          - to: res/registration-locks
+            sends: SET NX lock:{idNumber} EX 30
+            gets: acquired | held → 409
+          - to: student-db
+            sends: SELECT WHERE idNumber = :idNumber
+            gets: 0 rows → ok · 1 row → 409
+  - id: add-school-details
+    kind: processing
+    label: Add school details
+    does: Looks up the school and builds the student record.
+    in: [ValidRequest]
+    out: [StudentRecord]
+    calls:
+      - to: get-additional-data # a group of this process: runs like a function, then this step goes on
+        sends: "{ request }"
+        gets: StudentRecord
+  # A group works like a function: in: is what all its steps start from; out: is what it returns to the
+  # step that calls it, each result with the step of the group that puts it out.
+  - group: Get Additional Data
+    id: get-additional-data
+    final: true
+    description: Looks up the school and builds the record.
+    in: [ValidRequest]
+    out:
+      StudentRecord: build-record # returned to the step that calls the group, from this step
+    steps:
+      - id: resolve-school
+        kind: integration
+        label: Resolve school
+        does: Gets the school from cache, or from the School Directory on a miss.
+        in: [ValidRequest]
+        out: [School]
+        rules:
+          - Cache hit → use it
+          - Miss → GET /schools/{id}, then cache for 10 min
+          - 404 → stop with 422
+          - Timeout 2 s → stop with 503
+        calls:
+          - to: school-cache
+            sends: GET school:{schoolId}
+            gets: School | miss
+          - to: school/schools
+            sends: "GET /schools/{id} · { id: schoolId }"
+            gets: School { id, name, address } | 404
+      - id: build-record
+        kind: transform
+        label: Build record
+        does: Maps the request and school response onto the student record.
+        in: [ValidRequest, School]
+        out: [StudentRecord]
+        map:
+          - from: request.fullName
+            to: student.fullName
+          - from: request.idNumber
+            to: student.idNumber
+          - from: request.age
+            to: student.age
+          - from: school.id
+            to: student.school.id
+          - from: school.name
+            to: student.school.name
+          - from: uuid()
+            to: student.studentId
+          - from: now()
+            to: student.createdAt
+        calls:
+          - to: fn/build-student-record
+            sends: "{ request, school }"
+            gets: Student
+          - to: lib/student-shared/school-day
+            sends: "{ at: now(), schoolId }"
+            gets: registeredDay
+  - group: Persistence and Response
+    id: persistence-and-response
+    description: Saves the student, tells others and replies.
+    in: [StudentRecord]
+    next: end # the reject step below is only reached by its link
+    steps:
+      - id: save-student
+        kind: persistence
+        label: Save student
+        does: Inserts in one transaction; unique index guards double submits.
+        in: [StudentRecord]
+        out: [SavedStudent]
+        calls:
+          - to: student-db
+            sends: INSERT Student { studentId, fullName, idNumber, school, age }
+            gets: studentId · createdAt
+      - id: publish-event
+        kind: messaging
+        label: Publish event
+        does: Tells other systems a student was registered.
+        in: [SavedStudent]
+        map:
+          - from: student.studentId
+            to: event.studentId
+          - from: student.school.id
+            to: event.schoolId
+          - from: student.createdAt
+            to: event.occurredAt
+        calls:
+          - to: student-events
+            sends: student.registered { studentId, schoolId, occurredAt }
+            gets: ack { partition, offset }
+          - to: notifications-topic
+            sends: "student-changed { studentId, schoolId, change: registered }"
+            gets: MessageId
+          - to: ev/registration-notice
+            sends: "POST registration-notice { studentId, schoolId }"
+            gets: 2xx from each subscriber
+      - id: respond
+        kind: response
+        label: Respond
+        does: Returns 201 Created with the saved student.
+        in: [SavedStudent]
+        out: 201 Created with the Student
+  - id: reject-duplicate
+    kind: response
+    label: Reject duplicate
+    does: Replies 409 Conflict naming the idNumber already registered.
+    in: [idNumber]
+    out: 409 Conflict
+    next: end

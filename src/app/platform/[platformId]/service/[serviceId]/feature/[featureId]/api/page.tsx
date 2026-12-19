@@ -13,7 +13,7 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { platformId, serviceId, featureId } = await params;
-  const api = await getApiDocument(platformId, serviceId, featureId);
+  const api = await getApiDocument(platformId, serviceId, decodeURIComponent(featureId));
   return { title: api && `${api.feature} API` };
 }
 
@@ -27,7 +27,7 @@ export default function ApiPage({ params }: Props) {
 
 async function Resolved({ params }: { params: Props["params"] }) {
   const { platformId, serviceId, featureId } = await params;
-  const [api, shell] = await Promise.all([getApiDocument(platformId, serviceId, featureId), getShell()]);
+  const [api, shell] = await Promise.all([getApiDocument(platformId, serviceId, decodeURIComponent(featureId)), getShell()]);
   if (!api) notFound();
   const service = `/platform/${platformId}/service/${serviceId}`;
   const feature = `${service}/feature/${featureId}`;

@@ -36,7 +36,11 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel) or `schedule` (cron or every). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
+
+## Versions of features and contracts
+
+Each feature is a folder of major lines, `features/<f>/v<n>/feature.yaml`, and contracts are `contracts/v<n>/` in the service folder. Edit a line in place for a minor or patch change. For a breaking change that must be served next to the old one, run `npm run versions -- <feature> --major` (or `-- <service> --contract`), commit the copy unchanged, then make the change in a second commit. Exactly one line is `status: current`, and the bare address names it; `@v<n>` pins another. See "Versions" in `docs/architecture-dsl.md`. Never edit an `archived` line except to delete it.
 
 ## Saved layouts
 
@@ -45,4 +49,8 @@ A page's box positions have two layers, and neither ever changes `architecture/`
 - **Draft, in the browser.** Each drop (`onNodeDragStop`) pins every box on the page and keeps it in localStorage under `platform-registry-layout:<page key>` (`src/ui/state/layouts.ts`). Nothing is written during a drag; writes are debounced and idle. Re-arrange makes a draft of the automatic layout (`auto`).
 - **Saved file.** Save in the layout panel (`npm run dev` only) calls the `saveLayout` action, which writes `layouts/<page key>.json` (`src/server/layouts.ts`, `LAYOUTS_DIR` overrides the folder). The file is committed, so the team shares it. `RouteView` reads it with `readLayout` (cache tag `layouts`, apart from the page's own cache) and passes it to `Explorer`.
 
-A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place (a top-level one that would overlap a pinned box moves below it), and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
+A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place (one that would overlap a sibling, at the top level or in the same lane, moves below it), a lane grows to hold its boxes and pushes its siblings below or to its right by as much, and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
+
+## Using a feature as context for code, tests and review
+
+Before changing code behind a feature, writing its tests, or reviewing a change to it, run `npm run context -- <platform>/<service>/<feature>` and read the whole brief. Treat **What to check** as prompts for acceptance criteria and tests, not as a finished list, and raise every item under **Gaps to resolve in review** with the person instead of guessing. The brief is built from `src/core/context.ts`; see `docs/using-as-context.md`.

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Graph, GraphNode } from "../graph/types";
 import { fnv1a, stableStringify } from "../model/fingerprint";
 import { CONTROLS_ROOM } from "./dagre";
-import { rectOf } from "./sizes";
+import { LANE_PADDING, rectOf } from "./sizes";
 
 /**
  * Saved box positions. A layout is a set of pins keyed by node id: absolute pins keep what was placed
@@ -36,15 +36,26 @@ export const fingerprintOfPins = (pins: Pins) => fnv1a(stableStringify(pins));
 
 /** Space kept between a nudged box and the pinned box it was moved clear of. */
 const GAP = 40;
+/** How far a box may poke past its lane's edge before the lane grows: saved places are rounded. */
+const EDGE = 1;
 
 const rectOfNode = (n: GraphNode) => ({ ...rectOf(n.position, n.data.big), ...(n.width ? { width: n.width } : {}), ...(n.height ? { height: n.height } : {}) });
+type Rect = ReturnType<typeof rectOfNode>;
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** How far a lane grew to hold its boxes, and where its right and bottom edges were before. */
+interface Growth { right: number; bottom: number; dw: number; dh: number }
 
 /**
- * Puts pinned nodes where they were saved. Unpinned nodes keep their automatic place, except top-level
- * ones that would land on a pinned box, which move below it. `seen` is every node id the page had when the
- * layout was made: `added` lists unpinned nodes not in it (new since then; a folded branch is in it, so it is
- * not new). `dropped` lists pins whose node is gone or has a new parent.
- * Linear in the number of nodes; the same graph comes back when there is nothing to apply.
+ * Puts pinned nodes where they were saved. Unpinned nodes keep their automatic place, except where they
+ * would land on another box among their siblings (the boxes with the same parent, or the top level): then
+ * they move down until they are clear. A lane grows to hold every box inside it, and the boxes below it
+ * or to its right among its siblings move by as much as it grew, so an arrangement made by hand keeps its
+ * gaps. `seen` is every node id the page had when the layout was made: `added` lists unpinned nodes not in
+ * it (new since then; a folded branch is in it, so it is not new). `dropped` lists pins whose node is gone
+ * or has a new parent.
+ * Inner lanes are settled before the lanes around them. Each node is placed once; clearing an unpinned
+ * box looks at the siblings placed before it. The same graph comes back when there is nothing to apply.
  */
 export function applyPins(graph: Graph, pins: Pins | null, seen?: ReadonlySet<string>): { graph: Graph; added: string[]; dropped: string[] } {
   if (!pins || !Object.keys(pins).length) return { graph, added: [], dropped: [] };
@@ -56,35 +67,88 @@ export function applyPins(graph: Graph, pins: Pins | null, seen?: ReadonlySet<st
   const gone = new Set(dropped);
   const fresh = new Set<string>();
 
-  const placed = graph.nodes.map((n): GraphNode => {
+  const byId = new Map<string, GraphNode>();
+  const siblings = new Map<string, string[]>(); // parent id ("" for the top level) → children, in graph order
+  for (const n of graph.nodes) {
     const pin = pins[n.id];
-    if (!pin || gone.has(n.id)) {
-      fresh.add(n.id);
-      return n;
-    }
-    return { ...n, position: { x: pin.x, y: pin.y }, ...(n.type === "lane" && pin.w ? { width: pin.w } : {}), ...(n.type === "lane" && pin.h ? { height: pin.h } : {}) };
-  });
+    let placed = n;
+    if (!pin || gone.has(n.id)) fresh.add(n.id);
+    else placed = { ...n, position: { x: pin.x, y: pin.y }, ...(n.type === "lane" && pin.w ? { width: pin.w } : {}), ...(n.type === "lane" && pin.h ? { height: pin.h } : {}) };
+    byId.set(n.id, placed);
+    const key = n.parentId && ids.has(n.parentId) ? n.parentId : "";
+    const list = siblings.get(key);
+    if (list) list.push(n.id);
+    else siblings.set(key, [n.id]);
+  }
 
-  // New top-level boxes may land on pinned ones: move each below whatever it overlaps, until it is clear.
-  const pinnedBoxes = placed.filter((n) => !n.parentId && pins[n.id] && !gone.has(n.id)).map(rectOfNode);
-  const nodes = pinnedBoxes.length
-    ? placed.map((n) => {
-        if (n.parentId || !fresh.has(n.id)) return n;
+  // Deepest parents first, so a lane has grown to hold its boxes before it is cleared among its own siblings.
+  const depth = (id: string): number => {
+    let d = 0;
+    for (let p = byId.get(id)?.parentId; p && byId.has(p); p = byId.get(p)!.parentId) d++;
+    return d;
+  };
+  const parents = [...siblings.keys()].sort((a, b) => (b ? depth(b) + 1 : 0) - (a ? depth(a) + 1 : 0));
+  const grown = new Map<string, Growth>();
+  // Boxes placed here rather than by hand: unpinned ones, ones moved below, and lanes that grew.
+  const moved = new Set(fresh);
+  const set = (id: string, position: { x: number; y: number }) => {
+    byId.set(id, { ...byId.get(id)!, position });
+    moved.add(id);
+  };
+
+  for (const parent of parents) {
+    const kids = siblings.get(parent)!;
+    // A lane that grew pushes its siblings below it down, and those to its right across, by as much.
+    for (const id of kids) {
+      const g = grown.get(id);
+      if (!g) continue;
+      const lane = rectOfNode(byId.get(id)!);
+      for (const other of kids) {
+        if (other === id) continue;
+        const o = byId.get(other)!.position;
+        const r = rectOfNode(byId.get(other)!);
+        if (g.dh && r.y >= g.bottom && r.x < lane.x + lane.width && lane.x < r.x + r.width) set(other, { x: o.x, y: o.y + g.dh });
+        else if (g.dw && r.x >= g.right && r.y < g.bottom && lane.y < r.y + r.height) set(other, { x: o.x + g.dw, y: o.y });
+      }
+    }
+    // Unpinned boxes move down until they are clear of the siblings placed so far.
+    const settled = kids.filter((id) => !fresh.has(id)).map((id) => rectOfNode(byId.get(id)!));
+    if (settled.length) {
+      for (const id of kids) {
+        if (!fresh.has(id)) continue;
+        const n = byId.get(id)!;
         let r = rectOfNode(n);
-        let y = n.position.y;
         for (let moved = true; moved; ) {
           moved = false;
-          for (const p of pinnedBoxes) {
-            if (r.x < p.x + p.width && p.x < r.x + r.width && y < p.y + p.height && p.y < y + r.height) {
-              y = p.y + p.height + GAP;
-              r = { ...r, y };
+          for (const p of settled) {
+            if (overlaps(r, p)) {
+              r = { ...r, y: p.y + p.height + GAP };
               moved = true;
             }
           }
         }
-        return y === n.position.y ? n : { ...n, position: { ...n.position, y } };
-      })
-    : placed;
+        if (r.y !== n.position.y) set(id, { x: n.position.x, y: r.y });
+        settled.push(r);
+      }
+    }
+    // A lane grows to hold the boxes placed here that stick out of it, with its usual room around them. Boxes
+    // placed by hand are left alone: a drag already grew their lane, and box sizes are only estimated here
+    // (rectOf), so a box right on the edge would look as if it stuck out. A lane that fits keeps its size.
+    const lane = parent ? byId.get(parent)! : null;
+    if (lane?.type === "lane" && lane.width && lane.height) {
+      const pad = (lane.parentId ? LANE_PADDING.nested : LANE_PADDING.lane).side;
+      const rects = kids.filter((id) => moved.has(id)).map((id) => rectOfNode(byId.get(id)!));
+      const out = (edge: number, size: number) => (edge > size + EDGE ? edge + pad : size);
+      const width = Math.max(lane.width, ...rects.map((r) => out(r.x + r.width, lane.width!)));
+      const height = Math.max(lane.height, ...rects.map((r) => out(r.y + r.height, lane.height!)));
+      if (width > lane.width || height > lane.height) {
+        grown.set(parent, { right: lane.position.x + lane.width, bottom: lane.position.y + lane.height, dw: width - lane.width, dh: height - lane.height });
+        byId.set(parent, { ...lane, width, height });
+        moved.add(parent);
+      }
+    }
+  }
+  const nodes = graph.nodes.map((n) => byId.get(n.id)!);
 
   let out: Graph = { ...graph, nodes };
   // A routed page frames its boxes: recompute from where they are now, with the room for the zoom buttons.

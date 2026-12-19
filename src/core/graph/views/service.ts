@@ -1,3 +1,4 @@
+import { lineKey } from "../../versions";
 import type { Address } from "../../address";
 import type { Client, Feature, Library, Model, Service } from "../../model/types";
 import { box, edge, edgeSet, nodeSet } from "../build";
@@ -59,7 +60,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
   for (const fa of s.features) {
     const f = m.entities[fa] as Feature;
     const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => depId(m, c.to, c.ref)));
-    focus[nodeId.feature(f.id)] = [center, ...callers, ...deps];
+    focus[nodeId.feature(lineKey(f))] = [center, ...callers, ...deps];
   }
   // Function cards boxed by the level that may use them; lines still end on the cards.
   const groups: Group[] = REACH_ORDER.map((reach) => ({

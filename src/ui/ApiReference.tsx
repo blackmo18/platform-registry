@@ -30,7 +30,7 @@ function SwaggerView({ spec }: { spec: Record<string, unknown> }) {
 export function ApiReference({ crumbs, spec, shell }: { crumbs: { label: string; href: string }[]; spec: Record<string, unknown>; shell: Shell }) {
   return (
     <div className="app page">
-      <TopBar crumbs={crumbs} hint="From the service's api.openapi.yaml" shell={shell} />
+      <TopBar crumbs={crumbs} hint="From the service's contracts/v<n>/api.openapi.yaml" shell={shell} />
       <main className="doc">
         <SwaggerView spec={spec} />
       </main>

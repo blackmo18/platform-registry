@@ -21,6 +21,7 @@ client/web                   uses student
 - The Student Platform depends on three things outside itself: `school/schools`, `identity/auth` and `lib/shared/validate-uuid`. They already exist in this repository. In your own platform, anything you point at must exist too.
 - To add one feature with its contract in a single command, use [`--entry`](architecture-dsl.md#create-a-feature-with-its-contract). This walkthrough writes each file by hand to show what is in them.
 - `npm run new` creates a file from a template in the right folder. **Keep its first line** (the `# yaml-language-server` header) and replace everything below it with the content shown here.
+- Features and contracts live in version folders. A new one starts at line `v0` (`0.1.0`, not released yet), which is where `npm run new` puts it. To release it as 1.0.0, rename the folder to `v1/` and set the version to `1.0.0` (`info.version` for a contract, the `package … .v1` suffix for a proto). The sample has been released, so its files sit in `v1/` and `v2/`. See [Versions](architecture-dsl.md#7-versions).
 - References are checked across files, so expect errors from `npm run check` until the last step.
 
 The features and contracts below are shortened: every connection is there, but most field rules and descriptions are left out. The full files are in [architecture/platforms/student](../architecture/platforms/student).
@@ -193,11 +194,11 @@ Write these before the features: a feature's `entry` names an operation or chann
 
 Create the file yourself here (`--entry http:<method>` can also write it for you). Each feature that starts from HTTP needs an `operationId`. `webhooks:` declares messages the service sends out.
 
-`architecture/platforms/student/services/student/api.openapi.yaml`
+`architecture/platforms/student/services/student/contracts/v0/api.openapi.yaml`
 
 ```yaml
 openapi: 3.1.0
-info: { title: Student Service API, version: 1.0.0 }
+info: { title: Student Service API, version: 0.1.0 }
 paths:
   /students:
     post:
@@ -262,11 +263,11 @@ npm run new -- asyncapi student/student
 
 Replace the whole file. Each channel becomes an event, addressed as `student/student/ev/<channel>`.
 
-`architecture/platforms/student/services/student/asyncapi.yaml`
+`architecture/platforms/student/services/student/contracts/v0/asyncapi.yaml`
 
 ```yaml
 asyncapi: 3.0.0
-info: { title: Student Service events, version: 1.0.0 }
+info: { title: Student Service events, version: 0.1.0 }
 channels:
   student-registered:
     address: student.registered
@@ -348,13 +349,14 @@ npm run new -- feature student/reporting/nightly-summary
 
 `group` boxes related steps. Boxes are numbered for you.
 
-`architecture/platforms/student/services/student/features/register.yaml`
+`architecture/platforms/student/services/student/features/register/v0/feature.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 1.0.0
+version: 0.1.0
+status: current
 name: Register student
 summary: Creates a student after confirming the school exists.
 entry:
@@ -411,13 +413,14 @@ processes:
 
 ### Filter: HTTP, calling another platform
 
-`architecture/platforms/student/services/student/features/filter.yaml`
+`architecture/platforms/student/services/student/features/filter/v0/feature.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: feature
 id: filter
-version: 1.0.0
+version: 0.1.0
+status: current
 name: Filter students
 summary: Lists students by school and age range, 50 per page.
 entry:
@@ -463,13 +466,14 @@ processes:
 
 A short feature needs no groups.
 
-`architecture/platforms/student/services/student/features/find.yaml`
+`architecture/platforms/student/services/student/features/find/v0/feature.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: feature
 id: find
-version: 1.0.0
+version: 0.1.0
+status: current
 name: Find student
 summary: Looks a student up by id, or by last name.
 entry:
@@ -509,13 +513,14 @@ processes:
 
 Nothing replies to a message, so `outcome` says how it is acknowledged and retried.
 
-`architecture/platforms/student/services/reporting/features/rollup.yaml`
+`architecture/platforms/student/services/reporting/features/rollup/v0/feature.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: feature
 id: rollup
-version: 1.0.0
+version: 0.1.0
+status: current
 name: Update enrollment counts
 summary: Adds each new registration to its school's daily count.
 entry:
@@ -547,13 +552,14 @@ processes:
 
 ### Nightly summary: runs on a schedule
 
-`architecture/platforms/student/services/reporting/features/nightly-summary.yaml`
+`architecture/platforms/student/services/reporting/features/nightly-summary/v0/feature.yaml`
 
 ```yaml
 apiVersion: registry/v1
 kind: feature
 id: nightly-summary
-version: 1.0.0
+version: 0.1.0
+status: current
 name: Nightly enrollment summary
 summary: Every night, totals the day's registrations per school.
 entry:

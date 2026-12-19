@@ -13,10 +13,10 @@ import type { Diagnostic } from "./types";
 
 /** The result of reading one file. Cached per file, so only changed files are parsed again. */
 export type ParsedFile =
-  | { role: "entity"; file: string; kind: FileKind; address: Address; doc: Record<string, unknown> | null; positions: Record<string, [number, number]>; diagnostics: Diagnostic[] }
-  | { role: "openapi"; file: string; service: Address; contract: ApiContract | null; diagnostics: Diagnostic[] }
-  | { role: "grpc"; file: string; service: Address; contract: GrpcContract | null; diagnostics: Diagnostic[] }
-  | { role: "asyncapi"; file: string; service: Address; contract: AsyncApiContract | null; diagnostics: Diagnostic[] }
+  | { role: "entity"; file: string; kind: FileKind; address: Address; major?: number; doc: Record<string, unknown> | null; positions: Record<string, [number, number]>; diagnostics: Diagnostic[] }
+  | { role: "openapi"; file: string; service: Address; major: number; contract: ApiContract | null; diagnostics: Diagnostic[] }
+  | { role: "grpc"; file: string; service: Address; major: number; contract: GrpcContract | null; diagnostics: Diagnostic[] }
+  | { role: "asyncapi"; file: string; service: Address; major: number; contract: AsyncApiContract | null; diagnostics: Diagnostic[] }
   | { role: "signatures"; file: string; owner: Address; contract: SignatureContract | null; diagnostics: Diagnostic[] }
   | { role: "unknown"; file: string; diagnostics: Diagnostic[] };
 
@@ -34,20 +34,23 @@ type Issue = z.core.$ZodIssue;
  * A list of steps holds steps and groups of steps. When an entry matches neither, report what is wrong
  * with the one it was meant to be, instead of a bare "invalid input".
  */
+/** The value at a path of the parsed YAML, or undefined when nothing is written there. */
+const valueAt = (data: unknown, path: Path) => path.reduce<unknown>((at, key) => (at as Record<string | number, unknown> | undefined)?.[key], data);
+
 function explain(issues: readonly Issue[], data: unknown, prefix: Path = []): { issue: Issue; path: Path }[] {
   return issues.flatMap((issue) => {
     const path = [...prefix, ...(issue.path as Path)];
     if (issue.code !== "invalid_union" || !issue.errors.length) return [{ issue, path }];
-    const value = path.reduce<unknown>((at, key) => (at as Record<string | number, unknown> | undefined)?.[key], data);
+    const value = valueAt(data, path);
     const isGroup = !!value && typeof value === "object" && ("group" in value || "steps" in value);
     return explain(issue.errors[isGroup ? 1 : 0], data, path);
   });
 }
 
 /** Gate 1–3 of validation for an entity file: syntax, kind vs location, strict schema; plus id vs file name. */
-function parseEntity(source: string, file: string, kind: FileKind, address: Address, idFromPath: string): ParsedFile {
+function parseEntity(source: string, file: string, kind: FileKind, address: Address, idFromPath: string, major?: number): ParsedFile {
   const diagnostics: Diagnostic[] = [];
-  const base = { role: "entity" as const, file, kind, address };
+  const base = { role: "entity" as const, file, kind, address, ...(major !== undefined ? { major } : {}) };
   const located = parseYamlLocated(source);
   for (const e of located.syntaxErrors) diagnostics.push(invalid(file, e.line, e.col, `YAML syntax: ${e.message}`));
   if (!located.data || typeof located.data !== "object" || Array.isArray(located.data)) {
@@ -81,7 +84,8 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
       }
       const [l, c] = pos(path);
       const where = path.length ? `"${path.join(".")}"` : "The file";
-      const missing = issue.code === "invalid_type" && (issue as { input?: unknown }).input === undefined;
+      // Zod leaves the input out of its issues, so look in the file: a wrong type is not a missing key.
+      const missing = issue.code === "invalid_type" && valueAt(data, path) === undefined;
       diagnostics.push(invalid(file, l, c, missing ? `${where} is required.` : `${where} ${issue.message}`));
     }
     return { ...base, doc: null, positions: located.positions, diagnostics };
@@ -94,7 +98,31 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
     diagnostics.push(invalid(file, l, c, `id is "${String(doc.id)}" but the ${kind === "feature" || kind === "function" || kind === "resource" || kind === "client" ? "file" : "folder"} is named "${idFromPath}". They must match.`, `Rename one of them so both read "${idFromPath}" or "${String(doc.id)}".`));
     return { ...base, doc: null, positions: located.positions, diagnostics };
   }
+  // A version folder holds one major line: v2/ holds 2.x.y.
+  if (major !== undefined && Number(String(doc.version).split(".")[0]) !== major) {
+    const [l, c] = pos(["version"]);
+    diagnostics.push(invalid(file, l, c, `version is ${String(doc.version)}, but the folder v${major}/ holds the ${major}.x.y line.`, `Set version to ${major}.x.y, or move the file to v${String(doc.version).split(".")[0]}/ with npm run versions.`));
+    return { ...base, doc: null, positions: located.positions, diagnostics };
+  }
   return { ...base, doc, positions: located.positions, diagnostics };
+}
+
+/**
+ * A contract folder holds one major line: contracts/v2/ holds info.version 2.x.y, or a proto package
+ * ending .v2. A proto package without a .v<n> suffix is not checked. Warns, since the contract still loads.
+ */
+function lineMismatch(file: string, source: string, major: number, pkg?: string): Diagnostic[] {
+  const warn = (message: string, hint: string, line = 1): Diagnostic[] => [{ severity: "warning", group: "Versions", file, line, col: 1, message, hint }];
+  if (file.endsWith(".proto")) {
+    const m = /\.v(\d+)$/.exec(pkg ?? "");
+    if (!m || Number(m[1]) === major) return [];
+    return warn(`package ${pkg} is line v${m[1]}, but the folder v${major}/ holds line v${major}.`, `Rename the package to end in .v${major}, or move the file to contracts/v${m[1]}/.`);
+  }
+  // info.version, written as a block or inline: the first "version:" after "info:".
+  const info = /^info:[\s\S]*?\bversion:\s*["']?(\d+)\.[^\n]*/m.exec(source);
+  if (!info || Number(info[1]) === major) return [];
+  const line = source.slice(0, info.index + info[0].length).split("\n").length;
+  return warn(`info.version is ${info[1]}.x, but the folder v${major}/ holds the ${major}.x.y line.`, `Set info.version to ${major}.x.y, or move the file to contracts/v${info[1]}/ with npm run versions.`, line);
 }
 
 /** Parses one file according to where it sits. Never throws. */
@@ -102,21 +130,23 @@ export async function parseFile(file: string, source: string): Promise<ParsedFil
   const role = classify(file);
   switch (role.role) {
     case "entity":
-      return parseEntity(source, file, role.kind, role.address, role.idFromPath);
+      return parseEntity(source, file, role.kind, role.address, role.idFromPath, role.major);
     case "openapi": {
       const r = await openApiAdapter.parse(source, file);
-      return { role: "openapi", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "openapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major)] };
     }
     case "grpc": {
       const r = await grpcAdapter.parse(source, file);
-      return { role: "grpc", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "grpc", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major, r.value?.package)] };
     }
     case "asyncapi": {
       const r = await asyncApiAdapter.parse(source, file);
-      return { role: "asyncapi", file, service: role.service, contract: r.value, diagnostics: r.diagnostics };
+      return { role: "asyncapi", file, service: role.service, major: role.major, contract: r.value, diagnostics: [...r.diagnostics, ...lineMismatch(file, source, role.major)] };
     }
     case "legacy-event":
       return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: "Event schemas now live in the service's asyncapi.yaml, so this file is not loaded.", hint: "Move the schema under components.messages.<name>.payload in asyncapi.yaml and add a channel for it." }] };
+    case "moved":
+      return { role: "unknown", file, diagnostics: [{ severity: "error", group: "Invalid files", file, line: 1, col: 1, message: `Versioned files live in version folders, so this file is not loaded. It belongs at ${role.to}.`, hint: "Move every file at once with npm run migrate-versions." }] };
     case "signatures": {
       const r = await signatureAdapter.parse(source, file);
       return { role: "signatures", file, owner: role.owner, contract: r.value, diagnostics: r.diagnostics };

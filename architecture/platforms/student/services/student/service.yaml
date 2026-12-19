@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: service
 id: student
-version: 1.0.0
+version: 1.1.0
 name: Student Service
 code: SVC-STU
 facing: client
@@ -21,3 +21,7 @@ uses:
     how: verify staff token
   - to: student-events
     how: publish
+  - to: res/registration-locks
+    how: lock idNumber during registration
+  - to: notifications-topic
+    how: publish student-changed

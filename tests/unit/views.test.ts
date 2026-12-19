@@ -461,38 +461,24 @@ describe("views", () => {
     }
   }
 
-  it("stacks the home page in equal-width architectural bands: clients, platforms, shared libraries", async () => {
+  // AGENTS.md, "Landing page diagram": rows top to bottom (clients, then each platform above what it uses,
+  // libraries at the bottom), no lanes, right-angle lines routed by the server.
+  it("stacks the home page in rows: clients on top, each platform above what it uses, libraries at the bottom", async () => {
     const g = await layoutGraph(graphOf({ view: "home" }));
-    const lanes = g.nodes.filter((n) => n.type === "lane");
-    expect(lanes.map((n) => n.id)).toEqual(["group:clients", "group:platforms", "group:libraries"]);
-    expect(new Set(lanes.map((n) => n.width)).size).toBe(1);
-    expect(lanes[0].position.y).toBeLessThan(lanes[1].position.y);
-    expect(lanes[1].position.y).toBeLessThan(lanes[2].position.y);
-    const byId = new Map(g.nodes.map((n) => [n.id, n]));
-    const abs = (id: string) => {
-      const n = byId.get(id)!;
-      const p = n.parentId ? byId.get(n.parentId)! : undefined;
-      return { x: n.position.x + (p?.position.x ?? 0), y: n.position.y + (p?.position.y ?? 0) };
-    };
-    for (const e of g.edges) {
-      const s = abs(e.source);
-      const t = abs(e.target);
-      expect(s.y < t.y || (s.y === t.y && s.x < t.x), e.id).toBe(true);
-    }
+    expect(g.nodes.filter((n) => n.type === "lane")).toEqual([]);
+    const y = new Map(g.nodes.map((n) => [n.id, n.position.y]));
+    const ys = (prefix: string) => g.nodes.filter((n) => n.id.startsWith(prefix)).map((n) => n.position.y);
+    expect(Math.max(...ys("client:"))).toBeLessThan(Math.min(...ys("platform:")));
+    expect(Math.max(...ys("platform:"))).toBeLessThan(Math.min(...ys("library:")));
+    for (const e of g.edges) expect(y.get(e.source)!, e.id).toBeLessThan(y.get(e.target)!);
   });
 
-  it("draws the home page with animated bezier edges and directional handles", async () => {
+  it("routes every home page line on the server instead of drawing a curve", async () => {
     const g = await layoutGraph(graphOf({ view: "home" }));
     expect(g.direction).toBe("DOWN");
+    expect(g.edges.length).toBeGreaterThan(0);
     for (const e of g.edges) {
-      expect(e.route, e.id).toBeUndefined();
-      expect(e.animated, e.id).toBe(true);
-      expect(e.arrow, e.id).toBe(true);
-      expect([
-        ["sb", "tt"],
-        ["sr", "tl"],
-        ["sl", "tr"],
-      ]).toContainEqual([e.sourceHandle, e.targetHandle]);
+      expect(e.route?.points.length, e.id).toBeGreaterThanOrEqual(2);
     }
   });
 

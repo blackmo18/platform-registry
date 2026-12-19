@@ -16,7 +16,10 @@
     "docs": "tsx scripts/docs.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "context": "tsx scripts/context.ts",
+    "migrate-versions": "tsx scripts/migrate-versions.ts",
+    "versions": "tsx scripts/versions.ts"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.1.3",

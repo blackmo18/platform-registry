@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isEntry, lookupOperation, referenceTo } from "./openapi-lookup";
-import type { EntryKind } from "./types";
+import { lineLabel, type EntryKind } from "./types";
 
 /** `entry: { http: <operationId> }`: an operation in the service's api.openapi.yaml. */
 export const http: EntryKind<string, "http"> = {
@@ -18,13 +18,13 @@ export const http: EntryKind<string, "http"> = {
       input: op.input, output: op.output, errors: op.errors, inputTitle: "Request fields", outputTitle: "Response fields",
       contractNote: "From the service contract (OpenAPI). Edit the contract file to change it.", source: op.source,
       reference: referenceTo(op, ctx),
-      reply, outcome: reply === "none" && op.ok ? [["Reply", op.ok]] : [],
+      reply, repeats: reply === "none", outcome: reply === "none" && op.ok ? [["Reply", op.ok]] : [], deprecated: !!op.deprecated,
     };
   },
   unused(used, ctx) {
-    for (const [service, f] of ctx.contracts.openapi)
+    for (const [key, f] of ctx.contracts.openapi)
       for (const op of Object.values(f.contract?.operations ?? {}))
-        if (!used.has(`${service}#${op.operationId}`))
-          ctx.report({ severity: "warning", group: "Contracts", file: op.source.file, line: op.source.line, col: 1, message: `Operation "${op.operationId}" is not used by any feature of ${service}.` });
+        if (!used.has(`${key}#${op.operationId}`))
+          ctx.report({ severity: "warning", group: "Contracts", file: op.source.file, line: op.source.line, col: 1, message: `Operation "${op.operationId}" is not used by any feature of ${lineLabel(key, ctx.contracts.openapi.keys())}.` });
   },
 };

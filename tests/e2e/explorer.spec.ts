@@ -438,14 +438,15 @@ test("the home page names every connection, with no label covering a box or anot
   }
 });
 
-test("every line on the home page uses a bezier curve and updates when dragging a box", async ({ page }) => {
+// AGENTS.md: home-page lines are right angles with rounded corners (L and Q), never curves (C), also after a drag.
+test("every line on the home page is a right-angle route and stays one when dragging a box", async ({ page }) => {
   await page.goto("/");
   await labelToggle(page).check();
   await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
   const paths = () => page.locator(".react-flow__edge-path").evaluateAll((els) => els.map((p) => p.getAttribute("d")!));
   const before = await paths();
   expect(before).toHaveLength(HOME_LINES);
-  for (const d of before) expect(d).toContain("C");
+  for (const d of before) expect(d).toMatch(/^M [\d.,-]+( [LQ] [\d.,-]+( [\d.,-]+)?)+$/);
   const at = (await node(page, "platform:school").boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 20);
   await page.mouse.down();
@@ -453,7 +454,7 @@ test("every line on the home page uses a bezier curve and updates when dragging 
   await page.mouse.up();
   const after = await paths();
   expect(after).not.toEqual(before);
-  for (const d of after) expect(d).toContain("C");
+  for (const d of after) expect(d).toMatch(/^M [\d.,-]+( [LQ] [\d.,-]+( [\d.,-]+)?)+$/);
 });
 
 test("a busy box's highlighted lines curve out of one point and their labels stay readable", async ({ page }) => {
@@ -689,4 +690,18 @@ test("a dependency used by two steps is one card, and lighting it shows what eac
   await expect(page.locator(".fel.lit", { hasText: /^read$/ })).toBeVisible();
   // The card is as wide as the column the layout keeps for it.
   expect((await node(page, "uses:student/res/student-db").boundingBox())!.width).toBeGreaterThan((await node(page, "process:save-student").boundingBox())!.width);
+});
+
+test("a feature with several lines lists them, and each line has its own page", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/register");
+  const versions = page.locator("section").filter({ has: page.getByRole("heading", { name: "Versions (2)" }) });
+  await expect(versions.locator(".xm strong")).toHaveText(["v1", "v2 (this page)"]);
+  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.1 · deprecated until 2027-06-30");
+  // The other lines are not "other features".
+  const others = page.locator("section").filter({ has: page.getByRole("heading", { name: "Other features" }) });
+  await expect(others.getByText("Register student", { exact: false })).toHaveCount(0);
+  await versions.locator(".xm").first().click();
+  await expect(page).toHaveURL(/feature\/register(@|%40)v1$/);
+  await expect(versions.locator(".xm strong")).toHaveText(["v1 (this page)", "v2"]);
+  await expect(page.getByText("Register student v1").first()).toBeVisible();
 });

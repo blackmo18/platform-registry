@@ -37,6 +37,8 @@ export interface Rpc {
   clientStream: boolean;
   serverStream: boolean;
   description?: string;
+  /** `option deprecated = true;` on the rpc. */
+  deprecated?: boolean;
   file: string;
   line: number;
 }
@@ -60,6 +62,8 @@ export interface Channel {
   receives: boolean;
   /** Outcome rows the bindings give: retries, dead-letter queue, consumer group. */
   delivery: [string, string][];
+  /** Every message on the channel says `deprecated: true`. */
+  deprecated?: boolean;
   line: number;
 }
 
