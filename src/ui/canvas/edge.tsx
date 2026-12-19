@@ -19,6 +19,13 @@ export function Flow({ id, data, sourceX, sourceY, targetX, targetY, sourcePosit
     : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   const colored = !!data?.variant;
   const style = (colored ? { "--e": `var(${KINDS[data!.variant!].color})` } : undefined) as CSSProperties | undefined;
+  const markerEnd = data?.arrow === false
+    ? undefined
+    : colored
+      ? `url(#pr-arrow-${KINDS[data!.variant!].color})`
+      : state === "lit"
+        ? "url(#pr-arrow-lit)"
+        : "url(#pr-arrow-plain)";
   const showLabel = data?.label && (!data.quiet || state === "lit");
   return (
     <>
@@ -27,7 +34,7 @@ export function Flow({ id, data, sourceX, sourceY, targetX, targetY, sourcePosit
         path={path}
         className={cx("fe", state, colored ? "colored" : "plain", data?.flow && "flowl")}
         style={style}
-        markerEnd={data?.arrow === false ? undefined : "url(#pr-arrow)"}
+        markerEnd={markerEnd}
       />
       {showLabel && (
         <EdgeLabelRenderer>
@@ -45,14 +52,26 @@ export function Flow({ id, data, sourceX, sourceY, targetX, targetY, sourcePosit
 
 export const edgeTypes = { flow: Flow };
 
-/** Arrowheads take the colour of the line they end (context-stroke). */
+const KIND_COLORS = [...new Set(Object.values(KINDS).map((k) => k.color))];
+
+/**
+ * Arrowheads for every edge colour. Uses explicit CSS custom properties instead of `context-stroke`
+ * (which falls back to black in Chromium/Safari across separate SVG defs, making arrows invisible in dark mode).
+ */
 export function EdgeMarkers() {
+  const markers: [string, string][] = [
+    ["pr-arrow-plain", "var(--mute)"],
+    ["pr-arrow-lit", "var(--acc)"],
+    ...KIND_COLORS.map((c): [string, string] => [`pr-arrow-${c}`, `var(${c})`]),
+  ];
   return (
     <svg className="markers" aria-hidden="true">
       <defs>
-        <marker id="pr-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
-          <path d="M0 0 10 5 0 10z" fill="context-stroke" />
-        </marker>
+        {markers.map(([id, fill]) => (
+          <marker key={id} id={id} viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
+            <path d="M0 1 10 5 0 9z" fill={fill} />
+          </marker>
+        ))}
       </defs>
     </svg>
   );

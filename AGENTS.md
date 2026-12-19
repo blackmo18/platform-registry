@@ -26,10 +26,10 @@ After changing a schema in `src/core/model/schemas.ts` or an entry kind, run `np
 
 The owner chose this for `/`. Do not change it unless they ask for it.
 
-- Rows, top to bottom: client apps, then each platform below whatever uses it, libraries on the bottom row.
-- Lines are right angles with rounded corners. They leave the bottom of a box and enter the top of the other.
+- Three equal-width horizontal architectural bands, top to bottom: Clients, Platforms (compact topological rows), Shared libraries.
+- Lines are animated bezier curves with arrowheads (bottom → top across rows, side → side on the same row).
 - Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own.
-- Dragging a box re-routes the lines in the same style. It must never fall back to curves.
+- Dragging a box updates the bezier curves automatically.
 - Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
 
 Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.

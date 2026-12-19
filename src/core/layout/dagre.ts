@@ -1,10 +1,12 @@
 import dagre from "@dagrejs/dagre";
-import type { Graph, GraphEdge, GraphNode } from "../graph/types";
-import { routeLines, type Point } from "./route";
-import { BOX, LABEL, labelHeight, rectOf } from "./sizes";
+import { nodeId } from "../graph/ids";
+import type { Graph, GraphEdge, GraphNode, NodeData } from "../graph/types";
+import type { Point } from "./route";
+import { BOX } from "./sizes";
 
 export const CONTROLS_ROOM = 60;
 const SPACING = { ranksep: 240, nodesep: 70, edgesep: 40 };
+const BAND = { head: 72, padX: 36, padBottom: 28, colGap: 56, rowGap: 72, bandGap: 68 };
 
 interface Item {
   id: string;
@@ -47,47 +49,105 @@ function depths(ids: string[], links: Link[]) {
 }
 
 /**
- * The landing page layout.
- *
- * PREFERRED LAYOUT, keep it: rows from top to bottom, with every client app on the top row, each
- * platform below whatever uses it, and libraries on the bottom row. Lines are right angles, routed by
- * `routeLines`. See "Landing page diagram" in AGENTS.md before changing this.
+ * The landing page layout: three horizontal architectural bands (Clients, Platforms, Shared libraries)
+ * of equal width, with platforms arranged in compact topological rows and clients/libraries aligned
+ * above/below the platforms they connect to.
  */
-const TOP = "\u0000top";
-
 function layoutRouted(g: Graph, edges: GraphEdge[]): Graph {
-  const variant = new Map(g.nodes.map((n) => [n.id, n.data.variant]));
-  const hasClients = g.nodes.some((n) => n.data.variant === "client");
-  // The top row is for client apps only: when there are any, everything else starts one row lower.
-  const depth = new Map([...depths(g.nodes.map((n) => n.id), edges)].map(([id, n]) => [id, hasClients && variant.get(id) !== "client" ? n + 1 : n]));
-  const bottom = Math.max(0, ...depth.values());
-  const rowsSpanned = (e: GraphEdge) => {
-    if (variant.get(e.source) === "client") return depth.get(e.target)!;
-    if (variant.get(e.target) === "library") return bottom - depth.get(e.source)!;
-    return 1;
+  const clients = g.nodes.filter((n) => n.data.variant === "client");
+  const platforms = g.nodes.filter((n) => n.data.variant === "platform");
+  const libraries = g.nodes.filter((n) => n.data.variant === "library");
+  const others = g.nodes.filter((n) => !["client", "platform", "library"].includes(n.data.variant));
+
+  // Order platforms topologically by dependency depth (callers before callees), then split into
+  // compact rows (max 4 per row; 2 balanced rows when platforms call each other) so the band stays wide
+  // and readable instead of stretching into a tall diagonal staircase.
+  const platformIds = new Set(platforms.map((n) => n.id));
+  const pEdges = edges.filter((e) => platformIds.has(e.source) && platformIds.has(e.target));
+  const pDepth = depths(platforms.map((n) => n.id), pEdges);
+  const outCount = new Map(platforms.map((n) => [n.id, pEdges.filter((e) => e.source === n.id).length]));
+  const orderedPlatforms = [...platforms].sort(
+    (a, b) => (pDepth.get(a.id)! - pDepth.get(b.id)!) || (outCount.get(b.id)! - outCount.get(a.id)!) || a.data.label.localeCompare(b.data.label),
+  );
+  const hasChain = pEdges.length > 0 && orderedPlatforms.length > 2;
+  const rowCount = hasChain ? Math.max(2, Math.ceil(orderedPlatforms.length / 4)) : Math.max(1, Math.ceil(orderedPlatforms.length / 4));
+  const perRow = Math.ceil(orderedPlatforms.length / rowCount);
+  const platformRows: GraphNode[][] = [];
+  for (let i = 0; i < orderedPlatforms.length; i += perRow) platformRows.push(orderedPlatforms.slice(i, i + perRow));
+  if (others.length) platformRows.push(others);
+
+  const rowWidth = (row: GraphNode[]) => row.reduce((w, n) => w + sizeOf(n).width, 0) + Math.max(0, row.length - 1) * BAND.colGap;
+  const rowHeight = (row: GraphNode[]) => Math.max(0, ...row.map((n) => sizeOf(n).height));
+
+  // Compute platform centers first so clients and libraries can align above/below what they connect to.
+  const prelimRows = [clients, ...platformRows, libraries].filter((r) => r.length > 0);
+  const bandWidth = Math.max(360, ...prelimRows.map(rowWidth)) + BAND.padX * 2;
+  const platformCenterX = new Map<string, number>();
+  for (const row of platformRows) {
+    let x = (bandWidth - rowWidth(row)) / 2;
+    for (const n of row) {
+      const w = sizeOf(n).width;
+      platformCenterX.set(n.id, x + w / 2);
+      x += w + BAND.colGap;
+    }
+  }
+  const avgTargetX = (id: string, dir: "out" | "in") => {
+    const xs = edges
+      .filter((e) => (dir === "out" ? e.source === id : e.target === id))
+      .map((e) => platformCenterX.get(dir === "out" ? e.target : e.source))
+      .filter((v): v is number => v !== undefined);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : Number.POSITIVE_INFINITY;
   };
+  const orderedClients = [...clients].sort((a, b) => avgTargetX(a.id, "out") - avgTargetX(b.id, "out") || a.data.label.localeCompare(b.data.label));
+  const orderedLibraries = [...libraries].sort((a, b) => avgTargetX(a.id, "in") - avgTargetX(b.id, "in") || a.data.label.localeCompare(b.data.label));
 
-  const d = new dagre.graphlib.Graph();
-  d.setGraph({ rankdir: "TB", ranksep: 140, nodesep: 70, edgesep: 40 });
-  d.setDefaultEdgeLabel(() => ({}));
-  const sizes = g.nodes.map(sizeOf);
-  for (const s of sizes) d.setNode(s.id, { width: s.width, height: s.height });
-  for (const e of edges) d.setEdge(e.source, e.target, { width: LABEL.w, height: labelHeight(e.label ?? ""), labelpos: "c", minlen: Math.max(1, rowsSpanned(e)) });
-  // An unseen anchor above the top row holds every box at its row, even one nothing points at.
-  d.setNode(TOP, { width: 1, height: 1 });
-  for (const n of g.nodes) d.setEdge(TOP, n.id, { minlen: depth.get(n.id)! + 1, weight: 0 });
-  dagre.layout(d);
+  type BandSpec = { id: string; title: string; note: string; rows: GraphNode[][] };
+  const bands: BandSpec[] = [
+    ...(orderedClients.length ? [{ id: nodeId.group("clients"), title: "Clients", note: "Apps and portals calling the platforms", rows: [orderedClients] }] : []),
+    ...(platformRows.length ? [{ id: nodeId.group("platforms"), title: "Platforms", note: "Domain and core platforms, ordered by dependency flow", rows: platformRows }] : []),
+    ...(orderedLibraries.length ? [{ id: nodeId.group("libraries"), title: "Shared libraries", note: "Code shared across platforms", rows: [orderedLibraries] }] : []),
+  ];
 
-  const nodes = g.nodes.map((n, i) => ({ ...n, position: { x: d.node(n.id).x! - sizes[i].width / 2, y: d.node(n.id).y! - sizes[i].height / 2 } }));
-  const rects = new Map(nodes.map((n) => [n.id, rectOf(n.position, n.data.big)]));
-  const routes = routeLines(rects, edges);
-  const boxes = [...rects.values()];
-  const xs = boxes.flatMap((r) => [r.x, r.x + r.width]).concat(routes.flatMap((r) => [r.label.x - LABEL.w / 2, r.label.x + LABEL.w / 2, ...r.points.map((p) => p.x)]));
-  const ys = boxes.flatMap((r) => [r.y, r.y + r.height]).concat(routes.flatMap((r) => r.points.map((p) => p.y)));
-  const bounds = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
-  // Extra room on the left keeps the zoom buttons off the drawing.
-  const framed = { ...bounds, x: bounds.x - CONTROLS_ROOM, width: bounds.width + CONTROLS_ROOM };
-  return { ...g, bounds: framed, nodes, edges: edges.map((e, i) => ({ ...e, route: routes[i] })) };
+  const nodes: GraphNode[] = [];
+  const absPos = new Map<string, Point>();
+  let bandY = 0;
+  for (const b of bands) {
+    let innerY = BAND.head;
+    const placed: GraphNode[] = [];
+    for (const row of b.rows) {
+      const rh = rowHeight(row);
+      let x = (bandWidth - rowWidth(row)) / 2;
+      for (const n of row) {
+        const { width, height } = sizeOf(n);
+        const y = innerY + (rh - height) / 2;
+        placed.push({ ...n, parentId: b.id, position: { x, y } });
+        absPos.set(n.id, { x, y: bandY + y });
+        x += width + BAND.colGap;
+      }
+      innerY += rh + BAND.rowGap;
+    }
+    const height = innerY - BAND.rowGap + BAND.padBottom;
+    const holds = placed.map((n) => n.data.label);
+    const data: NodeData = {
+      variant: "branch", label: b.title, sub: b.note, selectable: true,
+      info: { variant: "branch", tag: "Tier", title: b.title, description: b.note, rows: [["Holds", holds.join(", ")]] },
+    };
+    // Lane goes before its children: React Flow needs the parent first.
+    nodes.push({ id: b.id, type: "lane", position: { x: 0, y: bandY }, width: bandWidth, height, data }, ...placed);
+    bandY += height + BAND.bandGap;
+  }
+
+  const totalHeight = Math.max(0, bandY - BAND.bandGap);
+  const framed = { x: -CONTROLS_ROOM, y: 0, width: bandWidth + CONTROLS_ROOM, height: totalHeight };
+  // Cross-row links flow downward (bottom → top); same-row links flow horizontally (side → side).
+  const routedEdges = edges.map((e) => {
+    const s = absPos.get(e.source);
+    const t = absPos.get(e.target);
+    if (!s || !t) return e;
+    if (s.y < t.y) return { ...e, sourceHandle: "sb", targetHandle: "tt" };
+    return s.x <= t.x ? { ...e, sourceHandle: "sr", targetHandle: "tl" } : { ...e, sourceHandle: "sl", targetHandle: "tr" };
+  });
+  return { ...g, bounds: framed, nodes, edges: routedEdges };
 }
 
 /** Positions a graph without lanes using dagre. Returns a new graph; the input is not changed. */

@@ -5,8 +5,6 @@ type Padding = NonNullable<FitViewOptions["padding"]>;
 import { useEffect, useRef, useState } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
 import type { Pins } from "@/core/layout/pins";
-import { routeLines } from "@/core/layout/route";
-import { rectOf } from "@/core/layout/sizes";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -70,14 +68,9 @@ const toNode = (n: GraphNode, className = ""): FlowNode => {
     : { id: n.id, type: "box", position: n.position, data: n.data, className, zIndex: 10, ...inside };
 };
 
-/**
- * Routed graphs (the landing page) are re-routed from where the boxes are now, so a drag keeps the same
- * style of line. Keep it that way: see "Landing page diagram" in AGENTS.md.
- */
-function toEdges(g: Graph, nodes: FlowNode[], showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {
-  const routes = g.routed ? routeLines(new Map(nodes.map((n) => [n.id, rectOf(n.position, n.data.big)])), g.edges) : [];
+function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {
   const down = g.direction === "DOWN";
-  return g.edges.map((e, i) => ({
+  return g.edges.map((e) => ({
     id: e.id,
     source: e.source,
     target: e.target,
@@ -86,7 +79,7 @@ function toEdges(g: Graph, nodes: FlowNode[], showLabels: boolean, lit: Readonly
     type: "flow",
     animated: e.animated,
     zIndex: lit?.has(e.id) ? 1000 : 5,
-    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: routes[i], flow: e.flow },
+    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow },
   }));
 }
 
@@ -97,7 +90,7 @@ function toEdges(g: Graph, nodes: FlowNode[], showLabels: boolean, lit: Readonly
 export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
-  const edges = toEdges(graph, nodes, showLabels, lit);
+  const edges = toEdges(graph, showLabels, lit);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
   const shown = useRef({ graph, resetNonce });
   const wrapper = useRef<HTMLDivElement>(null);

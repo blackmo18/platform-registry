@@ -438,15 +438,15 @@ test("the home page names every connection, with no label covering a box or anot
   }
 });
 
-// AGENTS.md: home-page lines are right angles with rounded corners (L and Q), never curves (C), also after a drag.
-test("every line on the home page is a right-angle route and stays one when dragging a box", async ({ page }) => {
+// AGENTS.md: home-page lines are animated bezier curves (C), also after a drag.
+test("every line on the home page is a bezier curve and stays one when dragging a box", async ({ page }) => {
   await page.goto("/");
   await labelToggle(page).check();
   await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
   const paths = () => page.locator(".react-flow__edge-path").evaluateAll((els) => els.map((p) => p.getAttribute("d")!));
   const before = await paths();
   expect(before).toHaveLength(HOME_LINES);
-  for (const d of before) expect(d).toMatch(/^M [\d.,-]+( [LQ] [\d.,-]+( [\d.,-]+)?)+$/);
+  for (const d of before) expect(d).toContain("C");
   const at = (await node(page, "platform:school").boundingBox())!;
   await page.mouse.move(at.x + 40, at.y + 20);
   await page.mouse.down();
@@ -454,7 +454,7 @@ test("every line on the home page is a right-angle route and stays one when drag
   await page.mouse.up();
   const after = await paths();
   expect(after).not.toEqual(before);
-  for (const d of after) expect(d).toMatch(/^M [\d.,-]+( [LQ] [\d.,-]+( [\d.,-]+)?)+$/);
+  for (const d of after) expect(d).toContain("C");
 });
 
 test("a busy box's highlighted lines curve out of one point and their labels stay readable", async ({ page }) => {
