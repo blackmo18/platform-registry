@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: school-updated
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Apply registry update
 summary: The state school registry pushes school changes; the school record is updated to match.
@@ -21,13 +21,13 @@ processes:
     kind: validation
     label: Verify signature
     does: Checks the HMAC over the raw body; answers 401 if it does not match.
-    in: raw body + header
-    out: trusted event
+    in: [request]
+    out: [TrustedEvent]
   - id: update-school
     kind: persistence
     label: Update school
     does: Applies the change if it is newer than what is stored.
-    in: trusted event
+    in: [TrustedEvent]
     out: school row
     rules:
       - events older than the stored updatedAt are ignored

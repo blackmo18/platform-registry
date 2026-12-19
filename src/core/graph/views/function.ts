@@ -54,7 +54,7 @@ export function functionSpec(m: Model, fn: FunctionEntity): FeatureSpec {
   const holder = {
     kind: "feature", id: fn.id, name: fn.name, address: fn.address, version: fn.version, description: fn.description, source: fn.source,
     platform: platformOf(fn.address)!, service: fn.owner, entry, input: sig.input, output: sig.output,
-    steps: fn.steps, groups: fn.groups, flow: fn.flow, emits: emitsOf(fn.steps, entry, m.entities),
+    steps: fn.steps, groups: fn.groups, flow: fn.flow, dataflow: fn.dataflow, emits: emitsOf(fn.steps, entry, m.entities),
   } as unknown as Feature;
   const spec = featureSpec(m, holder);
   const sigBranch = spec.left.find((b) => b.id === nodeId.api);

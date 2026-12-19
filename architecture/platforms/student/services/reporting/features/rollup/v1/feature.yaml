@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: rollup
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Update enrollment counts
 summary: Adds each new registration to its school's daily count.
@@ -17,8 +17,8 @@ processes:
     kind: messaging
     label: Receive event
     does: Reads the next event from the topic.
-    in: poll
-    out: student.registered
+    in: [message]
+    out: [StudentRegistered]
     calls:
       - to: student-events
         sends: "poll student-events (group: reporting)"
@@ -27,8 +27,8 @@ processes:
     kind: transform
     label: Derive day
     does: Turns the event time into the school's local day.
-    in: event
-    out: "{ schoolId, day }"
+    in: [StudentRegistered]
+    out: [SchoolDay]
     map:
       - from: event.schoolId
         to: row.schoolId
@@ -42,8 +42,7 @@ processes:
     kind: persistence
     label: Upsert count
     does: Adds one to that day's count.
-    in: "{ schoolId, day }"
-    out: counts row
+    in: [SchoolDay]
     calls:
       - to: reporting-db
         sends: UPSERT counts SET registrations += 1
@@ -52,7 +51,7 @@ processes:
     kind: messaging
     label: Commit offset
     does: Marks the event as processed.
-    in: offset
+    in: [message]
     out: ack
     calls:
       - to: student-events

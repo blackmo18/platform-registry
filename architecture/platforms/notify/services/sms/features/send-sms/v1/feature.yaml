@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: send-sms
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Send text message
 summary: Sends one text notice through the gateway.
@@ -18,8 +18,8 @@ processes:
     kind: integration
     label: Send
     does: Hands the text to the gateway with a status callback URL.
-    in: SmsNotice
-    out: MessageSid
+    in: [message]
+    out: [MessageSid]
     calls:
       - to: sms-gateway
         sends: "POST /Messages { To, Body, StatusCallback }"
@@ -29,7 +29,7 @@ processes:
     kind: persistence
     label: Mark sent
     does: Stores the gateway's message id so the receipt can find the notice.
-    in: MessageSid
+    in: [MessageSid]
     out: notice row
     calls:
       - to: notify-db

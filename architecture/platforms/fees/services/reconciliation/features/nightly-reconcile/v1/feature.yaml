@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: nightly-reconcile
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Nightly reconciliation
 summary: Every night, checks that what the provider settled matches the ledger, and reports differences to the finance team.
@@ -18,8 +18,7 @@ processes:
     kind: integration
     label: Fetch settlement report
     does: Downloads yesterday's settled payments.
-    in: yesterday
-    out: settled payments
+    out: [SettledPayments]
     calls:
       - to: payment-provider
         sends: GET /v1/reports/settlements?date=:yesterday
@@ -29,8 +28,7 @@ processes:
     kind: integration
     label: Stream ledger balances
     does: Streams the ledger's balances over gRPC.
-    in: yesterday
-    out: balances
+    out: [Balances]
     calls:
       - to: fees/ledger/list-balances
         sends: Ledger.ListBalances { as_of }
@@ -40,15 +38,15 @@ processes:
     kind: processing
     label: Compare
     does: Matches settlements to ledger entries by payment id.
-    in: settled payments + balances
-    out: mismatches
+    in: [SettledPayments, Balances]
+    out: [Mismatches]
     rules:
       - a difference under 1 cent is ignored
   - id: report-mismatches
     kind: messaging
     label: Report mismatches
     does: Publishes one event per mismatch; the Notifications Platform tells the finance team.
-    in: mismatches
+    in: [Mismatches]
     out: events
     calls:
       - to: ev/reconcile-mismatch

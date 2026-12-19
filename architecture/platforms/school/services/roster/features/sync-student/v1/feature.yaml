@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: sync-student
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Sync student changes
 summary: Keeps the roster in step when the Student Platform registers, updates or removes a student.
@@ -17,8 +17,8 @@ processes:
     kind: messaging
     label: Receive message
     does: Long-polls the queue for up to 10 messages.
-    in: poll
-    out: StudentChanged
+    in: [message]
+    out: [StudentChanged]
     calls:
       - to: res/roster-inbox
         sends: "ReceiveMessage { MaxNumberOfMessages: 10, WaitTimeSeconds: 20 }"
@@ -27,8 +27,7 @@ processes:
     kind: persistence
     label: Apply change
     does: Inserts, updates or removes the roster row.
-    in: StudentChanged
-    out: roster row
+    in: [StudentChanged]
     rules:
       - removed students are soft-deleted
     calls:
@@ -39,7 +38,7 @@ processes:
     kind: messaging
     label: Delete message
     does: Removes the message so it is not delivered again.
-    in: receipt handle
+    in: [message]
     out: ack
     calls:
       - to: res/roster-inbox

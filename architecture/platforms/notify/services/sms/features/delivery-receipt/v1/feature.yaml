@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: delivery-receipt
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Delivery receipt
 summary: The SMS gateway says whether a text arrived; the notice is updated and partners are told.
@@ -21,8 +21,8 @@ processes:
     kind: persistence
     label: Find notice
     does: Finds the notice by the gateway's message id.
-    in: MessageSid
-    out: notice
+    in: [request]
+    out: [Notice]
     calls:
       - to: notify-db
         sends: Query notices BY sid = :MessageSid
@@ -31,8 +31,8 @@ processes:
     kind: persistence
     label: Update status
     does: Saves delivered or failed.
-    in: MessageStatus
-    out: notice row
+    in: [request, Notice]
+    out: [NoticeRow]
     calls:
       - to: notify-db
         sends: UpdateItem notices SET status = :MessageStatus
@@ -41,7 +41,7 @@ processes:
     kind: messaging
     label: Tell partners
     does: Calls every partner subscribed to notice-delivered.
-    in: delivered notice
+    in: [NoticeRow]
     out: deliveries
     rules:
       - only for status delivered

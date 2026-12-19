@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: nightly-summary
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Nightly enrollment summary
 summary: Every night, totals the day's registrations per school and stores the summary.
@@ -18,8 +18,7 @@ processes:
     kind: persistence
     label: Load counts
     does: Reads yesterday's counts for every school.
-    in: yesterday
-    out: counts rows
+    out: [CountsRows]
     calls:
       - to: reporting-db
         sends: SELECT * FROM counts WHERE day = :yesterday
@@ -28,8 +27,8 @@ processes:
     kind: transform
     label: Total per school
     does: Sums registrations and ranks schools.
-    in: counts rows
-    out: summary
+    in: [CountsRows]
+    out: [Summary]
     map:
       - from: sum(rows.registrations)
         to: summary.total
@@ -37,7 +36,7 @@ processes:
     kind: persistence
     label: Save summary
     does: Stores the summary for the dashboard.
-    in: summary
+    in: [Summary]
     out: summary row
     calls:
       - to: reporting-db

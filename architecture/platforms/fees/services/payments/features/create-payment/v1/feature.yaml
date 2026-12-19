@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: create-payment
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Start a payment
 summary: A parent starts paying a fee; the provider gives back a checkout page.
@@ -15,8 +15,8 @@ processes:
         kind: validation
         label: Validate input
         does: Checks the ids, a positive amount and a known currency.
-        in: CreatePaymentRequest
-        out: valid request
+        in: [request]
+        out: [ValidRequest]
         rules:
           - amount > 0
           - currency is EUR, GBP or USD
@@ -28,8 +28,7 @@ processes:
         kind: integration
         label: Check student
         does: Asks the Student Service whether the student exists.
-        in: studentId
-        out: student
+        in: [ValidRequest]
         calls:
           - to: student/student
             sends: GET /students/{studentId}
@@ -41,8 +40,8 @@ processes:
         kind: persistence
         label: Save pending payment
         does: Stores the payment as pending before calling out.
-        in: valid request
-        out: payment row
+        in: [ValidRequest]
+        out: [PaymentRow]
         calls:
           - to: payments-db
             sends: INSERT payments (status = pending)
@@ -51,8 +50,8 @@ processes:
         kind: integration
         label: Create payment intent
         does: Asks the provider for a payment intent and checkout page.
-        in: payment row
-        out: "{ intentId, checkoutUrl }"
+        in: [PaymentRow]
+        out: [Intent]
         calls:
           - to: payment-provider
             sends: POST /v1/intents { amount, currency, metadata.paymentId }
@@ -62,5 +61,5 @@ processes:
         kind: response
         label: Respond
         does: Returns the checkout page; the result arrives later by webhook.
-        in: intent
+        in: [Intent]
         out: 201 Created

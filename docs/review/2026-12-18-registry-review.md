@@ -61,6 +61,10 @@ Fix: list calls to external resources and non-read calls to other services as a 
 
 **Fixed (2026-12-19).** A call to another service, a feature or an `external` resource now says what it does there with `effect:` (`create`, `update`, `delete`, `publish` or `read`), and `check` warns when it is missing, with a guess from `sends` in the hint. Every value but `read` is listed in Side effects, so create-payment now lists "creates in Payment provider". Database and cache calls are still guessed, and now say `create`, `update` or `delete` from the statement verb instead of "writes". The old `write` and `call` values are refused with a hint. The brief adds a prompt for each such remote change: what a timeout or retry does there, and whether it is undone when a later step fails. This also settles 2.5 for calls to services and outside systems; database calls are still guessed.
 
+### 2.1 follow-up: checked in/out everywhere, and the data flow shown (2026-12-19)
+
+**Fixed.** `in`/`out` written as text is now a warning (the last steps' reply may stay text), and every sample feature was moved to lists of whole payload names. A step that needs one field takes the whole payload. Moving them showed one real gap, in create-payment: `check-student` took `studentId`, which no step handed on as its own payload; it now takes `ValidRequest`. Outputs that nothing used were dropped (`check-student`, `post-ledger`, `put-event`, `record`, `apply-change`, `upsert-count`, `verify-caller`); each call's `gets:` still says what comes back. From the lists the model works out who makes each name a step takes in. Group and step cards show it as **How it works**, with `Takes in … → used by` and `Hands on … ← step` rows, and say when a step only runs after another without using what it makes. The brief has a **Data flow** section and one `dependency` question per name a step gets from an earlier step.
+
 ### 3.3 `check` passing is read as "the design is right"
 
 It means the files parse and connect. The brief added on this branch finds, in the samples, among others:

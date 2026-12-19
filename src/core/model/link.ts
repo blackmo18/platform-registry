@@ -289,7 +289,7 @@ export function link(files: ParsedFile[]): Model {
     entities[f.address] = {
       address: f.address, kind: "function", id: d.id, version: d.version, name: d.name, source: src(f), owner, type: d.type, visibility: d.visibility, essential: d.essential ?? false,
       module: d.module, description: d.description, signature: signature ?? { input: [], output: [], throws: [] }, usedBy: [],
-      groups: [], steps: [], flow: [], emits: [], fingerprint: functionFingerprint(d as Record<string, unknown>),
+      groups: [], steps: [], flow: [], dataflow: { needs: {}, unchecked: [] }, emits: [], fingerprint: functionFingerprint(d as Record<string, unknown>),
     } satisfies FunctionEntity;
   }
 
@@ -505,7 +505,8 @@ export function link(files: ParsedFile[]): Model {
     });
     const flow = flowOf(items, groups, steps);
     /** The flow checks, run once every function's process is linked. */
-    const check = (entry: string[]) => checkFlow({ items, groups, steps, at: nodeAt, report, entry }, flow);
+    const live = (f.doc as { status?: string }).status !== "archived";
+    const check = (entry: string[]) => checkFlow({ items, groups, steps, at: nodeAt, report, entry, live }, flow);
     return { groups, steps, flow, groupSteps, check };
   };
 
@@ -558,7 +559,7 @@ export function link(files: ParsedFile[]): Model {
     Object.assign(fn, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
     fnChecks.push(() => {
       // It starts from its parameters: by name, or by type (a group's in names types: ValidRequest).
-      proc.check([...fn.signature.input.flatMap((x) => [x.name, x.type])]);
+      fn.dataflow = proc.check([...fn.signature.input.flatMap((x) => [x.name, x.type])]);
       const made = new Set(fn.steps.flatMap((st) => st.out.names ?? []));
       const free = fn.steps.some((st) => st.out.text);
       fn.signature.output.forEach((o, k) => {
@@ -608,7 +609,7 @@ export function link(files: ParsedFile[]): Model {
     const feature: Feature = {
       address: f.address, kind: "feature", id: d.id, version: d.version, name: d.name, source: src(f), platform, service, summary: d.summary,
       major: f.major ?? 1, status: d.status, ...(d.sunset ? { sunset: d.sunset } : {}), versions: [],
-      entry: undefined!, outcome: null, emits: [], input: [], output: [], errors: [], groups: [], steps: [], flow: [],
+      entry: undefined!, outcome: null, emits: [], input: [], output: [], errors: [], groups: [], steps: [], flow: [], dataflow: { needs: {}, unchecked: [] },
     };
     // The contract line: named with contract:, or the service's only line.
     const have = serviceLines.get(service) ?? [];
@@ -635,7 +636,7 @@ export function link(files: ParsedFile[]): Model {
     Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
     const proc = linkProcess(f, d.processes, service, scope);
     Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
-    proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)]);
+    feature.dataflow = proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)]);
     // A group with a function of the same id: could it be replaced by a call to it?
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;
