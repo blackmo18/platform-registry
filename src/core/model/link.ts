@@ -11,6 +11,7 @@ import type { ParsedFile } from "./parse";
 import { positionOf } from "./positions";
 import type { ClientDoc, FeatureDoc, OutcomeDoc, FunctionDoc, LibraryDoc, PlatformDoc, ResourceDoc, ServiceDoc, StepDoc } from "./schemas";
 import type { Call, Client, Diagnostic, Entity, EventEntity, Feature, Status, VersionRef, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
+import { numbered } from "./types";
 
 type EntityFile = Extract<ParsedFile, { role: "entity" }>;
 
@@ -409,7 +410,7 @@ export function link(files: ParsedFile[]): Model {
       }
       const label = step ? feature.steps.find((s) => s.id === step) : undefined;
       const group = step ? feature.groups.find((g) => g.id === step) : undefined;
-      rows.set("Ack", o.ack === "on-receive" ? "as soon as it arrives" : o.ack === "on-success" ? "when every step succeeds" : `after ${label ? `${label.number}. ${label.label}` : group ? `the ${group.title} group` : step}`);
+      rows.set("Ack", o.ack === "on-receive" ? "as soon as it arrives" : o.ack === "on-success" ? "when every step succeeds" : `after ${label ? numbered(label) : group ? `the ${group.title} group` : step}`);
     }
     if (o?.retry) rows.set("Retry", o.retry.attempts === 0 ? "never" : `${o.retry.attempts} ×${o.retry.backoff ? `, ${o.retry.backoff} apart` : ""}`);
     if (o?.["dead-letter"]) {
@@ -432,6 +433,34 @@ export function link(files: ParsedFile[]): Model {
       rows.set("If still running", { skip: "skip this run", queue: "run after it", allow: "run alongside" }[o.overlap]);
     }
     return [...rows].sort(([a], [b]) => OUTCOME_ORDER.indexOf(a) - OUTCOME_ORDER.indexOf(b));
+  };
+
+  /**
+   * Step numbers follow who runs what, not where a step sits in the file. Steps on the main path (alone, or
+   * in a group no step calls) count 1, 2, 3… in file order. A called group's steps go under the step that
+   * calls it, 3.1, 3.2, whether the call waits or not, and deeper calls nest on (3.2.1). A group called by
+   * more than one step has no one place: it is numbered under its first caller and warned about.
+   */
+  const numberSteps = (steps: Step[], at: (id: string, ...more: (string | number)[]) => { file: string; line: number; col: number }, what: string) => {
+    const callers = new Map<string, { step: Step; call: number }[]>();
+    for (const st of steps) st.calls.forEach((c, j) => c.group && callers.set(c.group, [...(callers.get(c.group) ?? []), { step: st, call: j }]));
+    for (const [g, list] of callers)
+      for (const extra of list.slice(1))
+        report({ ...at(extra.step.id, "calls", extra.call, "to"), severity: "warning", group: "Consistency", message: `Group "${g}" is called by more than one step (${list.map((x) => `"${x.step.id}"`).join(", ")}), so its steps have no single place in the ${what}.`, hint: "Call it from one step, or export it as a function of the service and call that from each step." });
+    let main = 0;
+    for (const st of steps) if (!st.group || !callers.has(st.group)) st.number = String(++main);
+    const done = new Set(steps.filter((st) => !st.group || !callers.has(st.group)).map((st) => st.id));
+    const byId = new Map(steps.map((st) => [st.id, st]));
+    const numberOf = (st: Step, seen: Set<string>): string => {
+      if (done.has(st.id) || seen.has(st.id)) return st.number;
+      seen.add(st.id);
+      const caller = callers.get(st.group!)![0].step;
+      const inGroup = steps.filter((x) => x.group === st.group);
+      st.number = `${numberOf(byId.get(caller.id)!, seen)}.${inGroup.indexOf(st) + 1}`;
+      done.add(st.id);
+      return st.number;
+    };
+    for (const st of steps) numberOf(st, new Set());
   };
 
   /**
@@ -480,7 +509,13 @@ export function link(files: ParsedFile[]): Model {
         if (callIds.has(id)) report({ ...src(f, [...path, "calls", j]), message: `Call id "${id}" is used twice in step "${st.id}".`, hint: "Give one of them an explicit `id`." });
         callIds.add(id);
         // A group of this process is called like a function: it runs, then the step goes on.
-        if (groupIds.has(c.to)) return { id, ref: c.to, to: null, group: c.to, sends: c.sends, gets: c.gets, effect: c.effect, line: at.line };
+        if (groupIds.has(c.to)) {
+          // Sync waits for the group's out; async starts it and goes on, so nothing comes back.
+          if (c.async && c.gets) report({ ...src(f, [...path, "calls", j, "gets"]), message: `Step "${st.id}" starts group "${c.to}" with async: true, so nothing comes back, but the call says gets: "${c.gets}".`, hint: "Remove gets:, or drop async: true to wait for the group's out." });
+          if (c.effect) report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls group "${c.to}" with effect: ${c.effect}, which a call to a group doesn't use.`, hint: "Remove effect:. To start the group without waiting for it, write async: true." });
+          return { id, ref: c.to, to: null, group: c.to, sends: c.sends, gets: c.gets, async: c.async || undefined, line: at.line };
+        }
+        if (c.async) report({ ...src(f, [...path, "calls", j, "async"]), message: `Step "${st.id}" calls ${c.to} with async: true, which is only for a call to a group of this ${what}.`, hint: "Remove async:. To hand work on without waiting across services, publish a message and handle it in its own feature." });
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
@@ -498,11 +533,12 @@ export function link(files: ParsedFile[]): Model {
         return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, missing: r.missing, line: at.line };
       });
       return {
-        id: st.id, number: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
+        id: st.id, number: String(i + 1), position: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
         next: linksOf(st, path), line: src(f, path).line,
         rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
       };
     });
+    numberSteps(steps, nodeAt, what);
     const flow = flowOf(items, groups, steps);
     /** The flow checks, run once every function's process is linked. */
     const live = (f.doc as { status?: string }).status !== "archived";

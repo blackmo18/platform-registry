@@ -60,6 +60,8 @@ export type NodeData = {
   ends?: boolean;
   /** Groups and functions marked final; "changed" when a final function no longer matches its fingerprint. */
   final?: "final" | "changed";
+  /** A group a step starts with `async: true` (pill), or a step that starts one (corner icon). */
+  async?: boolean;
   /** A group with the same content as a service function of its id: the function's name. */
   swap?: string;
   info: Info;

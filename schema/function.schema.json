@@ -301,7 +301,7 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back.",
+                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead.",
                       "type": "string",
                       "enum": [
                         "create",
@@ -310,6 +310,10 @@
                         "publish",
                         "read"
                       ]
+                    },
+                    "async": {
+                      "description": "Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out.",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -549,7 +553,7 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back.",
+                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead.",
                             "type": "string",
                             "enum": [
                               "create",
@@ -558,6 +562,10 @@
                               "publish",
                               "read"
                             ]
+                          },
+                          "async": {
+                            "description": "Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out.",
+                            "type": "boolean"
                           }
                         },
                         "required": [

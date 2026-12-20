@@ -3,7 +3,7 @@
 --band:#0b1f4b;--acc:#e0115f;--accs:light-dark(#fde7ef,#3a0d24);
 --c-service:light-dark(#2446c7,#7d97ff);--c-external:light-dark(#0e7c86,#4fc1c6);--c-database:light-dark(#6a4bd8,#a693ff);--c-queue:light-dark(#c2410c,#ff9a5c);--c-cache:light-dark(#15803d,#4ade80);--c-client:light-dark(#55617d,#a3aecb);
 --c-platform:var(--ink);--c-feature:var(--acc);--c-api:var(--c-service);--c-input:var(--acc);--c-output:var(--acc);--c-group:var(--mute);
---c-function:light-dark(#9a6b00,#f5c542);--gold:light-dark(#b8860b,#f5c542);--c-missing:light-dark(#c81e1e,#ff6b6b);--c-library:var(--c-function);--c-event:var(--c-queue);--c-endpoint:var(--c-service);--c-branch:var(--mute);--c-validation:light-dark(#55617d,#a3aecb);--c-transform:light-dark(#0f8a4f,#4cd08f);--c-processing:var(--c-service);--c-integration:var(--c-external);--c-persistence:var(--c-database);--c-messaging:var(--c-queue);--c-schedule:light-dark(#7a3fa0,#c99cf0);--c-response:var(--acc)}
+--c-function:light-dark(#9a6b00,#f5c542);--gold:light-dark(#b8860b,#f5c542);--c-missing:light-dark(#c81e1e,#ff6b6b);--c-async:light-dark(#b45309,#f5b14c);--c-library:var(--c-function);--c-event:var(--c-queue);--c-endpoint:var(--c-service);--c-branch:var(--mute);--c-validation:light-dark(#55617d,#a3aecb);--c-transform:light-dark(#0f8a4f,#4cd08f);--c-processing:var(--c-service);--c-integration:var(--c-external);--c-persistence:var(--c-database);--c-messaging:var(--c-queue);--c-schedule:light-dark(#7a3fa0,#c99cf0);--c-response:var(--acc)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%}
@@ -235,6 +235,8 @@ th{color:var(--mute);font-weight:600}
 .ends{color:var(--mute);text-transform:uppercase;letter-spacing:.02em}
 .fin,.swp{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;line-height:15px;border:1.2px solid currentColor;white-space:nowrap}
 .fin{color:var(--mute);text-transform:uppercase;letter-spacing:.02em}
+.asy{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;line-height:15px;border:1.2px solid currentColor;white-space:nowrap;text-transform:uppercase;letter-spacing:.02em;color:var(--c-async)}
+.asyi{position:absolute;top:8px;right:9px;fill:none;stroke:var(--c-async);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .fin::before{content:"🔒︎ ";font-size:9px}
 .fin.changed{color:light-dark(#b45309,#fbbf24)}
 .swp{color:var(--c-function)}

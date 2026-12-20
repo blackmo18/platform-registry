@@ -43,6 +43,7 @@ It prints one feature as a single document, built from the same model the app dr
 | `unhandled-failure` | A call to another service or an outside system says nothing about failure or timeout. | `gets: … \| 503`, or a rule such as `Timeout 2 s → stop with 503`. |
 | `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
 | `unchecked-payload` | Steps or groups write `in`/`out` as free text (other than the last steps' reply), so check cannot follow data through the flow. `check` warns too. | Writing them as lists: `in: [ValidRequest]`. |
+| `async-no-failure-path` | A group is started with `async: true`, and none of its steps' rules or `gets` says what happens when it fails. Nobody waits for it, so a failure goes unnoticed unless written. | A rule such as `Timeout 2 s → retry twice, then log and alert`, or `gets: … \| 503`. |
 | `no-description` | A step has no `does:` line. | One sentence for someone who has never seen the code. |
 
 The gaps come from wording, so they can be wrong both ways. A rule written as "stop with a conflict" instead of "409" is not counted. Treat each one as a question, not as a defect.
@@ -82,6 +83,7 @@ Turn each **What to check** item into a scenario. They are prompts, not a full l
 | `branch` | One test per `when`, and one for "none applies". |
 | `call-outcome` | One test per answer of a dependency, with that dependency stubbed. |
 | `dependency` | One test per dependency: the step that needs the name, when the step that makes it has none (not found, empty, failed). |
+| `async` | One test per async call: the group fails after its caller has gone on. Check what is retried, logged or alerted, and that the caller's result doesn't depend on it. |
 | `remote-change` | A timeout or retry of the call does not create (update, delete) twice in the other system, and a later failure undoes the change or leaves it on purpose. |
 | `delivery` | Redelivery with the same idempotency key changes nothing; after the last retry the message reaches the dead-letter queue. |
 

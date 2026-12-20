@@ -2,6 +2,7 @@ import type { Address } from "./address";
 import { isDefaultLine, loadedBy } from "./versions";
 import { callVerb, consumedBy, needsEffect } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
+import { numbered } from "./model/types";
 
 /**
  * A feature as one brief: what a developer, a tester or a reviewer needs before touching it.
@@ -24,7 +25,7 @@ export interface Brief {
   file: string;
   service: { address: Address; name: string; owner: string; runtime: string; repo?: string };
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
-  steps: { number: number; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[] }[];
+  steps: { number: string; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[] }[];
   sideEffects: string[];
   /** Per step and group: each name it takes in and who makes it. */
   dataflow: string[];
@@ -34,8 +35,11 @@ export interface Brief {
   diagnostics: Diagnostic[];
 }
 
-export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "delivery";
-export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers";
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "async" | "delivery";
+/** Words that say what happens on failure, in a rule or a call's gets. */
+const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
+
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
@@ -152,7 +156,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   // Data flow: who makes each name a step or group takes in. A name made by an earlier step is a dependency to test.
   const nodeName = (id: string) => {
     const st = f.steps.find((x) => x.id === id);
-    return st ? `${st.number}. ${st.label}` : f.groups.find((g) => g.id === id)?.title ?? id;
+    return st ? numbered(st) : f.groups.find((g) => g.id === id)?.title ?? id;
   };
   const fromName = (src: string, at?: string) =>
     src === "entry" ? "the entry" : src.startsWith("in:") ? (src.slice(3) === at ? "the group's in" : `the in of ${nodeName(src.slice(3))}`) : nodeName(src);
@@ -168,6 +172,16 @@ export function featureBrief(m: Model, address: Address): Brief {
         scenarios.push({ kind: "dependency", text: `${nodeName(id)} depends on ${n} from ${nodeName(s)}: cover the case where ${nodeName(s)} has none.`, at: id });
   }
   for (const id of f.dataflow.unchecked) dataflow.push(`${nodeName(id)}: not checked, in or out is written as text`);
+  // A group started with async: true runs on its own: its caller has gone on, so a failure there is nobody's unless written.
+  for (const st of f.steps)
+    for (const c of st.calls.filter((x) => x.async && x.group)) {
+      const g = f.groups.find((x) => x.id === c.group);
+      if (!g) continue;
+      scenarios.push({ kind: "async", text: `${nodeName(st.id)} starts ${g.title} without waiting: cover what happens when it fails, since ${nodeName(st.id)} has already gone on (retries, logging, who notices).`, at: st.id });
+      const inside = f.steps.filter((x) => x.group === g.id);
+      const said = inside.some((x) => x.rules.some((r) => FAILURE.test(r)) || x.calls.some((y) => FAILURE.test(y.gets ?? "")));
+      if (!said) gaps.push({ kind: "async-no-failure-path", text: `${g.title} is started with async: true, and none of its steps says what happens when it fails. Nobody waits for it, so say how a failure is retried, logged or noticed.`, at: `#process:${st.id}` });
+    }
   for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
   if (f.entry.repeats && !outcome.some(([k]) => /idempot/i.test(k)))
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });

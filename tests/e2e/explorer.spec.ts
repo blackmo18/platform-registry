@@ -267,7 +267,7 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
   await expect(node(page, "process:validate-input")).toHaveClass(/dim/);
   // Add school details calls this box, so it stays lit; the step before it does not.
   await expect(node(page, "process:add-school-details")).not.toHaveClass(/dim/);
-  await expect(page.locator(".dock")).toContainText("4. Resolve school, 5. Build record");
+  await expect(page.locator(".dock")).toContainText("3.1 Resolve school, 3.2 Build record");
 });
 
 test("draws links and calls one column right, with conditions, ends and where each node comes from", async ({ page }) => {

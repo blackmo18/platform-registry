@@ -52,19 +52,19 @@ describe("data flow", () => {
     const s = featureSpec(m, m.entities["student/student/register"] as Feature);
     const g = s.process.groups.find((x) => x.id === "get-additional-data")!.data.info!;
     expect(g.how).toBe(
-      "Called by 3. Add school details with ValidRequest. 4. Resolve school makes School from ValidRequest. 5. Build record makes StudentRecord from ValidRequest and School. It returns StudentRecord from 5. Build record.",
+      "Called by 3. Add school details with ValidRequest. 3.1 Resolve school makes School from ValidRequest. 3.2 Build record makes StudentRecord from ValidRequest and School. It returns StudentRecord from 3.2 Build record.",
     );
     const rows = Object.fromEntries(g.rows!);
-    expect(rows["Takes in"]).toBe("ValidRequest → used by 4. Resolve school and 5. Build record");
-    expect(rows["Hands on"]).toBe("StudentRecord ← 5. Build record");
+    expect(rows["Takes in"]).toBe("ValidRequest → used by 3.1 Resolve school and 3.2 Build record");
+    expect(rows["Hands on"]).toBe("StudentRecord ← 3.2 Build record");
   });
 
   it("explains a step: what it needs from whom, and when it only runs after another", async () => {
     const m = await load();
     const s = featureSpec(m, m.entities["student/student/register"] as Feature);
     const how = (id: string) => s.process.steps.find((x) => x.id === `process:${id}`)!.data.info!.how;
-    expect(how("build-record")).toBe("Needs ValidRequest from the group's in and School from 4. Resolve school. Hands on StudentRecord, which the group returns.");
-    expect(how("respond")).toMatch(/Runs after 7\. Publish event, but uses nothing it makes\./);
+    expect(how("build-record")).toBe("Needs ValidRequest from the group's in and School from 3.1 Resolve school. Hands on StudentRecord, which the group returns.");
+    expect(how("respond")).toMatch(/Runs after 5\. Publish event, but uses nothing it makes\./);
     expect(how("reject-duplicate")).toMatch(/Runs after 2\. Check duplicate when idNumber already registered\./);
   });
 
@@ -77,7 +77,7 @@ describe("data flow", () => {
   it("puts the data flow and each real dependency in the brief", async () => {
     const md = briefMarkdown(featureBrief(await load(), "student/student/register"));
     expect(md).toContain("## Data flow (who makes what each step takes in)");
-    expect(md).toContain("- 5. Build record takes ValidRequest ← the group's in; School ← 4. Resolve school");
-    expect(md).toContain("[dependency] 5. Build record depends on School from 4. Resolve school: cover the case where 4. Resolve school has none.");
+    expect(md).toContain("- 3.2 Build record takes ValidRequest ← the group's in; School ← 3.1 Resolve school");
+    expect(md).toContain("[dependency] 3.2 Build record depends on School from 3.1 Resolve school: cover the case where 3.1 Resolve school has none.");
   });
 });
