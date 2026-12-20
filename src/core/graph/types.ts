@@ -54,6 +54,10 @@ export type NodeData = {
   missing?: boolean;
   /** Steps and groups: what it takes in and what it hands on, e.g. "ValidRequest → StudentRecord". */
   flow?: string;
+  /** Feature-page steps and groups: the lines their title is given (1 or 2); the box is drawn at the matching height. */
+  titleLines?: number;
+  /** Feature-page groups with pills: the pills go on a row of their own, so the title keeps the full width. */
+  pillRow?: boolean;
   /** Steps and groups: how many events or messages it publishes. */
   emits?: number;
   /** A step with `next: end`: the process stops here. */

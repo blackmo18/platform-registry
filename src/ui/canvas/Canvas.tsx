@@ -2,7 +2,7 @@
 import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
 
 type Padding = NonNullable<FitViewOptions["padding"]>;
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
 import type { Pins } from "@/core/layout/pins";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
@@ -64,8 +64,8 @@ function samePlaces(current: FlowNode[], graph: Graph) {
 const toNode = (n: GraphNode, className = ""): FlowNode => {
   const inside = n.parentId ? { parentId: n.parentId, extent: "parent" as const, expandParent: true } : {};
   return n.type === "lane"
-    ? { id: n.id, type: "lane", position: n.position, data: n.data, style: { width: n.width, height: n.height }, className, zIndex: 0, dragHandle: ".lh, .ln, .lane", selectable: false, ...inside }
-    : { id: n.id, type: "box", position: n.position, data: n.data, className, zIndex: 10, ...inside };
+    ? { id: n.id, type: "lane", position: n.position, data: n.data, style: { width: n.width, height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className}${n.data.titleLines ? " fixed" : ""}`.trim(), zIndex: 0, dragHandle: ".lh, .ln, .lane", selectable: false, ...inside }
+    : { id: n.id, type: "box", position: n.position, data: n.data, zIndex: 10, ...inside, ...(n.height ? { style: { height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className} fixed`.trim() } : { className }) };
 };
 
 function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {

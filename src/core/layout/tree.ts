@@ -10,7 +10,16 @@ export const SIZE = { box: 220, big: 250, call: 310, stepH: 74, cardH: 86, useH:
 /**
  * The box around a group of steps: title space on top, padding around, space between two boxes.
  */
-const GROUP = { head: 72, pad: 22, gap: 24, noteLine: 19, noteChars: 36 };
+const GROUP = { head: 72, pad: 22, gap: 24, noteLine: 19, noteChars: 36, pills: 26 };
+/** A step's title: 16px bold in a 192px box wraps after about 22 characters; .bt shows at most 2 lines. */
+const TITLE = { chars: 22, line: 20, max: 2 };
+/**
+ * A group's title over the box's inner width (264 − 2 × 18 padding): about 28 characters a line, at most 2.
+ * A title that still wraps where the layout planned one line ends in "…" on that line, as before.
+ */
+const HEAD = { chars: 28, width: 228 };
+/** Widths a group's pills are drawn at (.emt, .par, .asy, .fin, .swp, .ends in theme.css), a little generous, and the gap between them. */
+const PILL = { emits: 38, parallel: 98, async: 70, final: 60, changed: 112, swap: 50, ends: 56, gap: 6 };
 
 /** The height a box is drawn at (see .sch in theme.css): title and padding, then one 26px row per field. */
 const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : SIZE.cardH);
@@ -54,11 +63,40 @@ function groupSteps(steps: Step[]) {
 }
 
 /** Lines a box's note wraps to. Errs on the long side, so the note never reaches the first step. */
-function noteLines(note: string) {
+function noteLines(note: string, chars = GROUP.noteChars) {
   return note.split(/\s+/).reduce(
-    ({ lines, used }, word) => (used && used + 1 + word.length > GROUP.noteChars ? { lines: lines + 1, used: word.length } : { lines, used: used ? used + 1 + word.length : word.length }),
+    ({ lines, used }, word) => (used && used + 1 + word.length > chars ? { lines: lines + 1, used: word.length } : { lines, used: used ? used + 1 + word.length : word.length }),
     { lines: 1, used: 0 },
   ).lines;
+}
+
+/**
+ * The height a step box is drawn at. The box is given this height (see .fixed in theme.css), so a
+ * title that wraps in one browser and not another never changes the spacing between steps.
+ */
+export const titleLines = (d: NodeData) => Math.min(noteLines(d.label, TITLE.chars), TITLE.max);
+export const stepHeight = (d: NodeData) => SIZE.cardH + (titleLines(d) - 1) * TITLE.line;
+/** A step box at its planned height, its title clamped to the lines that height holds. */
+const stepAt = (st: Step, x: number, y: number): GraphNode => ({ ...at(st.id, { ...st.data, titleLines: titleLines(st.data) }, x, y), height: stepHeight(st.data) });
+
+/**
+ * Rows a group's pills (↗ n, parallel, async, final, ⇄ fn, ends) take under its title, where they wrap.
+ * 0 when it has none.
+ */
+export function pillRows(d: NodeData) {
+  const widths = [
+    d.emits ? PILL.emits : 0, d.parallel ? PILL.parallel : 0, d.async ? PILL.async : 0,
+    d.final ? (d.final === "changed" ? PILL.changed : PILL.final) : 0, d.swap ? PILL.swap : 0, d.ends ? PILL.ends : 0,
+  ].filter(Boolean);
+  let rows = 0;
+  let used = HEAD.width;
+  for (const w of widths) {
+    if (used + PILL.gap + w > HEAD.width) {
+      rows++;
+      used = w;
+    } else used += PILL.gap + w;
+  }
+  return rows;
 }
 
 /** The box for steps outside any group, named after the process; a second such run gets "-2". */
@@ -137,30 +175,33 @@ function layoutProcess(spec: FeatureSpec) {
     let height: number;
     if (it.lone) {
       const st = it.steps[0];
-      nodes.push(at(st.id, st.data, x, top));
-      centre.set(st.id, top + SIZE.cardH / 2);
-      port.set(st.id, top + SIZE.cardH / 2);
-      height = SIZE.cardH;
+      height = stepHeight(st.data);
+      nodes.push(stepAt(st, x, top));
+      centre.set(st.id, top + height / 2);
+      port.set(st.id, top + height / 2);
     } else {
       const inside: GraphNode[] = [];
       const name = it.group?.data.label ?? spec.process.data.label;
       const note = it.group?.data.sub ?? `${it.steps.length} step${it.steps.length === 1 ? "" : "s"}`;
       const title = numbered && !calledByStep.has(it.id) ? `${++n}. ${name}` : name;
       const flowLine = it.group?.data.flow ? 1 : 0;
-      let y = top + GROUP.head + (noteLines(note) - 1 + flowLine) * GROUP.noteLine;
+      const pills = it.group ? pillRows(it.group.data) : 0;
+      const headLines = Math.min(noteLines(title, HEAD.chars), TITLE.max);
+      let y = top + GROUP.head + (headLines - 1) * TITLE.line + pills * GROUP.pills + (noteLines(note) - 1 + flowLine) * GROUP.noteLine;
       for (const st of it.steps) {
-        inside.push({ ...at(st.id, st.data, GROUP.pad, y - top), parentId: it.id });
+        const h = stepHeight(st.data);
+        inside.push({ ...stepAt(st, GROUP.pad, y - top), parentId: it.id });
         boxOf.set(st.id, it.id);
-        centre.set(st.id, y + SIZE.cardH / 2);
-        port.set(st.id, y + SIZE.cardH / 2);
-        y += SIZE.cardH + SIZE.row;
+        centre.set(st.id, y + h / 2);
+        port.set(st.id, y + h / 2);
+        y += h + SIZE.row;
       }
       port.set(it.id, top + 30);
       height = y - SIZE.row + GROUP.pad - top;
       const data: NodeData = it.group
-        ? { ...it.group.data, label: title, info: { ...it.group.data.info, title } }
+        ? { ...it.group.data, label: title, titleLines: headLines, ...(pills ? { pillRow: true } : {}), info: { ...it.group.data.info, title } }
         : {
-            variant: "branch", label: title, sub: note, selectable: true,
+            variant: "branch", label: title, titleLines: headLines, sub: note, selectable: true,
             info: { variant: "branch", tag: "Group", title, description: note, rows: [["Steps", it.steps.map((st) => st.data.label).join(", ")]] },
           };
       // A box goes before its steps: React Flow needs the parent first.

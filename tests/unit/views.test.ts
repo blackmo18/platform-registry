@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { libraryOf } from "@/core/address";
-import type { Graph } from "@/core/graph/types";
+import type { Graph, NodeData } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
 import { routeLines, type Point, type Rect } from "@/core/layout/route";
 import { BOX, rectOf } from "@/core/layout/sizes";
-import { layoutFeatureTree } from "@/core/layout/tree";
+import { layoutFeatureTree, pillRows, SIZE, stepHeight, titleLines } from "@/core/layout/tree";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Model } from "@/core/model/types";
 import { pageView, type Route } from "@/core/page";
@@ -110,6 +110,36 @@ describe("views", () => {
       }
     }
     expect(broken).toEqual([]);
+  });
+
+  it("draws every step at a set height, spaced evenly inside its box, whatever the browser's fonts", () => {
+    const bad: string[] = [];
+    for (const r of routes(m).filter((r) => r.view === "feature")) {
+      const g = graphOf(r);
+      const steps = g.nodes.filter((n) => n.id.startsWith("process:") && n.type === "box");
+      for (const st of steps) if (st.height !== stepHeight(st.data) || st.data.titleLines !== titleLines(st.data)) bad.push(`${JSON.stringify(r)} ${st.id}: no set height`);
+      for (const box of g.nodes.filter(isStepBox)) {
+        const inside = steps.filter((st) => st.parentId === box.id).sort((a, b) => a.position.y - b.position.y);
+        inside.slice(1).forEach((st, i) => {
+          const gap = st.position.y - (inside[i].position.y + inside[i].height!);
+          if (gap !== SIZE.row) bad.push(`${JSON.stringify(r)} ${inside[i].id} → ${st.id}: gap ${gap}`);
+        });
+        const last = inside.at(-1);
+        if (last && last.position.y + last.height! > box.height!) bad.push(`${JSON.stringify(r)} ${last.id} pokes out of ${box.id}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("gives a long step title two lines and a group's pills rows of their own", () => {
+    const data = (d: Partial<NodeData>) => ({ variant: "process", label: "", ...d }) as NodeData;
+    const long = "5.1 Publish event - student topic";
+    expect(stepHeight(data({ label: "4. Save student" }))).toBe(SIZE.cardH);
+    expect(stepHeight(data({ label: long }))).toBe(SIZE.cardH + 20);
+    expect(stepHeight(data({ label: `${long} ${"and more ".repeat(10)}` }))).toBe(SIZE.cardH + 20);
+    expect(pillRows(data({}))).toBe(0);
+    expect(pillRows(data({ emits: 2, ends: true }))).toBe(1);
+    expect(pillRows(data({ emits: 3, parallel: true, async: true, final: "final" }))).toBe(2);
   });
 
   it("lights one contract box down to the feature without its siblings", () => {

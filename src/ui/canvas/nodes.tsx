@@ -54,7 +54,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
         {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
         {data.ends && <span className="ends" title="The process stops here (next: end)">ends</span>}
       </div>
-      <div className="bt">{data.label}</div>
+      <div className="bt" title={data.label}>{data.label}</div>
       {data.sub && <div className="bs" title={data.sub}>{data.sub}</div>}
       {data.io && (
         <div className="io">
@@ -97,22 +97,32 @@ export function Lane({ id, data }: NodeProps<LaneNode>) {
       <Handle type="source" position={Position.Right} id="fsr" style={{ top: 30 }} />
       <div className="lhr">
         <div className="lh" title={data.label}>{data.label}</div>
-        {data.reach && <span className={cx("reach", data.reach)} title={REACH[data.reach][1]}>{REACH[data.reach][0]}</span>}
-        {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
-        {data.parallel && (
-          <span className="par" title="Parallel: its steps run side by side, and the group is done when all have finished">
-            <svg viewBox="0 0 16 12" width="16" height="12" role="img" aria-label="Parallel: steps run side by side"><path d="M2 1v10 M2 3h10 M10 1l2 2-2 2 M2 9h10 M10 7l2 2-2 2" /></svg>
-            parallel
-          </span>
-        )}
-        {data.async && <span className="asy" title="Async: the step that starts it goes on without waiting, and nothing comes back">⇢ async</span>}
-        {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
-        {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
-        {data.ends && <span className="ends" title="The process stops after this group (next: end)">ends</span>}
+        {!data.pillRow && <LanePills data={data} />}
       </div>
+      {data.pillRow && <div className="lhr lpr"><LanePills data={data} /></div>}
       <div className="ln">{data.sub}</div>
       {data.flow && <div className="lio" title={data.flow}>{data.flow}</div>}
     </div>
+  );
+}
+
+/** A group's pills: who may use it, what it publishes, how it runs and whether it is settled. */
+function LanePills({ data }: { data: LaneNode["data"] }) {
+  return (
+    <>
+      {data.reach && <span className={cx("reach", data.reach)} title={REACH[data.reach][1]}>{REACH[data.reach][0]}</span>}
+      {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
+      {data.parallel && (
+        <span className="par" title="Parallel: its steps run side by side, and the group is done when all have finished">
+          <svg viewBox="0 0 16 12" width="16" height="12" role="img" aria-label="Parallel: steps run side by side"><path d="M2 1v10 M2 3h10 M10 1l2 2-2 2 M2 9h10 M10 7l2 2-2 2" /></svg>
+          parallel
+        </span>
+      )}
+      {data.async && <span className="asy" title="Async: the step that starts it goes on without waiting, and nothing comes back">⇢ async</span>}
+      {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
+      {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
+      {data.ends && <span className="ends" title="The process stops after this group (next: end)">ends</span>}
+    </>
   );
 }
 
