@@ -6,6 +6,9 @@
  *     the entry in service.yaml, platform.yaml or registry.yaml. References that name it without @v<n>
  *     move with it: the command lists them and stops, unless --yes (let them move) or --pin (keep them
  *     on the old line by adding @v<old>).
+ *   npm run versions -- school/roster/enroll@v3 --replace         only the process changed (same entry, same contract
+ *     line): v3 becomes live and the default, and the old default line is archived, in one step. References
+ *     pinned to the old line (@v<old>) are listed first; --yes unpins them so they reach the new line.
  *   npm run versions -- school/roster/enroll@v1 --status deprecated   (draft, live, deprecated or archived)
  *   npm run versions -- school/roster --contract                  start contracts/v<n+1>/ as a copy of the newest line
  * Copy first, commit, then change the copy: the pull request then shows the change as a diff.
@@ -13,14 +16,14 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { versionOf, withoutVersion } from "../src/core/address";
-import { movingCalls, version } from "./scaffold/version";
+import { movingCalls, pinnedCalls, version } from "./scaffold/version";
 
-const USAGE = "Usage: npm run versions -- <address>[@v<n>] (--major | --default [--yes | --pin] | --status <status>) | <service address> --contract  [--dry-run]";
+const USAGE = "Usage: npm run versions -- <address>[@v<n>] (--major | --default [--yes | --pin] | --replace [--yes] | --status <status>) | <service address> --contract  [--dry-run]";
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { major: { type: "boolean" }, default: { type: "boolean" }, contract: { type: "boolean" }, status: { type: "string" }, yes: { type: "boolean" }, pin: { type: "boolean" }, "dry-run": { type: "boolean" } },
+    options: { major: { type: "boolean" }, default: { type: "boolean" }, replace: { type: "boolean" }, contract: { type: "boolean" }, status: { type: "string" }, yes: { type: "boolean" }, pin: { type: "boolean" }, "dry-run": { type: "boolean" } },
   });
   if (positionals.length !== 1) throw new Error(USAGE);
   const dry = values["dry-run"];
@@ -40,9 +43,29 @@ async function main() {
     if (values.pin) pin = calls;
     if (calls.length && values.yes) console.log(`${calls.length} reference(s) now reach ${positionals[0].split("@")[1]}: ${calls.map((c) => `${c.from} (${c.step})`).join(", ")}.`);
   }
-  const changes = version({ root, address: positionals[0], major: values.major, contract: values.contract, makeDefault: values.default, status: values.status, pin, dryRun: dry });
+  // Replacing archives the old line: a reference pinned to it would reach a line that is no longer served.
+  let unpin;
+  if (values.replace) {
+    if (values.pin) throw new Error("--replace archives the old line, so nothing can stay pinned to it: give --yes to move those references to the new line.");
+    const { from } = await movingCalls(root, positionals[0]);
+    const pinned = from === null || versionOf(positionals[0]) === null ? [] : await pinnedCalls(root, withoutVersion(positionals[0]), from);
+    if (pinned.length && !values.yes) {
+      const list = pinned.map((c) => `  architecture/${c.file}:${c.line}  ${c.from}, ${c.step === "uses" ? "uses" : `step ${c.step}`}: ${c.ref}`).join("\n");
+      throw new Error(`${pinned.length} reference(s) are pinned to v${from}, which --replace archives:\n${list}\nRun again with --yes to move them to ${positionals[0].split("@")[1]} (takes @v${from} off each).`);
+    }
+    if (pinned.length) unpin = pinned;
+  }
+  const changes = version({ root, address: positionals[0], major: values.major, contract: values.contract, makeDefault: values.default, replace: values.replace, status: values.status, pin, unpin, dryRun: dry });
   for (const c of changes) console.log(`${dry ? "Would have " : ""}${dry ? c.action : c.action[0].toUpperCase() + c.action.slice(1)} architecture/${c.path}`);
-  if (!dry) console.log(values.status || values.default ? "Then run: npm run check" : "Commit the copy as it is, then make your change in a second commit, so the pull request shows it as a diff. Then run: npm run check");
+  if (!dry && values.major && changes[0]?.path.endsWith("/feature.yaml")) {
+    const copy = changes[0].path.split("/").at(-2);
+    console.log(
+      `${copy} is a draft on the same contract line as the default line. If callers will see no change (only the process changes), keep it there: ` +
+        `when it ships, npm run versions -- ${withoutVersion(positionals[0])}@${copy} --replace makes it the default and archives the old line, and the contract stays as it is. ` +
+        `A change callers see needs its own operation in a new contract line first: npm run versions -- <platform>/<service> --contract.`,
+    );
+  }
+  if (!dry) console.log(values.status || values.default || values.replace ? "Then run: npm run check" : "Commit the copy as it is, then make your change in a second commit, so the pull request shows it as a diff. Then run: npm run check");
 }
 
 main().catch((error: unknown) => {
