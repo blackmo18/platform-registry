@@ -209,3 +209,25 @@ The service page showed one card per line ("Register student v2", "Register stud
 Open:
 - **`--major` does not touch the map**, so a new draft line is not listed anywhere until `--default`. That is intended (a draft cannot be the default), but the draft line is loaded only because its sibling is listed.
 - **A library line that is not the default is loaded with its functions**, so `check`'s summary counts them. The `/functions` catalogue lists only the default line's functions.
+
+## 9. Sync and async group calls, and step numbers (2026-12-20)
+
+**Found in peer review of register v2.** Step 3 calls the group *Get Additional Data*, whose steps showed as 4 and 5.
+
+- **Numbers came from file order, not from who runs what.** Steps 4–5 looked right only because the group sat just below step 3 in the YAML. Moved to the end of the file, they became 8–9 while still running inside step 3.
+- **A call to a group could not say "don't wait".** The design had no way to describe a group that wraps async work the caller doesn't wait for.
+- **A hidden rule stood in for it.** Any `effect:` but `read` on a group call meant nothing came back. Nobody reading the YAML would guess that, and the diagram didn't show it.
+- **Deep links carried the number** (`#process_4_resolve-school`), so renumbering would break them.
+
+**Fixed.**
+- A call to a group may say `async: true`: start it and go on, with nothing coming back. `check` reports:
+  - `gets:` on such a call (error);
+  - an `out:` on the group it starts (warning);
+  - a later step that needed what it would have made (error, as for any missing name);
+  - `async:` on a call to anything else (error).
+- `effect:` no longer means anything on a group call (warning).
+- A called group's steps are numbered under the caller (3.1, 3.2), wherever the group sits and whether the call waits or not. A group called by two steps is a warning.
+- Old numbered links still resolve, by the step's place in the file.
+- On the diagram, lines are unchanged and sync has no mark. Async shows an amber **⇢ ASYNC** pill on the group and an async icon in the calling step's top-right corner. The design was agreed on a mock-up first.
+- The cards say "waits for" or "starts … and goes on at once". The brief asks one `async` question per async call, and flags `async-no-failure-path` when the group's steps say nothing about failing.
+- Tests: `tests/unit/async-calls.test.ts`.

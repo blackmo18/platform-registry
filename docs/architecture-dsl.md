@@ -244,7 +244,32 @@ By default, steps run top to bottom in the order written, and a feature without 
 
 **A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
 
-A call can say nothing comes back with any `effect:` but `read`, such as `effect: publish`, like a publish to a queue: the caller goes on, and the group's `out` is not added to what it has.
+**Calling a group: sync or async.** A call to a group waits for it by default (sync): the group runs, hands its `out` back, and the calling step goes on with it. Write `async: true` on the call to start the group and go on at once, without waiting. Then nothing comes back.
+
+```yaml
+# sync (the default): 3 waits for StudentRecord
+- id: add-school-details
+  out: [StudentRecord]
+  calls:
+    - to: get-additional-data
+      sends: "{ request }"
+      gets: StudentRecord
+
+# async: 3 starts the group and goes on; nothing comes back
+- id: add-school-details
+  calls:
+    - to: get-additional-data
+      async: true
+      sends: "{ request }"        # no gets:, and the group has no out:
+```
+
+- An async call has no `gets:` (error), and the group it starts has no `out:` (warning): nobody would receive it.
+- A later step that takes in a name only the async group makes doesn't get it, and `check` reports it like any missing name (error). Call the group without `async`, or make the name another way.
+- `async:` is only for a call to a group of the same process (error elsewhere). To hand work to another service without waiting, publish a message and handle it in its own feature: that gives retries, a dead-letter queue and its own failure handling. Use an async group for work inside one process whose result nobody needs, and say in its steps' `rules` or `gets` what happens when it fails. The brief asks for that when they don't.
+- `effect:` doesn't apply to a call to a group (warning). It used to stop the group's `out` from coming back; write `async: true` for that now.
+- **On the diagram:** lines look the same either way. Sync has no mark. Async shows an amber **⇢ ASYNC** pill on the group and an async icon in the calling step's top-right corner. The step's `in → out` reads `ValidRequest → nothing back`, and both details boxes say it: "Starts Get Additional Data in the background and goes on at once: nothing comes back from it."
+
+**Step numbers follow who runs what, not where a step sits in the file.** Steps on the main path (alone, or in a group no step calls) count 1, 2, 3… in file order. The steps of a called group go under the step that calls it: 3.1, 3.2, whether the call waits or not and wherever the group sits in the file. Calls nest on (3.2.1). A group called by more than one step has no single place, so `check` warns and numbers it under its first caller. Links to a step use its id (`#process:<id>`); old `#process_<n>_<id>` links still work.
 
 ```yaml
 processes:
@@ -273,7 +298,7 @@ processes:
     out: [StudentRecord]
     calls:
       - to: get-additional-data         # a group of this process: it runs, then this step goes on
-        gets: StudentRecord
+        gets: StudentRecord             #   (async: true would start it and go on, with nothing back)
   - group: Get Additional Data
     id: get-additional-data
     in:  [ValidRequest]                 # what its steps start from: what the calling step has
@@ -305,10 +330,10 @@ processes:
 
 **What the app and the brief work out from `in` and `out`.** For each name a step or group takes in, who makes it: the entry, an earlier step, or the group's own `in`. Nothing is written for it.
 
-- A group's details box says **How it works**: who calls it and with what, what each step makes from what, and which step its result comes from. Its rows read `Takes in: ValidRequest → used by 4. Resolve school and 5. Build record` and `Hands on: StudentRecord ← 5. Build record`.
-- A step's box says what it needs from whom (`Needs ValidRequest from the group's in and School from 4. Resolve school`), and when it only runs after a step without using anything it makes. That tells a real dependency from order alone.
+- A group's details box says **How it works**: who calls it (or starts it, for an async call) and with what, what each step makes from what, and which step its result comes from. Its rows read `Takes in: ValidRequest → used by 3.1 Resolve school and 3.2 Build record` and `Hands on: StudentRecord ← 3.2 Build record`.
+- A step's box says what it needs from whom (`Needs ValidRequest from the group's in and School from 3.1 Resolve school`), when it only runs after a step without using anything it makes, and for each group it calls whether it waits for it or starts it and goes on. That tells a real dependency from order alone.
 - A written `next:` link without `pass:` shows, when lit, the names its receiver gets from its sender.
-- The brief lists the same under **Data flow**, and asks one `dependency` question per name a step gets from an earlier step.
+- The brief lists the same under **Data flow**, and asks one `dependency` question per name a step gets from an earlier step, and one `async` question per async call.
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
 | `to` | link | A step id in this feature. To start a group, call it from a step: `calls: - to: <group id>`. |
 | `when` | link | The condition, in words. Always shown on the line. |
@@ -318,7 +343,7 @@ processes:
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
-**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, and the step that starts it an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
 #### Final groups and exporting them to a function
 
@@ -517,7 +542,10 @@ Errors stop the build. Warnings are listed but do not stop it.
 - An `out` that nothing after it takes in (warning). The last step's result is the reply, so it is fine.
 - A group's `next:` may only be `end` (error).
 - A step in a group that some step calls may not link out of the group: it returns to the caller (error).
-- A call to a group with an `effect:` other than `read` while the group has an `out`: nothing comes back (warning).
+- A call to a group with `async: true` and a `gets:` (error), or to a group that has an `out:` (warning): nothing comes back.
+- `async: true` on a call to anything but a group of the process (error).
+- `effect:` on a call to a group: it doesn't apply there (warning).
+- A group called by more than one step (warning): its steps have no single number. Call it from one step, or export it as a function.
 - No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
 
 **Entries and contracts**
@@ -557,7 +585,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 4. **Say what a call to another service or outside system does there.** `effect: create`, `update` or `delete` when it changes something (it is then listed in Side effects), `effect: read` when it only looks, even over a POST, such as a token introspection. Elsewhere write `effect:` only to correct a wrong guess.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
-7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you.
+7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you, and a called group's steps are numbered under their caller (3.1, 3.2).
 8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
@@ -733,7 +761,8 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
+| `processes[].calls[].async` |  | boolean |  | Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -788,7 +817,8 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). On a call to a group, any value but read means nothing comes back. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
+| `processes[].calls[].async` |  | boolean |  | Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |

@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Writing architecture files
 
-Before writing or changing anything under `architecture/`, read `docs/architecture-dsl.md` and follow its rules and conventions. Run `npm run check` afterwards; it must report 0 errors and 0 warnings. Never write an Emits box or input and output fields into a feature: Emits is worked out from the calls, and fields come from the contract.
+Before writing or changing anything under `architecture/`, read `docs/architecture-dsl.md` and follow its rules and conventions. Run `npm run check` afterwards; it must report 0 errors and 0 warnings. Never write an Emits box or input and output fields into a feature: Emits is worked out from the calls, and fields come from the contract. A call to a group waits for it unless it says `async: true` (start it and go on, nothing comes back); never use `effect:` on a group call to stop its `out` coming back. Step numbers are worked out (a called group's steps are 3.1, 3.2 under their caller): don't number labels or group names.
 
 After changing a schema in `src/core/model/schemas.ts` or an entry kind, run `npm run schema` and `npm run docs`.
 
