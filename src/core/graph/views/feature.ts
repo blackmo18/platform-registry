@@ -177,6 +177,8 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     if (t.kind === "function") return "runs";
     return callVerb(c, st, t, consumed);
   };
+  /** What a call gets back; for an async call, what it answers while nobody waits. */
+  const gotBack = (c: Call) => (c.async && c.gets ? `not waited for: ${c.gets}` : c.gets ?? "");
   const keyOf = (c: Call) => nodeId.uses(c.to ?? `missing:${c.ref}`);
   const users = new Map<string, { st: Step; c: Call; t: Entity | null }[]>();
   for (const st of f.steps)
@@ -210,7 +212,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           rows: [["Target", c.to ?? c.ref], ...(own.rows ?? []).slice(0, 3)] as [string, string][],
           table: {
             title: "Calls", head: ["Step", "Does", "Sends", "Gets back"],
-            rows: list.map((u) => [String(u.st.number), verbOf(u.st, u.c, u.t), u.c.sends ?? "", u.c.gets ?? ""]),
+            rows: list.map((u) => [String(u.st.number), verbOf(u.st, u.c, u.t), u.c.sends ?? "", gotBack(u.c)]),
           },
           action: t ? { label: `Open ${t.name}`, href: urlOf(t.address) } : undefined,
         },
@@ -241,7 +243,11 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass ?? carried(l), ...(l.implicit ? { implicit: true } : {}) }));
   /** What a step or group publishes or writes: its own calls, and the groups it calls. */
   const emitsFor = (n: FlowNode) => emitsOf(groupById.has(n.id) ? f.steps.filter((st) => st.group === n.id) : f.steps.filter((st) => st.id === n.id), entry, m.entities, f.steps);
-  const ctx = { steps: f.steps, groups: f.groups, flow: f.flow, dataflow: f.dataflow, nameOf };
+  const callTo = (st: Step, c: Call) => {
+    const t = c.to ? m.entities[c.to] ?? null : null;
+    return { verb: verbOf(st, c, t), name: t?.name ?? c.ref };
+  };
+  const ctx = { steps: f.steps, groups: f.groups, flow: f.flow, dataflow: f.dataflow, nameOf, callTo };
   const textOf = (n: FlowNode): FlowText => (groupById.has(n.id) ? groupFlowText(ctx, groupById.get(n.id)!) : stepFlowText(ctx, n as Step));
   const flowRows = (n: FlowNode): [string, string][] => [
     ["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"],
@@ -299,7 +305,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       id: g.id, boxId,
       data: {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || undefined,
-        final: g.final ? "final" : undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
+        final: g.final ? "final" : undefined, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
           variant: "branch", tag: "Group", title: g.title, description: note, how: textOf(g).how, source: `architecture/${f.source.file}:${g.line}`,
           rows: [["Group id", g.id], ["Steps", g.steps.map((s) => nameOf(s)).join(", ")], ...flowRows(g), ...finalRows(g)],
@@ -336,7 +342,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           variant: st.kind, title: numbered(st), description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
           rows: [["Step id", st.id], ...flowRows(st)],
           rules: st.rules, map: st.map,
-          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,
+          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
           links: linksOf(st.id),
         },
       } satisfies NodeData,

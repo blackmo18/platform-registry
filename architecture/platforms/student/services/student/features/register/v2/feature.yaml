@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 2.0.2
+version: 2.0.3
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -144,13 +144,16 @@ processes:
           - from: student.createdAt
             to: event.occurredAt
         calls:
-          - to: student-events
+          - async: true
+            to: student-events
             sends: student.registered { studentId, schoolId, occurredAt }
             gets: ack { partition, offset }
-          - to: notifications-topic
+          - async: true
+            to: notifications-topic
             sends: "student-changed { studentId, schoolId, change: registered }"
             gets: MessageId
-          - to: ev/registration-notice
+          - async: true
+            to: ev/registration-notice
             sends: "POST registration-notice { studentId, schoolId }"
             gets: 2xx from each subscriber
       - id: respond

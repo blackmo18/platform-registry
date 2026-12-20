@@ -244,7 +244,15 @@ By default, steps run top to bottom in the order written, and a feature without 
 
 **A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
 
-**Calling a group: sync or async.** A call to a group waits for it by default (sync): the group runs, hands its `out` back, and the calling step goes on with it. Write `async: true` on the call to start the group and go on at once, without waiting. Then nothing comes back.
+**Waiting or not: sync, async and parallel.** Whether a step waits for what it calls is an architecture decision, so it is written, never left to the code. It decides what a reply promises (a 201 after a publish nobody waited for only says the student is saved), what a failure after the database commit turns into (a 5xx for a saved student, or nothing anyone sees), how long the reply takes (the slowest call, or only the ones waited for), and which tests to write. There are three ways to write it:
+
+| Written | Who waits | Is `gets:` received? |
+|---|---|---|
+| a plain call | the step waits for it | yes |
+| `async: true` on a call | nobody: the step starts it and goes on | to a group: no, and `gets:` is an error. To anything else: no, `gets:` only says what the target answers |
+| a call to a group with `parallel: true` | the step waits for all of the group's steps, which run side by side | yes, the group's `out` |
+
+`async: true` on the call that starts a parallel group runs its steps side by side and nobody waits for any of them.
 
 ```yaml
 # sync (the default): 3 waits for StudentRecord
@@ -255,19 +263,46 @@ By default, steps run top to bottom in the order written, and a feature without 
       sends: "{ request }"
       gets: StudentRecord
 
-# async: 3 starts the group and goes on; nothing comes back
+# async on a group: 3 starts it and goes on; nothing comes back
 - id: add-school-details
   calls:
     - to: get-additional-data
       async: true
       sends: "{ request }"        # no gets:, and the group has no out:
+
+# async on any other call: 5 publishes and goes on; Respond doesn't wait for the broker
+- id: publish-event
+  calls:
+    - to: student-events
+      async: true
+      sends: student.registered { studentId, schoolId, occurredAt }
+      gets: ack { partition, offset }   # what it answers; nobody waits for it
+
+# parallel: a group whose steps run side by side; it is done when all have finished
+- group: Publish events
+  id: publish-events
+  parallel: true
+  in: [SavedStudent]
+  steps:
+    - id: to-student-events
+      in: [SavedStudent]
+      calls: [{ to: student-events, gets: "ack { partition, offset }" }]
+    - id: to-notifications
+      in: [SavedStudent]
+      calls: [{ to: notifications-topic, gets: MessageId }]
 ```
 
-- An async call has no `gets:` (error), and the group it starts has no `out:` (warning): nobody would receive it.
-- A later step that takes in a name only the async group makes doesn't get it, and `check` reports it like any missing name (error). Call the group without `async`, or make the name another way.
-- `async:` is only for a call to a group of the same process (error elsewhere). To hand work to another service without waiting, publish a message and handle it in its own feature: that gives retries, a dead-letter queue and its own failure handling. Use an async group for work inside one process whose result nobody needs, and say in its steps' `rules` or `gets` what happens when it fails. The brief asks for that when they don't.
+- `async: true` goes on a call, any call. Written on a step it is an unknown key (error), with a hint to put it on the call.
+- An async call to a group has no `gets:` (error), and the group it starts has no `out:` (warning): nobody would receive it. A later step that takes in a name only the async group makes doesn't get it (error, like any missing name).
+- An async call to anything else may keep its `gets:`: it says what the target answers, and the details box shows it as "not waited for". Its `effect:` and the feature's Side effects work as for any call.
+- `parallel: true` goes only on a group: a group is a function, and a parallel group is a function that runs its steps side by side. Written on a step it is an unknown key (error), with a hint to use a group.
+- Parallel is not async. The steps start together, and the group still waits for all of them (a join) before its caller goes on. Each step starts with the group's `in`, so none can take in what a sibling makes (error, like any missing name), and none says `next:` (error: there is no order inside). The group's `out` names the step each result comes from, as for any group.
+- A parallel group with one step (nothing runs side by side), or whose every call says `async: true` (nothing is waited for), is a warning. For the second, drop `parallel:` and call the group with `async: true`.
+- An `async: true` call inside a step of a parallel group is not waited for, even by its step: the group can finish while it still runs.
+- `npm run export` refuses a parallel group for now: a function's process has no parallel yet, so its steps would run one after another.
+- Nobody waits for an async call, so a failure there goes unseen unless the design says what happens. Say it in the step's `rules`, `does` or the call's `gets` (retried from an outbox, logged, alerted, sent to a dead-letter queue). The brief asks for that when they don't. To hand work to another service with retries and its own failure handling, publish a message and handle it in its own feature.
 - `effect:` doesn't apply to a call to a group (warning). It used to stop the group's `out` from coming back; write `async: true` for that now.
-- **On the diagram:** lines look the same either way. Sync has no mark. Async shows an amber **⇢ ASYNC** pill on the group and an async icon in the calling step's top-right corner. The step's `in → out` reads `ValidRequest → nothing back`, and both details boxes say it: "Starts Get Additional Data in the background and goes on at once: nothing comes back from it."
+- **On the diagram:** lines look the same in every case, and sync has no mark. A group started with async shows an amber **⇢ ASYNC** pill. A step with any async call shows an async icon in its top-right corner, and its details say "Starts Get Additional Data in the background…" or "Publishes to student-events without waiting (it answers ack { partition, offset }, but nobody waits for it)". A parallel group shows a teal **PARALLEL** pill with a fork icon (two arrows leaving one bar), and its steps keep their numbers (5.1, 5.2) though they have no order between them: the pill says so, and each step's details say "Runs side by side with …".
 
 **Step numbers follow who runs what, not where a step sits in the file.** Steps on the main path (alone, or in a group no step calls) count 1, 2, 3… in file order. The steps of a called group go under the step that calls it: 3.1, 3.2, whether the call waits or not and wherever the group sits in the file. Calls nest on (3.2.1). A group called by more than one step has no single place, so `check` warns and numbers it under its first caller. Links to a step use its id (`#process:<id>`); old `#process_<n>_<id>` links still work.
 
@@ -343,7 +378,7 @@ processes:
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
-**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, and the step that starts it an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, a parallel group **PARALLEL** with a fork icon, and a step with any async call an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
 #### Final groups and exporting them to a function
 
@@ -543,7 +578,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A group's `next:` may only be `end` (error).
 - A step in a group that some step calls may not link out of the group: it returns to the caller (error).
 - A call to a group with `async: true` and a `gets:` (error), or to a group that has an `out:` (warning): nothing comes back.
-- `async: true` on a call to anything but a group of the process (error).
+- `async:` or `parallel:` written on a step (error): `async` goes on a call, `parallel` on a group.
+- A step of a parallel group with `next:` (error), or taking in what a sibling makes (error); a parallel group with one step, or with nothing to wait for (warning).
 - `effect:` on a call to a group: it doesn't apply there (warning).
 - A group called by more than one step (warning): its steps have no single number. Call it from one step, or export it as a function.
 - No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
@@ -762,7 +798,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
-| `processes[].calls[].async` |  | boolean |  | Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out. |
+| `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -771,6 +807,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
+| `processes[].parallel` |  | boolean |  | Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
 | `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
 
@@ -818,7 +855,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
-| `processes[].calls[].async` |  | boolean |  | Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out. |
+| `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -827,6 +864,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
+| `processes[].parallel` |  | boolean |  | Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
 | `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
 | `final` |  | object |  | Settled: not to be changed for a while. Written by npm run export or npm run freeze |

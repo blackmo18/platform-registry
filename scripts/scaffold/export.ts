@@ -67,6 +67,9 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
     throw new ScaffoldError(`${feature.name} has no group "${o.group}". Its groups: ${feature.groups.map((g) => g.id).join(", ") || "none"}.`);
   if (!group.final)
     throw new ScaffoldError(`Group "${group.title}" is not final. Add \`final: true\` to it in architecture/${feature.source.file} when it is settled, then export it.`);
+  // A function's process runs its steps in order: exporting would quietly drop "side by side".
+  if (group.parallel)
+    throw new ScaffoldError(`Group "${group.title}" is parallel, and a function's process has no parallel yet, so its steps would run one after another. Keep it as a group for now.`);
   // A function returns to whoever calls it: it cannot be the step that answers the feature's own caller.
   const replies = feature.steps.filter((st) => st.group === group.id && st.kind === "response");
   if (replies.length)

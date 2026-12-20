@@ -35,7 +35,7 @@ export interface Brief {
   diagnostics: Diagnostic[];
 }
 
-export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "async" | "delivery";
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "async" | "parallel" | "delivery";
 /** Words that say what happens on failure, in a rule or a call's gets. */
 const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
 
@@ -182,6 +182,17 @@ export function featureBrief(m: Model, address: Address): Brief {
       const said = inside.some((x) => x.rules.some((r) => FAILURE.test(r)) || x.calls.some((y) => FAILURE.test(y.gets ?? "")));
       if (!said) gaps.push({ kind: "async-no-failure-path", text: `${g.title} is started with async: true, and none of its steps says what happens when it fails. Nobody waits for it, so say how a failure is retried, logged or noticed.`, at: `#process:${st.id}` });
     }
+  // A call to anything else with async: true: the step has gone on, so a failure there is nobody's unless written.
+  for (const st of f.steps)
+    for (const c of st.calls.filter((x) => x.async && !x.group)) {
+      const name = (c.to && m.entities[c.to]?.name) || c.ref;
+      scenarios.push({ kind: "async", text: `${nodeName(st.id)} sends to ${name} without waiting: cover what happens when it fails, since ${nodeName(st.id)} has already gone on (retries, outbox, who notices).`, at: st.id });
+      const said = FAILURE.test([...st.rules, st.does ?? "", c.gets ?? ""].join("\n"));
+      if (!said) gaps.push({ kind: "async-no-failure-path", text: `${nodeName(st.id)} sends to ${name} with async: true, and nothing says what happens when that fails. Nobody waits for it, so say how a failure is retried, logged or noticed.`, at: `#process:${st.id}` });
+    }
+  // A parallel group: some of its steps can fail while the others succeed.
+  for (const g of f.groups.filter((x) => x.parallel))
+    scenarios.push({ kind: "parallel", text: `${g.title} runs ${g.steps.length} steps side by side: cover one failing while the others succeed, and what the group does then.`, at: g.id });
   for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
   if (f.entry.repeats && !outcome.some(([k]) => /idempot/i.test(k)))
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });

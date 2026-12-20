@@ -99,6 +99,12 @@ export function Lane({ id, data }: NodeProps<LaneNode>) {
         <div className="lh" title={data.label}>{data.label}</div>
         {data.reach && <span className={cx("reach", data.reach)} title={REACH[data.reach][1]}>{REACH[data.reach][0]}</span>}
         {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
+        {data.parallel && (
+          <span className="par" title="Parallel: its steps run side by side, and the group is done when all have finished">
+            <svg viewBox="0 0 16 12" width="16" height="12" role="img" aria-label="Parallel: steps run side by side"><path d="M2 1v10 M2 3h10 M10 1l2 2-2 2 M2 9h10 M10 7l2 2-2 2" /></svg>
+            parallel
+          </span>
+        )}
         {data.async && <span className="asy" title="Async: the step that starts it goes on without waiting, and nothing comes back">⇢ async</span>}
         {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
         {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
