@@ -230,6 +230,12 @@ th{color:var(--mute);font-weight:600}
 /* Level chip: global → platform → service → private, from widest to narrowest reach. */
 .lhr{display:flex;align-items:center;gap:8px;min-width:0}
 .lhr .reach{margin-left:auto}
+.lhr.lpr{flex-wrap:wrap;gap:6px;margin-top:4px}
+.lhr.lpr .reach{margin-left:0}
+/* A step box drawn at the height the layout gave it: the title shows the lines the layout planned for (--title-lines) and never pushes the box into the next. */
+.react-flow__node.fixed>.bx{height:100%}
+.react-flow__node.fixed .lh{white-space:normal;line-height:20px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--title-lines,1);line-clamp:var(--title-lines,1);overflow:hidden}
+.react-flow__node.fixed .bt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--title-lines,2);line-clamp:var(--title-lines,2);overflow:hidden}
 .emt,.ends{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;line-height:15px;border:1.2px solid currentColor}
 .emt{color:var(--c-event)}
 .ends{color:var(--mute);text-transform:uppercase;letter-spacing:.02em}
