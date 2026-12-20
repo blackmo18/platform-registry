@@ -231,3 +231,14 @@ Open:
 - On the diagram, lines are unchanged and sync has no mark. Async shows an amber **⇢ ASYNC** pill on the group and an async icon in the calling step's top-right corner. The design was agreed on a mock-up first.
 - The cards say "waits for" or "starts … and goes on at once". The brief asks one `async` question per async call, and flags `async-no-failure-path` when the group's steps say nothing about failing.
 - Tests: `tests/unit/async-calls.test.ts`.
+
+### 9.1 Async on any call, and parallel groups (2026-12-20)
+
+**Found while writing register v2's "Publish event".** The step sends to three channels and should not block on each, but `async:` was only allowed on a call to a group. Whether the reply waits for those publishes decides what a 201 promises, what a failure after the commit becomes, latency and the tests, so it must be written.
+
+**Fixed.**
+- `async: true` goes on any call. To a group nothing comes back; to anything else `gets:` stays as what the target answers, shown as "not waited for".
+- `parallel: true` goes only on a group: its steps run side by side, each with the group's `in`, and the group waits for all of them. No `next:` inside, no step uses a sibling's result (errors). One step, or nothing to wait for, warns. `npm run export` refuses a parallel group for now.
+- `async:` or `parallel:` written on a step is an error with a hint saying where it goes.
+- Diagram: a teal **PARALLEL** pill with a fork icon on a parallel group; the async corner icon on any step with an async call. The brief asks an `async` question and flags `async-no-failure-path` per async call, and asks a `parallel` question per parallel group.
+- Register v2's three publishes are async; the brief now asks how a failed publish is noticed.
