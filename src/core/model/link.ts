@@ -491,10 +491,19 @@ export function link(files: ParsedFile[]): Model {
       const path = ["processes", i];
       groupSteps.set(gid, entry.steps);
       groups.push({
-        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false,
+        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false, parallel: entry.parallel || undefined,
         next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
       });
+      if (entry.parallel) {
+        // Side by side: no order inside, so no links inside, and something to wait for.
+        if (entry.steps.length < 2) report({ ...src(f, [...path, "parallel"]), severity: "warning", group: "Consistency", message: `Group "${gid}" is parallel but has one step, so nothing runs side by side.`, hint: "Remove parallel:, or add the steps that run next to it." });
+        entry.steps.forEach((st, k) => {
+          if (st.next !== undefined) report({ ...src(f, [...path, "steps", k, "next"]), message: `Step "${st.id}" is in parallel group "${gid}", whose steps run side by side, but it says next:.`, hint: "Steps of a parallel group have no order. Write links on the step that calls the group, or take the step out of the group." });
+        });
+        if (entry.steps.every((st) => st.calls?.length && st.calls.every((c) => c.async)))
+          report({ ...src(f, [...path, "parallel"]), severity: "warning", group: "Consistency", message: `Group "${gid}" is parallel, but every call in it says async: true, so nothing in it is waited for.`, hint: "Drop parallel: and the calls' async:, and call the group with async: true instead." });
+      }
       return entry.steps.map((st, k) => ({ st, group: gid, path: ["processes", i, "steps", k] }));
     });
     const stepIds = new Set<string>();
@@ -515,7 +524,6 @@ export function link(files: ParsedFile[]): Model {
           if (c.effect) report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls group "${c.to}" with effect: ${c.effect}, which a call to a group doesn't use.`, hint: "Remove effect:. To start the group without waiting for it, write async: true." });
           return { id, ref: c.to, to: null, group: c.to, sends: c.sends, gets: c.gets, async: c.async || undefined, line: at.line };
         }
-        if (c.async) report({ ...src(f, [...path, "calls", j, "async"]), message: `Step "${st.id}" calls ${c.to} with async: true, which is only for a call to a group of this ${what}.`, hint: "Remove async:. To hand work on without waiting across services, publish a message and handle it in its own feature." });
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
@@ -530,7 +538,7 @@ export function link(files: ParsedFile[]): Model {
             hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${c.sends ? ` "${c.sends}" looks like ${guess}.` : ""}`,
           });
         }
-        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, missing: r.missing, line: at.line };
+        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, async: c.async || undefined, missing: r.missing, line: at.line };
       });
       return {
         id: st.id, number: String(i + 1), position: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),

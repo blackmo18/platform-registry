@@ -76,7 +76,7 @@ const call = z.strictObject({
   sends: z.string().optional().describe("What goes out: a query, request or message, in a line"),
   gets: z.string().optional().describe("What comes back, including failures"),
   effect: z.enum(["create", "update", "delete", "publish", "read"], { error: "effect is one of create, update, delete, publish or read (write and call were replaced: say what the call changes there)" }).optional().describe("What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead."),
-  async: z.boolean().optional().describe("Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out."),
+  async: z.boolean().optional().describe("Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for."),
 });
 
 const duration = z.string().regex(/^\d+(?:ms|s|m|h|d)$/, "must be a number and a unit: 500ms, 30s, 15m, 2h or 1d");
@@ -130,6 +130,7 @@ const stepGroup = z.strictObject({
     .describe("What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged"),
   next: z.literal("end", { error: "a group can't link to a step or group: put next: on the step inside it that hands on. A group may only say next: end" }).optional().describe("Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on"),
   final: z.boolean().optional().describe("Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export"),
+  parallel: z.boolean().optional().describe("Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this"),
   steps: z.array(step).min(1, "a group needs at least one step").describe("The steps drawn in this box"),
 }).describe("A named group of steps, drawn in one box");
 

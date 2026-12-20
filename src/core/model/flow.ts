@@ -62,6 +62,8 @@ export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] 
   });
   for (const g of groups) {
     // Inside a group: each step flows to the next one; the last one hands back to the group.
+    // A parallel group's steps run side by side, so none flows to another.
+    if (g.parallel) continue;
     g.steps.forEach((sid, k) => {
       const st = steps.find((s) => s.id === sid)!;
       if (!written(st) && g.steps[k + 1]) links.push({ from: sid, to: g.steps[k + 1], implicit: true });
@@ -146,6 +148,11 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
   const edges: { from: string; to: string; pass?: string[]; link?: Link; call?: boolean }[] = [];
   for (const l of links) edges.push({ from: groupOf.has(l.from) ? exit(l.from) : l.from, to: l.to, pass: l.implicit ? undefined : l.pass, link: l, call: l.call !== undefined });
   for (const g of groups) {
+    // A parallel group starts every step with its parameters, and is done when all are.
+    if (g.parallel) {
+      for (const sid of g.steps) edges.push({ from: g.id, to: sid, pass: g.in.names }, { from: sid, to: exit(g.id) });
+      continue;
+    }
     // A group with in: hands its first step only its parameters.
     if (g.steps.length) edges.push({ from: g.id, to: g.steps[0], pass: g.in.names });
     const last = steps.find((s) => s.id === g.steps.at(-1));
@@ -234,6 +241,11 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
       const before = availIn.get(g.id);
       return before === undefined ? undefined : join(before, g.out.names);
     }
+    // A parallel group without out: has what was there before it, plus what each of its steps made.
+    if (g?.parallel) {
+      const before = availIn.get(g.id);
+      return before === undefined ? undefined : g.steps.reduce((acc: Avail, sid) => join(acc, outs(sid)), before);
+    }
     const a = availIn.get(id);
     return a === undefined ? undefined : join(a, outs(id));
   };
@@ -278,7 +290,7 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
       const made = nodes.get(from)!.out;
       if (made.names && !made.names.includes(name))
         report({ ...spot, message: `group "${id}" returns ${name} from step "${from}", which does not put it out.`, hint: `"${from}" puts out: ${made.names.join(", ") || "nothing"}. Add ${name} to its out:, or name another step.` });
-      else if (skips(g!.id, exit(g!.id), from))
+      else if (!g!.parallel && skips(g!.id, exit(g!.id), from))
         report({ ...spot, message: `group "${id}" returns ${name} from step "${from}", but a path through the group skips that step.`, hint: `On that path nothing makes ${name}. Make every path through the group run "${from}", or put ${name} out on the other path too and return it from a step both paths run.` });
     }
   }

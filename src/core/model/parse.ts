@@ -11,6 +11,12 @@ import { parseYamlLocated, positionOf } from "./positions";
 import { RegistrySchema, RENAMED_KEYS, SCHEMAS, type FileKind, type RegistryDoc } from "./schemas";
 import type { Diagnostic } from "./types";
 
+/** Keys that belong elsewhere than on a step: where to write them instead. */
+const STEP_KEY_HINT: Record<string, string> = {
+  parallel: "Only a group can run its steps side by side: put the steps in a group with parallel: true.",
+  async: "async goes on a call: on the call that starts this group, or on a call inside the step.",
+};
+
 /** The result of reading one file. Cached per file, so only changed files are parsed again. */
 export type ParsedFile =
   | { role: "entity"; file: string; kind: FileKind; address: Address; major?: number; doc: Record<string, unknown> | null; positions: Record<string, [number, number]>; diagnostics: Diagnostic[] }
@@ -87,7 +93,8 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
           const [l, c] = pos([...path, key]);
           const renamed = path.length === 0 ? RENAMED_KEYS[kind]?.[key] : undefined;
           const guess = path.length === 0 ? closest(key, known) : undefined;
-          diagnostics.push(invalid(file, l, c, `Unknown key "${[...path, key].join(".")}".`, renamed ?? (guess ? `Did you mean "${guess}"?` : `Allowed keys here are defined by the ${kind} schema.`)));
+          const onStep = path.includes("processes") && STEP_KEY_HINT[key];
+          diagnostics.push(invalid(file, l, c, `Unknown key "${[...path, key].join(".")}".`, renamed ?? (guess ? `Did you mean "${guess}"?` : onStep || `Allowed keys here are defined by the ${kind} schema.`)));
         }
         continue;
       }

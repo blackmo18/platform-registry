@@ -312,7 +312,7 @@
                       ]
                     },
                     "async": {
-                      "description": "Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out.",
+                      "description": "Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for.",
                       "type": "boolean"
                     }
                   },
@@ -391,6 +391,10 @@
               },
               "final": {
                 "description": "Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export",
+                "type": "boolean"
+              },
+              "parallel": {
+                "description": "Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this",
                 "type": "boolean"
               },
               "steps": {
@@ -564,7 +568,7 @@
                             ]
                           },
                           "async": {
-                            "description": "Only on a call to a group of this process: true starts the group and goes on without waiting, so nothing comes back (no gets:, and the group has no out:). Leave it out for the usual call, which waits for the group's out.",
+                            "description": "Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for.",
                             "type": "boolean"
                           }
                         },

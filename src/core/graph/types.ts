@@ -62,6 +62,8 @@ export type NodeData = {
   final?: "final" | "changed";
   /** A group a step starts with `async: true` (pill), or a step that starts one (corner icon). */
   async?: boolean;
+  /** A group whose steps run side by side. */
+  parallel?: boolean;
   /** A group with the same content as a service function of its id: the function's name. */
   swap?: string;
   info: Info;

@@ -72,6 +72,12 @@ describe("export a final group to a function", () => {
     expect(existsSync(path.join(dir, FN_FILE))).toBe(false);
   });
 
+  it("refuses a parallel group: a function's process has no parallel yet", async () => {
+    await replaceIn(dir, REGISTER, "    id: get-additional-data\n    final: true\n", "    id: get-additional-data\n    final: true\n    parallel: true\n");
+    await expect(exportGroup({ feature: FEATURE, group: GROUP, root: dir })).rejects.toThrow(/is parallel, and a function's process has no parallel yet/);
+    expect(existsSync(path.join(dir, FN_FILE))).toBe(false);
+  });
+
   it("refuses a group with a response step: a function cannot reply to the feature's caller", async () => {
     await replaceIn(dir, REGISTER, "    id: persistence-and-response\n", "    id: persistence-and-response\n    final: true\n");
     await expect(exportGroup({ feature: FEATURE, group: "persistence-and-response", root: dir })).rejects.toThrow(/has a response step \(respond\)/);

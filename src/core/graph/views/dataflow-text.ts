@@ -1,4 +1,4 @@
-import type { DataFlow, Group, Link, Step } from "@/core/model/types";
+import type { Call, DataFlow, Group, Link, Step } from "@/core/model/types";
 
 /**
  * Short sentences on how data moves through a group or a step, for the details box and the brief.
@@ -20,7 +20,13 @@ interface Ctx {
   dataflow: DataFlow;
   /** "4. Resolve school", or a group's title. */
   nameOf: (id: string) => string;
+  /** A call to anything but a group: what it does there and to whom, e.g. { verb: "publish", name: "Student events" }. */
+  callTo?: (st: Step, c: Call) => { verb: string; name: string };
 }
+
+/** "Publishes to Student events", from a call's verb and its target. */
+const DOES: Record<string, string> = { publish: "Publishes to", read: "Reads from", create: "Creates in", update: "Updates", delete: "Deletes from", runs: "Runs", receive: "Calls", call: "Calls" };
+const doing = (verb: string, name: string) => `${DOES[verb] ?? "Calls"} ${name}`;
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
@@ -65,6 +71,7 @@ export function groupFlowText(c: Ctx, g: Group): FlowText {
   const outs = Object.entries(g.sources);
   if (outs.length) parts.push(`It returns ${list(outs.map(([name, s]) => (s === "in" ? `${name} as it came in` : `${name} from ${c.nameOf(s)}`)))}.`);
   if (started) parts.push(`Nothing comes back: ${list(callers)} has already gone on, so a failure here is not seen there.`);
+  if (g.parallel) parts.push(`Its ${g.steps.length} steps run side by side${ins.length ? `, each with ${list(ins)}` : ""}; the group is done when all have finished.`);
   // Who uses each parameter of the group.
   const users = (name: string) => g.steps.filter((s) => c.dataflow.needs[s]?.[name]?.includes(`in:${g.id}`)).map(c.nameOf);
   return {
@@ -88,10 +95,18 @@ export function stepFlowText(c: Ctx, st: Step): FlowText {
   const before = c.flow.filter((l) => l.to === st.id && l.call === undefined && c.steps.some((s) => s.id === l.from) && !sources.has(l.from));
   for (const l of before)
     parts.push(l.when ? `Runs after ${c.nameOf(l.from)} when ${l.when}.` : `Runs after ${c.nameOf(l.from)}, but uses nothing it makes.`);
-  // The groups it calls: waited for, or started and left to run.
+  if (g?.parallel) {
+    const others = g.steps.filter((s) => s !== st.id).map(c.nameOf);
+    if (others.length) parts.push(`Runs side by side with ${list(others)}, so it uses nothing they make.`);
+  }
+  // What it calls: waited for, or started and left to run.
   for (const call of st.calls) {
     const cg = call.group ? c.groups.find((x) => x.id === call.group) : undefined;
-    if (!cg) continue;
+    if (!cg) {
+      const t = call.async && c.callTo?.(st, call);
+      if (t) parts.push(`${doing(t.verb, t.name)} without waiting${call.gets ? ` (it answers ${call.gets}, but nobody waits for it)` : ""}.`);
+      continue;
+    }
     const back = cg.out.names ?? [];
     parts.push(call.async ? `Starts ${cg.title} in the background and goes on at once: nothing comes back from it.` : `Calls ${cg.title} and waits for it${back.length ? ` to hand back ${list(back)}` : ""}.`);
   }

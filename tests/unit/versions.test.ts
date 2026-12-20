@@ -192,7 +192,7 @@ describe("versions", () => {
     const m = await loadVariant(async () => {});
     const md = briefMarkdown(featureBrief(m, "student/student/register@v1"));
     expect(md).toMatch(/- Status: deprecated until 2027-06-30/);
-    expect(md).toMatch(/`student\/student\/register` 2\.0\.2 default/);
+    expect(md).toMatch(/`student\/student\/register` 2\.0\.3 default/);
     expect(md).toMatch(/- Default line named in: `architecture\/platforms\/student\/services\/student\/service\.yaml → features\.register`/);
     const pinned = await loadVariant((dir) => replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v1\n"));
     expect(featureBrief(pinned, "student/student/register@v1").gaps.map((g) => g.kind)).toContain("deprecated-has-callers");
