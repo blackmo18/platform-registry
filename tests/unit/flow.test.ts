@@ -132,10 +132,10 @@ describe("process flow", () => {
     expect(ofFile(m, REGISTER).some((d) => d.severity === "error" && d.message.includes("emits"))).toBe(true);
   });
 
-  it("hands a group's out back to the step that calls it", async () => {
+  it("hands a group's out back to the step that calls it, unless the call is async", async () => {
     // Without the return the step could not put out StudentRecord, and Persistence and Response would not get it.
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        gets: StudentRecord\n", "        gets: StudentRecord\n        effect: create\n"));
-    expect(find(m, `calls group "get-additional-data" with effect create, so nothing comes back`)).toMatchObject({ severity: "warning", file: REGISTER });
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        gets: StudentRecord\n", "        async: true\n"));
+    expect(find(m, `starts group "get-additional-data" with async: true, so nothing comes back, but the group hands on StudentRecord`)).toMatchObject({ severity: "warning", file: REGISTER });
   });
 
   it("checks what a called group takes in against what the calling step has", async () => {

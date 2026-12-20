@@ -20,6 +20,16 @@ const REACH: Record<NonNullable<NodeData["reach"]>, [string, string]> = {
 
 const colorOf = (d: NodeData) => ({ "--k": `var(${KINDS[d.variant].color})` }) as CSSProperties;
 
+/** The mark of an async call: the caller goes on without waiting. Drawn in a step's top-right corner. */
+function AsyncIcon() {
+  return (
+    <svg className="asyi" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Async: does not wait">
+      <title>Async: starts a group and goes on without waiting</title>
+      <path d="M1.5 3H14.5 M12 1 14.5 3 12 5 M3.5 5.4v.8 M3.5 8.4v.8 M3.5 11.5a1.5 1.5 0 0 0 1.5 1.5h.4 M7.6 13h1.1 M10.9 13h1.1 M12 11 14.5 13 12 15" />
+    </svg>
+  );
+}
+
 /** Every box on every diagram. What it shows depends on the data: fields, sends/gets, a fold count. */
 export function Box({ id, data }: NodeProps<BoxNode>) {
   const state = useNodeState(id);
@@ -33,6 +43,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
       <Handle type="target" position={Position.Left} id="tl" />
       <Handle type="target" position={Position.Right} id="tr" />
       <Handle type="target" position={Position.Top} id="tt" />
+      {data.async && <AsyncIcon />}
       <div className="bk">
         <KindIcon variant={data.variant} />
         {tag && <span>{tag}</span>}
@@ -88,6 +99,7 @@ export function Lane({ id, data }: NodeProps<LaneNode>) {
         <div className="lh" title={data.label}>{data.label}</div>
         {data.reach && <span className={cx("reach", data.reach)} title={REACH[data.reach][1]}>{REACH[data.reach][0]}</span>}
         {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
+        {data.async && <span className="asy" title="Async: the step that starts it goes on without waiting, and nothing comes back">⇢ async</span>}
         {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
         {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
         {data.ends && <span className="ends" title="The process stops after this group (next: end)">ends</span>}

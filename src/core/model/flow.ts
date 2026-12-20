@@ -10,7 +10,8 @@ import type { DataFlow, Diagnostic, FlowNode, Group, Link, Step } from "./types"
  *   `processes`. The last item ends the process.
  * - `next:` replaces that with its own links, or `end`.
  * - A step starts a group by calling it (`calls: - to: <group id>`), like a function: the group runs, hands
- *   its `out` back to the step, and the step goes on. A called group is not in the order of the process,
+ *   its `out` back to the step, and the step goes on. With `async: true` the step starts it and goes on at
+ *   once: nothing comes back. A called group is not in the order of the process,
  *   and nothing links out of it. A `next:` never names a group.
  * - A list of `next:` links that all have a `when` also goes on to the item after it when none applies.
  * - A group is a block, like a function. With `in:` its steps see only what it takes in (its
@@ -173,12 +174,12 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
     const s = nodes.get(id) as Step;
     return join(s.out.names ? new Set(s.out.names) : s.out.text ? "any" : new Set(), returned(s));
   };
-  /** What the groups a step calls hand back to it, unless the call says nothing comes back. */
+  /** What the groups a step calls hand back to it. An async call hands back nothing. */
   function returned(s: Step): Avail {
     let got: Avail = new Set();
     for (const call of s.calls ?? []) {
       const g = call.group ? groupOf.get(call.group) : undefined;
-      if (g && (!call.effect || call.effect === "read")) got = join(got, g.out.names ?? (g.out.text ? "any" : []));
+      if (g && !call.async) got = join(got, g.out.names ?? (g.out.text ? "any" : []));
     }
     return got;
   }
@@ -320,12 +321,12 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
     for (const name of n.out.names) if (!used.has(name)) report({ ...at(id, "out"), severity: "warning", message: `${label(id)} hands on ${name}, which nothing after it takes in.`, hint: "Add it to a later in:, or drop it from out:." });
   }
 
-  // A group called with nothing coming back (any effect but read) while it has an out: nobody gets it.
+  // A group called async while it has an out: nobody gets it.
   for (const st of steps)
     st.calls.forEach((call, j) => {
       const g = call.group ? groupOf.get(call.group) : undefined;
-      if (g?.out.names?.length && call.effect && call.effect !== "read")
-        report({ ...at(st.id, "calls", j), severity: "warning", message: `step "${st.id}" calls group "${g.id}" with effect ${call.effect}, so nothing comes back, but the group hands on ${g.out.names.join(", ")}.`, hint: "Drop effect: to get its out back, or drop the out from the group." });
+      if (g && call.async && (g.out.names?.length || g.out.text))
+        report({ ...at(st.id, "calls", j), severity: "warning", message: `step "${st.id}" starts group "${g.id}" with async: true, so nothing comes back, but the group hands on ${g.out.names?.join(", ") ?? g.out.text}.`, hint: "Remove out: from the group, or call it without async: true to wait for it." });
     });
 
   // in/out as text is a note: nothing after it can be checked. The last steps' out is the reply, so text is fine there.

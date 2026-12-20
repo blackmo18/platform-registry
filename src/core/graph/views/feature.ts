@@ -1,6 +1,7 @@
 import { lineKey, lineName } from "../../versions";
 import { callVerb, consumedBy, emitsOf } from "../../model/effects";
 import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
+import { numbered } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
@@ -227,7 +228,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const groupById = new Map(f.groups.map((g) => [g.id, g]));
   const stepById = new Map(f.steps.map((st) => [st.id, st]));
   const drawn = (id: string) => (groupById.has(id) ? boxOf(id) : nodeId.process(id));
-  const nameOf = (id: string) => groupById.get(id)?.title ?? (stepById.has(id) ? `${stepById.get(id)!.number}. ${stepById.get(id)!.label}` : id);
+  const nameOf = (id: string) => groupById.get(id)?.title ?? (stepById.has(id) ? numbered(stepById.get(id)!) : id);
   const known = (id: string) => groupById.has(id) || stepById.has(id);
   /** What a link carries when it does not say: the names its receiver gets from its sender. */
   const carried = (l: Link) => {
@@ -298,7 +299,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       id: g.id, boxId,
       data: {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || undefined,
-        final: g.final ? "final" : undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
+        final: g.final ? "final" : undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
           variant: "branch", tag: "Group", title: g.title, description: note, how: textOf(g).how, source: `architecture/${f.source.file}:${g.line}`,
           rows: [["Group id", g.id], ["Steps", g.steps.map((s) => nameOf(s)).join(", ")], ...flowRows(g), ...finalRows(g)],
@@ -310,8 +311,8 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   });
   const steps = f.steps.map((st) => {
     const sid = nodeId.process(st.id);
-    aliases[`process_${st.number}_${st.id}`] = sid;
-    aliases[`process_${st.number}_${st.id.replace(/-/g, "_")}`] = sid;
+    aliases[`process_${st.position}_${st.id}`] = sid;
+    aliases[`process_${st.position}_${st.id.replace(/-/g, "_")}`] = sid;
     // A step that uses one dependency twice draws one line, naming both verbs.
     const uses = new Map<string, string[]>();
     for (const c of st.calls) {
@@ -326,12 +327,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       group: st.group,
       data: {
         variant: st.kind,
-        label: `${st.number}. ${st.label}`,
-        sub: inOut(st),
+        label: numbered(st),
+        sub: st.calls.some((c) => c.async) && !said(st.out) ? `${said(st.in) ?? "…"} → nothing back` : inOut(st),
+        async: st.calls.some((c) => c.async) || undefined,
         emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || undefined,
         info: {
-          variant: st.kind, title: `${st.number}. ${st.label}`, description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
+          variant: st.kind, title: numbered(st), description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
           rows: [["Step id", st.id], ...flowRows(st)],
           rules: st.rules, map: st.map,
           table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,

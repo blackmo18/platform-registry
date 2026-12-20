@@ -48,9 +48,11 @@ const UNCHECKED = "Data flow not checked: its in or out is written as text.";
 export function groupFlowText(c: Ctx, g: Group): FlowText {
   if (c.dataflow.unchecked.includes(g.id) || g.steps.some((s) => c.dataflow.unchecked.includes(s))) return { how: UNCHECKED };
   const parts: string[] = [];
-  const callers = c.flow.filter((l) => l.call !== undefined && l.to === g.id).map((l) => c.nameOf(l.from));
+  const calls = c.flow.filter((l) => l.call !== undefined && l.to === g.id);
+  const callers = calls.map((l) => c.nameOf(l.from));
+  const started = calls.some((l) => c.steps.find((s) => s.id === l.from)?.calls[l.call!]?.async);
   const ins = g.in.names ?? [];
-  if (callers.length) parts.push(`Called by ${list(callers)}${ins.length ? ` with ${list(ins)}` : ""}.`);
+  if (callers.length) parts.push(`${started ? "Started" : "Called"} by ${list(callers)}${ins.length ? ` with ${list(ins)}` : ""}${started ? ", without waiting" : ""}.`);
   else if (ins.length) parts.push(`Takes ${list(needs(c, g.id))}.`);
   for (const sid of g.steps) {
     const st = c.steps.find((s) => s.id === sid);
@@ -62,6 +64,7 @@ export function groupFlowText(c: Ctx, g: Group): FlowText {
   }
   const outs = Object.entries(g.sources);
   if (outs.length) parts.push(`It returns ${list(outs.map(([name, s]) => (s === "in" ? `${name} as it came in` : `${name} from ${c.nameOf(s)}`)))}.`);
+  if (started) parts.push(`Nothing comes back: ${list(callers)} has already gone on, so a failure here is not seen there.`);
   // Who uses each parameter of the group.
   const users = (name: string) => g.steps.filter((s) => c.dataflow.needs[s]?.[name]?.includes(`in:${g.id}`)).map(c.nameOf);
   return {
@@ -85,6 +88,13 @@ export function stepFlowText(c: Ctx, st: Step): FlowText {
   const before = c.flow.filter((l) => l.to === st.id && l.call === undefined && c.steps.some((s) => s.id === l.from) && !sources.has(l.from));
   for (const l of before)
     parts.push(l.when ? `Runs after ${c.nameOf(l.from)} when ${l.when}.` : `Runs after ${c.nameOf(l.from)}, but uses nothing it makes.`);
+  // The groups it calls: waited for, or started and left to run.
+  for (const call of st.calls) {
+    const cg = call.group ? c.groups.find((x) => x.id === call.group) : undefined;
+    if (!cg) continue;
+    const back = cg.out.names ?? [];
+    parts.push(call.async ? `Starts ${cg.title} in the background and goes on at once: nothing comes back from it.` : `Calls ${cg.title} and waits for it${back.length ? ` to hand back ${list(back)}` : ""}.`);
+  }
   return {
     how: parts.join(" ") || undefined,
     takesIn: got.length ? got.map((x) => x.replace(" from ", " ← ")).join("; ") : undefined,

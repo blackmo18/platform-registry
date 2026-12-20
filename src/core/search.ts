@@ -1,6 +1,7 @@
 import { nodeId } from "./graph/ids";
 import type { Variant } from "./kinds";
 import type { Diagnostic, Model } from "./model/types";
+import { numbered } from "./model/types";
 import { levelOf } from "./graph/info";
 import { closest } from "./text";
 import { urlOf } from "./urls";
@@ -29,7 +30,7 @@ export function searchIndex(m: Model): SearchEntry[] {
       case "service": out.push({ label: e.name, sub: `Service · ${m.entities[e.platform]?.name}`, variant: "service", href: urlOf(e.address) }); break;
       case "feature":
         out.push({ label: e.name, sub: `Feature · ${m.entities[e.service]?.name}`, variant: "feature", href: urlOf(e.address) });
-        for (const st of e.steps) out.push({ label: `${st.number}. ${st.label}`, sub: `Step · ${e.name}`, variant: st.kind, href: `${urlOf(e.address)}#${nodeId.process(st.id)}` });
+        for (const st of e.steps) out.push({ label: numbered(st), sub: `Step · ${e.name}`, variant: st.kind, href: `${urlOf(e.address)}#${nodeId.process(st.id)}` });
         break;
       case "function": out.push({ label: e.name, sub: `Function · ${m.entities[e.owner]?.name}`, variant: "function", href: urlOf(e.address), essential: e.essential }); break;
       case "resource": out.push({ label: e.name, sub: `${e.type} · ${m.entities[e.platform]?.name}`, variant: e.type, href: urlOf(e.address) }); break;

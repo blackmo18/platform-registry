@@ -10,6 +10,7 @@ import { keyFunctions, platformGraph } from "./graph/views/platform";
 import { serviceGraph } from "./graph/views/service";
 import { LEGENDS, type Variant } from "./kinds";
 import type { Entity, Feature, FunctionEntity, Library, Model, Platform, Service } from "./model/types";
+import { numbered } from "./model/types";
 import { urlOf } from "./urls";
 
 /** The pages of the app. Each is one URL; the hash then selects a node on it. */
@@ -172,7 +173,7 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
           { title: `Used by (${fn.usedBy.length})`, cards: fn.usedBy.map((u) => {
             const f = m.entities[u.from] as Feature | FunctionEntity;
             const st = f.steps.find((x) => x.id === u.step);
-            return { key: `${u.from}#${u.step}`, title: f.name, sub: `${f.kind === "function" ? "fn · " : ""}step ${st?.number}. ${st?.label}`, href: `${urlOf(f.address)}#${nodeId.process(u.step)}`, info: f.kind === "function" ? functionInfo(m, f as FunctionEntity) : featureInfo(m, f as Feature) };
+            return { key: `${u.from}#${u.step}`, title: f.name, sub: `${f.kind === "function" ? "fn · " : ""}${st ? `step ${numbered(st)}` : "step"}`, href: `${urlOf(f.address)}#${nodeId.process(u.step)}`, info: f.kind === "function" ? functionInfo(m, f as FunctionEntity) : featureInfo(m, f as Feature) };
           }) },
           ...(siblings.length ? [{ title: `More from ${owner?.name}`, cards: siblings.map((x) => functionCard(m, x)) }] : []),
         ],

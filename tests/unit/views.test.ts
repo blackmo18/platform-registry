@@ -173,7 +173,7 @@ describe("views", () => {
     // Add school details calls this box, so it stays lit.
     expect(lit).toContain("process:add-school-details");
     expect(first.id).toBe("group:steps-input-validation");
-    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"], ["Steps", "4. Resolve school, 5. Build record"]]));
+    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"], ["Steps", "3.1 Resolve school, 3.2 Build record"]]));
   });
 
   it("boxes functions by level on both sides, lines ending on the function cards", () => {
@@ -271,8 +271,8 @@ describe("views", () => {
     expect(lines.map((e) => [e.source, e.label, e.quiet])).toEqual([["process:check-duplicate", "read", true], ["process:save-student", "create", true]]);
     expect(g.nodes.filter((n) => n.id.startsWith("uses:")).every((n) => !n.data.io)).toBe(true);
     const db = g.nodes.find((n) => n.id === "uses:student/res/student-db")!;
-    expect(db.data.sub).toContain("steps 2, 6");
-    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["6", "create"]]);
+    expect(db.data.sub).toContain("steps 2, 4");
+    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["4", "create"]]);
     expect(g.focus!["uses:student/res/student-db"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student"]));
     expect(g.aliases?.["call:save-student:student-db"]).toBe("uses:student/res/student-db");
   });

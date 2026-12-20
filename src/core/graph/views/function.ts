@@ -1,6 +1,7 @@
 import { platformOf } from "../../address";
 import { emitsOf } from "../../model/effects";
 import type { EntryPoint, Feature, FunctionEntity, Model } from "../../model/types";
+import { numbered } from "../../model/types";
 import { urlOf } from "../../urls";
 import { box, edge, edgeSet, nodeSet } from "../build";
 import { nodeId } from "../ids";
@@ -20,7 +21,7 @@ export function functionGraph(m: Model, fn: FunctionEntity): Graph {
     const st = f.steps.find((s) => s.id === use.step);
     const isFn = f.kind === "function";
     const id = nodes.add(box(isFn ? nodeId.fn(f.address) : `feature:${f.address}`, {
-      variant: isFn ? "function" : "feature", label: f.name, sub: `${isFn ? "fn" : m.entities[(f as Feature).service]?.name} · step ${st?.number}. ${st?.label}`,
+      variant: isFn ? "function" : "feature", label: f.name, sub: `${isFn ? "fn" : m.entities[(f as Feature).service]?.name} · ${st ? `step ${numbered(st)}` : "step"}`,
       info: { ...(isFn ? functionInfo(m, f as FunctionEntity) : featureInfo(m, f as Feature)), action: { label: "Open at this step", href: `${urlOf(f.address)}#${nodeId.process(use.step)}` } },
     }));
     const call = st?.calls.find((c) => c.to === fn.address);

@@ -175,9 +175,11 @@ export interface Call {
   gets?: string;
   /**
    * As declared; when absent, Side effects guesses it from the target (required on a service, feature or external
-   * system). On a call to a group, any value but `read` says nothing comes back: the group's `out` is not handed on.
+   * system). Not used on a call to a group.
    */
   effect?: Effect;
+  /** On a call to a group: start it and go on without waiting. Nothing comes back. */
+  async?: boolean;
   missing?: Missing;
   line: number;
 }
@@ -222,7 +224,13 @@ export interface FlowNode {
 }
 
 export interface Step extends FlowNode {
-  number: number;
+  /**
+   * Shown before the label: 1, 2, 3… on the main path, and under the caller for a called group's steps
+   * (3.1, 3.2), wherever the group sits in the file. Use `numbered()` to show it with the label.
+   */
+  number: string;
+  /** Place in the file (1, 2, 3…), kept only for old `#process_<n>_<id>` links. */
+  position: number;
   kind: StepKind;
   label: string;
   /** Id of the group it is drawn in. */
@@ -387,3 +395,6 @@ export interface Model {
 }
 
 export type EntityOf<K extends Entity["kind"]> = Extract<Entity, { kind: K }>;
+
+/** A step's number and label as shown: "3. Add school details", "3.1 Resolve school". */
+export const numbered = (st: Pick<Step, "number" | "label">) => `${st.number}${st.number.includes(".") ? "" : "."} ${st.label}`;

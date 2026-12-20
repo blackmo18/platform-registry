@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 2.0.1
+version: 2.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -11,7 +11,8 @@ entry:
   http: registerStudent
 processes:
   # Steps run top to bottom unless one says where it goes next (next:, step to step). A step starts a group
-  # by calling it (calls:), like a function. Steps and groups share one set of ids. in/out as lists are
+  # by calling it (calls:), like a function, and waits for it unless the call says async: true. Its steps are
+  # numbered under the caller (3.1, 3.2). Steps and groups share one set of ids. in/out as lists are
   # checked: everything a step takes in must be handed to it on every path.
   - group: Input validation
     id: input-validation
