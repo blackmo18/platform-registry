@@ -622,13 +622,21 @@ Errors stop the build. Warnings are listed but do not stop it.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you, and a called group's steps are numbered under their caller (3.1, 3.2).
-8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
+8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both; a process change never needs a new contract line. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
 
 ## 7. Versions and explicit loading
 
 Features, resources, libraries, clients and contracts are kept as **major lines**, one folder each. Minor and patch changes edit a line in place, so the pull request shows a diff. A new folder is only for a breaking change that has to be served next to the old one while callers move.
+
+**The contract's version changes only when callers see a change.** A new process behind the same operation is not a new contract line: other teams read contract lines, and a new one with nothing new in it sends them looking for a change that isn't there.
+
+| What changed | What to do | Contract |
+|---|---|---|
+| wording, notes | edit the line in place, patch bump | unchanged |
+| the process: steps, calls, groups (callers send and get the same) | edit the line in place with a minor bump; or, to have it reviewed before it ships, a draft line (`--major`) that replaces the old one with `--replace` when it ships | **unchanged** |
+| something callers see, served next to the old one while they move | a new contract line (`--contract`), then a new feature line on it (`--major`, `contract: v<n+1>`) | new line |
 
 ```
 services/student/
@@ -684,11 +692,12 @@ Contracts are not listed: each feature names its contract line with `contract: v
 | `npm run new -- <kind> <address>` | writes `<id>/v0/<kind>.yaml` with `status: live` and adds `<id>: v0` to its parent's map, in one run |
 | `npm run versions -- <address> --major` | copies the default line, sub-folders too, to `v<n+1>/` with `version: <n+1>.0.0` and `status: draft`; the map is not changed |
 | `npm run versions -- <address>@v<n> --default` | rewrites the parent's map entry to `v<n>`. The line must not be `draft` or `archived`. References that name it without `@v<n>` would move, so the command lists them (calls and declared `uses`) and stops: add `--yes` to let them move, or `--pin` to add `@v<old>` to each |
+| `npm run versions -- <feature>@v<n> --replace` | only the process changed: the line must start from the same entry and contract line as the default one. Sets it `live`, names it in the parent's map and archives the old default line (dropping its `sunset`), in one step; contracts are not touched. References pinned to the old line (`@v<old>`) are listed first; `--yes` takes `@v<old>` off each so they reach the new line. A line with another entry is refused: serve the two side by side with `--default` |
 | `npm run versions -- <address>@v<n> --status <status>` | sets one line's status: `draft`, `live`, `deprecated` or `archived`. The default line cannot be made `draft` or `archived` |
 | `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
 | `npm run migrate-versions` | moves flat files into version folders, turns `status: current` into `live`, and writes every parent map and `registry.yaml`, once |
 
-**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. For a feature served next to the old one, give the copy its own contract line (`--contract`, then `contract: v<n+1>`), or `check` reports two lines on one operation once the copy is live. Then set its status to `live`, make it the default (`--default`), set the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract. `--default` lists every reference that would move; decide for each whether it moves (`--yes`) or stays on the old line (`--pin`), so the pull request shows that decision.
+**Making a new line, step by step.** Run the copy command and commit the copy unchanged. Then make the change in a second commit, so the pull request shows it as a diff against the old line, not as a new file. For a copy that changes only the process, leave its `contract:` as it is; while it is a draft it may share the old line's operation, and `--replace` swaps it in when it ships. For a feature served next to the old one, give the copy its own contract line (`--contract`, then `contract: v<n+1>`), or `check` reports two lines on one operation once the copy is live. Then set its status to `live`, make it the default (`--default`), set the old one `deprecated` with a `sunset`, and mark the old operation `deprecated: true` in its contract. `--default` lists every reference that would move; decide for each whether it moves (`--yes`) or stays on the old line (`--pin`), so the pull request shows that decision.
 
 **Reading versions.** A service page lists each feature once, for its default line, with a tag such as `v2 · 2 versions`; the feature page lists every line under *Versions*, as a switcher. Every details box of a versioned entity names the line, where its default is named (*Default named in*), and the other lines. `npm run context -- <feature>[@v<n>]` names the same, with the number of features that call each line by name, and adds two gaps: a `live` line with no sunset, and a `deprecated` line that callers still name.
 
