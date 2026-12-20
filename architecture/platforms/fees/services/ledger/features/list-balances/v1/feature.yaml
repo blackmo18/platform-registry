@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: list-balances
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Stream balances
 summary: Streams every student's balance as at a day, for the nightly reconciliation.
@@ -13,8 +13,8 @@ processes:
     kind: persistence
     label: Read balances
     does: Reads balances in pages of 500.
-    in: ListBalancesRequest
-    out: Balance pages
+    in: [request]
+    out: [BalancePages]
     calls:
       - to: ledger-db
         sends: SELECT balances AS OF :as_of ORDER BY student_id LIMIT 500
@@ -23,5 +23,5 @@ processes:
     kind: response
     label: Stream
     does: Sends each balance as it is read.
-    in: Balance pages
+    in: [BalancePages]
     out: stream Balance

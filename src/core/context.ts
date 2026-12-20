@@ -26,13 +26,15 @@ export interface Brief {
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
   steps: { number: number; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[] }[];
   sideEffects: string[];
+  /** Per step and group: each name it takes in and who makes it. */
+  dataflow: string[];
   callers: string[];
   scenarios: { kind: Scenario; text: string; at?: string }[];
   gaps: { kind: Gap; text: string; at?: string }[];
   diagnostics: Diagnostic[];
 }
 
-export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "delivery";
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "delivery";
 export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers";
 
 /** HTTP error statuses written in prose: 400–599. */
@@ -147,6 +149,25 @@ export function featureBrief(m: Model, address: Address): Brief {
     const at = [...new Set(e.calls.map((c) => c.step))];
     scenarios.push({ kind: "remote-change", text: `It ${e.label} at ${at.join(", ")}: check that a timeout or retry of that call doesn't ${e.effect} twice there, and say whether the change is undone when a later step fails.`, at: at[0] });
   }
+  // Data flow: who makes each name a step or group takes in. A name made by an earlier step is a dependency to test.
+  const nodeName = (id: string) => {
+    const st = f.steps.find((x) => x.id === id);
+    return st ? `${st.number}. ${st.label}` : f.groups.find((g) => g.id === id)?.title ?? id;
+  };
+  const fromName = (src: string, at?: string) =>
+    src === "entry" ? "the entry" : src.startsWith("in:") ? (src.slice(3) === at ? "the group's in" : `the in of ${nodeName(src.slice(3))}`) : nodeName(src);
+  const dataflow: string[] = [];
+  for (const id of [...f.groups.map((g) => g.id), ...f.steps.map((st) => st.id)]) {
+    const needs = f.dataflow.needs[id];
+    if (!needs) continue;
+    const at = f.steps.find((x) => x.id === id)?.group;
+    dataflow.push(`${nodeName(id)} takes ${Object.entries(needs).map(([n, srcs]) => `${n} ← ${srcs.map((s) => fromName(s, at)).join(" or ") || "?"}`).join("; ")}`);
+    if (!f.steps.some((x) => x.id === id)) continue;
+    for (const [n, srcs] of Object.entries(needs))
+      for (const s of srcs.filter((x) => x !== "entry" && !x.startsWith("in:")))
+        scenarios.push({ kind: "dependency", text: `${nodeName(id)} depends on ${n} from ${nodeName(s)}: cover the case where ${nodeName(s)} has none.`, at: id });
+  }
+  for (const id of f.dataflow.unchecked) dataflow.push(`${nodeName(id)}: not checked, in or out is written as text`);
   for (const [k, v] of outcome) scenarios.push({ kind: "delivery", text: `${k}: ${v}` });
   if (f.entry.repeats && !outcome.some(([k]) => /idempot/i.test(k)))
     gaps.push({ kind: "no-idempotency", text: `A ${f.entry.badge} entry can be delivered more than once, and no idempotency key is declared (outcome.idempotency).` });
@@ -174,10 +195,10 @@ export function featureBrief(m: Model, address: Address): Brief {
         if (before.length) gaps.push({ kind: "left-behind", text: `${code} from "${st.id}" comes after the feature ${before.map((w) => w.label).join(", ")}. Say whether that is undone, expires, or is meant to stay.`, at: `#process:${st.id}` });
       }
   for (const st of f.steps) if (!st.does) gaps.push({ kind: "no-description", text: `Step "${st.id}" has no does: line.`, at: `#process:${st.id}` });
-  // A reply step's out is the answer in words, which is fine. Anything else in free text is not followed by check.
-  const loose = f.steps.filter((st) => st.in.text || (st.out.text && st.kind !== "response"));
+  // The last steps' out is the answer in words, which is fine. Anything else in free text is not followed by check.
+  const loose = f.dataflow.unchecked;
   if (loose.length)
-    gaps.push({ kind: "unchecked-payload", text: `${loose.length} of ${f.steps.length} steps write in or out as free text (${loose.map((st) => st.id).join(", ")}), so check cannot tell whether each step gets what it needs. Write them as lists, e.g. in: [ValidRequest].` });
+    gaps.push({ kind: "unchecked-payload", text: `${loose.length} step(s) or group(s) write in or out as free text (${loose.join(", ")}), so check cannot tell whether each step gets what it needs. Write them as lists, e.g. in: [ValidRequest].` });
 
   const callersOf = (target: Address) => Object.values(m.entities).flatMap((e) => {
     if (e.kind === "feature")
@@ -208,7 +229,7 @@ export function featureBrief(m: Model, address: Address): Brief {
       output: f.entry.output.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
       errors: f.entry.errors, outcome,
     },
-    steps, sideEffects: f.emits.map((e) => `${e.label} (${e.detail}) at ${e.calls.map((c) => c.step).join(", ")}`), callers,
+    steps, sideEffects: f.emits.map((e) => `${e.label} (${e.detail}) at ${e.calls.map((c) => c.step).join(", ")}`), dataflow, callers,
     scenarios, gaps,
     diagnostics: m.diagnostics.filter((d) => d.file === f.source.file),
   };
@@ -240,6 +261,7 @@ export function briefMarkdown(b: Brief): string {
     if (st.next.length) out.push(`   - next: ${st.next.join("; ")}`);
   }
   out.push("");
+  list("Data flow (who makes what each step takes in)", b.dataflow);
   list("Side effects", b.sideEffects);
   list("Called by", b.callers, "nothing in the registry calls it");
   list("What to check (acceptance criteria prompts)", b.scenarios.map((s) => `[${s.kind}] ${s.text}${s.at && !s.text.includes(s.at) ? ` (at ${s.at})` : ""}`));

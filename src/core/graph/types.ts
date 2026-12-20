@@ -9,6 +9,8 @@ export interface Info {
   tag?: string;
   title: string;
   description?: string;
+  /** How data moves through it: who it gets each input from and what it hands on. */
+  how?: string;
   rows?: [string, string][];
   rules?: string[];
   map?: [string, string][];

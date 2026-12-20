@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: by-id
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Search school by id
 summary: Returns one school.
@@ -13,8 +13,8 @@ processes:
     kind: persistence
     label: Look up
     does: Search by id.
-    in: id
-    out: School
+    in: [request]
+    out: [School]
     calls:
       - to: school-db
         sends: SELECT WHERE id = :id
@@ -23,5 +23,5 @@ processes:
     kind: response
     label: Respond
     does: Returns JSON.
-    in: School
+    in: [School]
     out: JSON

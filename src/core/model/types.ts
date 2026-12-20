@@ -188,6 +188,16 @@ export interface Payload {
   names?: string[];
 }
 
+/**
+ * Where each name a step or group takes in comes from, by node id and name: step ids that put it out,
+ * `in:<group id>` for a parameter of the group it sits in, or `entry` for the request or message.
+ * `unchecked` lists nodes whose in or out is text, so nothing after them can be followed.
+ */
+export interface DataFlow {
+  needs: Record<string, Record<string, string[]>>;
+  unchecked: string[];
+}
+
 /** A link in the process flow, from a step or group to the step or group that runs next, or from a step to a group it calls. */
 export interface Link {
   from: string;
@@ -277,6 +287,8 @@ export interface Feature extends Base, Lifecycle {
   steps: Step[];
   /** Every link of the process, written or implied, worked out from steps' and groups' next. */
   flow: Link[];
+  /** Where each step's and group's in comes from; worked out from in/out. */
+  dataflow: DataFlow;
 }
 
 export interface FunctionEntity extends Base {
@@ -295,6 +307,8 @@ export interface FunctionEntity extends Base {
   groups: Group[];
   steps: Step[];
   flow: Link[];
+  /** Where each step's and group's in comes from; worked out from in/out. */
+  dataflow: DataFlow;
   emits: Address[];
   /** Of its content now (without final and version); what npm run freeze writes. */
   fingerprint: string;

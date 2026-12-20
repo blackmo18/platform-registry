@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: send-email
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Send email
 summary: Sends one email notice and records that it went out.
@@ -16,8 +16,8 @@ processes:
     kind: validation
     label: Normalize address
     does: Lower-cases and checks the address.
-    in: EmailNotice
-    out: clean address
+    in: [message]
+    out: [CleanAddress]
     calls:
       - to: lib/shared/normalize-email
         sends: to
@@ -26,8 +26,8 @@ processes:
     kind: integration
     label: Send
     does: Hands the email to the provider.
-    in: notice
-    out: provider message id
+    in: [message, CleanAddress]
+    out: [ProviderMessageId]
     calls:
       - to: email-provider
         sends: POST /v3/mail/send
@@ -37,7 +37,7 @@ processes:
     kind: persistence
     label: Mark sent
     does: Records the provider's message id.
-    in: messageId
+    in: [ProviderMessageId]
     out: notice row
     calls:
       - to: notify-db

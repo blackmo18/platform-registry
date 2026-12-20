@@ -1,11 +1,12 @@
 import { lineKey, lineName } from "../../versions";
 import { callVerb, consumedBy, emitsOf } from "../../model/effects";
-import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Model, Payload, Resource, Step } from "../../model/types";
+import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
 import { chipOf, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
+import { groupFlowText, stepFlowText, type FlowText } from "./dataflow-text";
 import { depId } from "./shared";
 
 /**
@@ -228,13 +229,21 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const drawn = (id: string) => (groupById.has(id) ? boxOf(id) : nodeId.process(id));
   const nameOf = (id: string) => groupById.get(id)?.title ?? (stepById.has(id) ? `${stepById.get(id)!.number}. ${stepById.get(id)!.label}` : id);
   const known = (id: string) => groupById.has(id) || stepById.has(id);
+  /** What a link carries when it does not say: the names its receiver gets from its sender. */
+  const carried = (l: Link) => {
+    const makers = new Set([l.from, ...(groupById.get(l.from)?.steps ?? [])]);
+    const got = Object.entries(f.dataflow.needs[l.to] ?? {}).filter(([, srcs]) => srcs.some((s) => makers.has(s))).map(([n]) => n);
+    return got.length ? got : undefined;
+  };
   const links: FlowLine[] = f.flow
     .filter((l) => known(l.from) && known(l.to))
-    .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass, ...(l.implicit ? { implicit: true } : {}) }));
+    .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass ?? carried(l), ...(l.implicit ? { implicit: true } : {}) }));
   /** What a step or group publishes or writes: its own calls, and the groups it calls. */
   const emitsFor = (n: FlowNode) => emitsOf(groupById.has(n.id) ? f.steps.filter((st) => st.group === n.id) : f.steps.filter((st) => st.id === n.id), entry, m.entities, f.steps);
+  const ctx = { steps: f.steps, groups: f.groups, flow: f.flow, dataflow: f.dataflow, nameOf };
+  const textOf = (n: FlowNode): FlowText => (groupById.has(n.id) ? groupFlowText(ctx, groupById.get(n.id)!) : stepFlowText(ctx, n as Step));
   const flowRows = (n: FlowNode): [string, string][] => [
-    ["Takes in", said(n.in) ?? "—"], ["Hands on", said(n.out) ?? "—"],
+    ["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"],
     ...(emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
     ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : []),
   ];
@@ -291,7 +300,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || undefined,
         final: g.final ? "final" : undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
-          variant: "branch", tag: "Group", title: g.title, description: note, source: `architecture/${f.source.file}:${g.line}`,
+          variant: "branch", tag: "Group", title: g.title, description: note, how: textOf(g).how, source: `architecture/${f.source.file}:${g.line}`,
           rows: [["Group id", g.id], ["Steps", g.steps.map((s) => nameOf(s)).join(", ")], ...flowRows(g), ...finalRows(g)],
           links: [...(linksOf(g.id) ?? []), ...(g.swap ? [{ label: `Open fn ${g.id}`, href: urlOf(g.swap.fn) }] : [])],
           command: commandOf(g),
@@ -322,7 +331,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || undefined,
         info: {
-          variant: st.kind, title: `${st.number}. ${st.label}`, description: st.does, source: `${sourceOf(f)}`,
+          variant: st.kind, title: `${st.number}. ${st.label}`, description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
           rows: [["Step id", st.id], ...flowRows(st)],
           rules: st.rules, map: st.map,
           table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.gets ?? ""]) } : undefined,

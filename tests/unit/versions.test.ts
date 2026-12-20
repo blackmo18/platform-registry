@@ -234,7 +234,7 @@ describe("versions", () => {
       async (dir) => {
         const { from, calls } = await movingCalls(dir, "student/student/register@v3");
         expect(from).toBe(2);
-        expect(calls).toEqual([{ file: PAY, line: 34, ref: "student/student/register", from: "fees/payments/create-payment", step: "check-student", to: "student/student/register" }]);
+        expect(calls).toEqual([{ file: PAY, line: 33, ref: "student/student/register", from: "fees/payments/create-payment", step: "check-student", to: "student/student/register" }]);
         // The line that is already current moves nothing.
         expect((await movingCalls(dir, "student/student/register@v2")).calls).toEqual([]);
 

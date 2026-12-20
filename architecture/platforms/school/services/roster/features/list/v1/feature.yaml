@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: list
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: List students of a school
 summary: Lists a school's enrolled students, by grade.
@@ -13,8 +13,8 @@ processes:
     kind: persistence
     label: Query roster
     does: Reads enrollments.
-    in: schoolId + grade
-    out: Rows
+    in: [request]
+    out: [Rows]
     calls:
       - to: roster-db
         sends: SELECT WHERE school_id = :id [AND grade = :g]
@@ -23,5 +23,5 @@ processes:
     kind: response
     label: Respond
     does: 200 with the list.
-    in: Rows
+    in: [Rows]
     out: Enrollment[]

@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: by-name
-version: 1.0.0
+version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Search school by name
 summary: Returns up to 20 schools.
@@ -13,8 +13,8 @@ processes:
     kind: persistence
     label: Look up
     does: Search by name.
-    in: name
-    out: School[]
+    in: [request]
+    out: [Schools]
     calls:
       - to: school-db
         sends: SELECT WHERE name = :name
@@ -23,5 +23,5 @@ processes:
     kind: response
     label: Respond
     does: Returns JSON.
-    in: School[]
+    in: [Schools]
     out: JSON

@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: filter
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Filter students
 summary: Lists students by school and age range, 50 per page.
@@ -17,8 +17,8 @@ processes:
         kind: validation
         label: Validate filters
         does: Checks the age range and page.
-        in: Query params
-        out: Filters
+        in: [request]
+        out: [Filters]
         rules:
           - minAge ≤ maxAge
           - page ≥ 1
@@ -26,8 +26,8 @@ processes:
         kind: integration
         label: Resolve school name
         does: "Only when school is a name: turns it into school ids."
-        in: "{ name }"
-        out: school ids
+        in: [Filters]
+        out: [SchoolIds]
         rules:
           - Skipped when school is an id
           - No match → empty result
@@ -40,8 +40,8 @@ processes:
         kind: processing
         label: Build query
         does: Combines the filters into one SQL query.
-        in: Filters + ids
-        out: SQL
+        in: [Filters, SchoolIds]
+        out: [SqlQuery]
   - group: Data persistence
     description: Reads the matching students from the database.
     steps:
@@ -49,8 +49,8 @@ processes:
         kind: persistence
         label: Query students
         does: Reads one page and the total count.
-        in: SQL
-        out: Rows + total
+        in: [SqlQuery]
+        out: [RowsAndTotal]
         calls:
           - to: student-db
             sends: SELECT … LIMIT 50 OFFSET :o + COUNT(*)
@@ -62,11 +62,11 @@ processes:
         kind: transform
         label: Page results
         does: Wraps rows in the page envelope.
-        in: Rows + total
-        out: "{ items, total, page }"
+        in: [RowsAndTotal]
+        out: [Page]
       - id: respond
         kind: response
         label: Respond
         does: 200 with the page.
-        in: Page
+        in: [Page]
         out: JSON

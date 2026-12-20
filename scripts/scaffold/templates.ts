@@ -46,7 +46,7 @@ const PROCESS_TEMPLATE =
   "    kind: validation\n" +
   "    label: Validate input\n" +
   "    does: Checks the request.\n" +
-  "    in: [request]          # a list is checked against what comes before; a plain string is just a note\n" +
+  "    in: [request]          # payload names, checked against what comes before (text is a warning)\n" +
   "    out: [ValidRequest]\n" +
   "    # next:                     # leave out to go to the item below; or `end`\n" +
   "    #   - to: <step-id>\n" +

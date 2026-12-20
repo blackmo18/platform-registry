@@ -230,7 +230,7 @@
                     }
                   }
                 ],
-                "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step"
               },
               "out": {
                 "anyOf": [
@@ -245,7 +245,7 @@
                     }
                   }
                 ],
-                "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step"
               },
               "next": {
                 "anyOf": [
@@ -401,7 +401,7 @@
                     }
                   }
                 ],
-                "description": "What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                "description": "What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step"
               },
               "out": {
                 "description": "What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged",
@@ -478,7 +478,7 @@
                           }
                         }
                       ],
-                      "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                      "description": "What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step"
                     },
                     "out": {
                       "anyOf": [
@@ -493,7 +493,7 @@
                           }
                         }
                       ],
-                      "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked"
+                      "description": "What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step"
                     },
                     "next": {
                       "anyOf": [

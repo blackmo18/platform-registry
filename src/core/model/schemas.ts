@@ -95,7 +95,7 @@ const nodeIdText = z.string().regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/, "step and g
 const payloadName = z.string().regex(/^[A-Za-z][\w.-]*$/, "a payload name is a word such as ValidRequest, school or Student.v2");
 /** A list is a contract and is checked; a string is a free-text note and is not. */
 const payloads = (what: string) =>
-  z.union([z.string(), z.array(payloadName)]).describe(`${what}: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked`);
+  z.union([z.string(), z.array(payloadName)]).describe(`${what}: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step`);
 const link = z.strictObject({
   to: nodeIdText.describe("Id of the step that runs next. To start a group, call it from a step instead"),
   when: text.optional().describe("The condition for taking this link, in a phrase; shown on the line"),

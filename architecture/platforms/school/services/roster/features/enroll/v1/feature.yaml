@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: enroll
-version: 1.0.1
+version: 1.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Enroll student in school
 summary: Adds a student to a school's roster.
@@ -13,8 +13,8 @@ processes:
     kind: validation
     label: Validate input
     does: Checks grade range.
-    in: EnrollRequest
-    out: Valid request
+    in: [request]
+    out: [ValidRequest]
     rules:
       - grade is 1–12
     calls:
@@ -25,8 +25,8 @@ processes:
     kind: integration
     label: Check school
     does: Confirms the school exists.
-    in: "{ id: schoolId }"
-    out: School
+    in: [ValidRequest]
+    out: [School]
     calls:
       - to: schools
         sends: "GET /schools/{id} · { id: schoolId }"
@@ -36,8 +36,8 @@ processes:
     kind: persistence
     label: Save enrollment
     does: Inserts the roster row.
-    in: Enrollment
-    out: Saved enrollment
+    in: [ValidRequest, School]
+    out: [SavedEnrollment]
     calls:
       - to: roster-db
         sends: INSERT enrollments { schoolId, studentId, grade }
@@ -46,5 +46,5 @@ processes:
     kind: response
     label: Respond
     does: Returns 201.
-    in: Saved enrollment
+    in: [SavedEnrollment]
     out: Enrollment

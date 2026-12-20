@@ -190,8 +190,8 @@ processes:
         kind: validation
         label: Validate input
         does: Checks the ids, a positive amount and a known currency.
-        in: CreatePaymentRequest
-        out: valid request
+        in: [request]              # payload names: what it takes, checked against what comes before
+        out: [ValidRequest]        # what it hands on
         rules:
           - amount > 0
         calls:
@@ -254,7 +254,7 @@ processes:
       - id: validate-input
         kind: validation
         label: Validate input
-        in:  [request]                  # a list is checked; a plain string is a note and is not
+        in:  [request]                  # payload names, checked against what comes before
         out: [ValidRequest]
       - id: check-duplicate
         kind: persistence
@@ -297,11 +297,18 @@ processes:
 | Key | On | Means |
 |---|---|---|
 | `id` | step (required), group (optional) | Unique across the feature's steps **and** groups. `next:` (steps), `calls:` (groups), `ack: after` and links (`#process:<id>`) name it. A group's id defaults to its title in kebab-case; write it anyway, so renaming the title doesn't break links. |
-| `in` | step, group | What it needs. A list of payload names (`[ValidRequest, School]`) is checked. A plain string is a free-text note and is not checked. |
-| `out` | step | What it hands on: a list of payload names, or a free-text note. |
+| `in` | step, group | What it needs: a list of whole payload names (`[ValidRequest, School]`), checked against the flow. `request` or `message` is what the entry hands the first step, with the entry's input fields. A step that needs one field of a payload takes the whole payload in, and its `does:` says which field. Text instead of a list is a warning. |
+| `out` | step | What it hands on: a list of payload names. Only the last steps, whose result is the reply, may say it in words (`out: 201 Created with the Student`). An `out` nothing after it takes in is a warning, so leave it out (a call's `gets:` still says what comes back). |
 | `out` | group | Its return value, as a map from each result to where it comes from: `{ StudentRecord: build-record }` names the step of the group that puts it out; `{ ValidRequest: in }` passes one of the group's own `in` through. The step that calls the group, and what comes after that step, get what was there before plus these names. When two steps put out the same name, the map says which one is returned. |
 | `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, and so it does when every entry has a `when` and none applies. |
 | `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
+
+**What the app and the brief work out from `in` and `out`.** For each name a step or group takes in, who makes it: the entry, an earlier step, or the group's own `in`. Nothing is written for it.
+
+- A group's details box says **How it works**: who calls it and with what, what each step makes from what, and which step its result comes from. Its rows read `Takes in: ValidRequest → used by 4. Resolve school and 5. Build record` and `Hands on: StudentRecord ← 5. Build record`.
+- A step's box says what it needs from whom (`Needs ValidRequest from the group's in and School from 4. Resolve school`), and when it only runs after a step without using anything it makes. That tells a real dependency from order alone.
+- A written `next:` link without `pass:` shows, when lit, the names its receiver gets from its sender.
+- The brief lists the same under **Data flow**, and asks one `dependency` question per name a step gets from an earlier step.
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
 | `to` | link | A step id in this feature. To start a group, call it from a step: `calls: - to: <group id>`. |
 | `when` | link | The condition, in words. Always shown on the line. |
@@ -499,7 +506,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A platform library may only be used from its own platform. A service library or service resource may only be used by its own service and features.
 - Step ids and group ids are unique within a feature, across both. Call ids are unique within a step.
 
-**Process flow** (only for what you wrote as lists or `next:`; plain-string `in`/`out` are never checked)
+**Process flow**
+- `in` or `out` written as text, not a list of payload names (warning, in any line that is not archived). The last steps' `out` is the reply and may be text. Nothing after text can be followed, and the details box says "Data flow not checked".
 - `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
@@ -713,8 +721,8 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
@@ -730,7 +738,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
@@ -768,8 +776,8 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
@@ -785,7 +793,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow; or a free-text note, not checked |
+| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
