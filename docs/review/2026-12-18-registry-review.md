@@ -242,3 +242,13 @@ Open:
 - `async:` or `parallel:` written on a step is an error with a hint saying where it goes.
 - Diagram: a teal **PARALLEL** pill with a fork icon on a parallel group; the async corner icon on any step with an async call. The brief asks an `async` question and flags `async-no-failure-path` per async call, and asks a `parallel` question per parallel group.
 - Register v2's three publishes are async; the brief now asks how a failed publish is noticed.
+
+### 9.2 A process change pushed toward a new contract line (2026-12-20)
+
+**Found when register v3 changed only its process.** `check` refused v3 next to v2 on `POST /students` and its hint offered one way out: a new contract line. Other platform owners would then see a contract version change with nothing new in it.
+
+**Fixed.**
+- The rule stays (one operation has one handler, so two served lines on it would document two behaviours), but the message now says so, and the hint leads with the process-only path: edit in place with a minor bump, or keep the new line a draft and `--replace` the old one when it ships.
+- `npm run versions -- <feature>@v<n> --replace`: for a line with the same entry and contract line as the default, makes it live and the default and archives the old line, in one step; contracts untouched. References pinned to the old line are listed, and `--yes` moves them. A line callers can tell apart is refused.
+- `--major` on a feature prints how the draft is meant to end: `--replace` if callers see no change, a new contract line if they do.
+- `docs/architecture-dsl.md` § 7 has a "what changed → what to do" table: the contract's version changes only when callers see a change.

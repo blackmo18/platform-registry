@@ -7,7 +7,7 @@ import { briefMarkdown, featureBrief } from "@/core/context";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, Model, Service } from "@/core/model/types";
 import { migrateVersions } from "../../scripts/migrate-versions";
-import { movingCalls, version } from "../../scripts/scaffold/version";
+import { movingCalls, pinnedCalls, version } from "../../scripts/scaffold/version";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REG = "platforms/student/services/student/features/register";
@@ -128,14 +128,14 @@ describe("versions", () => {
 
   it("refuses two served lines on one operation of one contract line, but not a draft copy", async () => {
     const m = await loadVariant((dir) => replaceIn(dir, V2, "contract: v2", "contract: v1"));
-    expect(messages(m).join("\n")).toMatch(/v\d and v\d of Register student both start from/);
+    expect(messages(m).join("\n")).toMatch(/v\d and v\d of Register student are both served and both start from/);
     const draft = await loadVariant(async (dir) => {
       await replaceIn(dir, V2, "contract: v2", "contract: v1");
       await replaceIn(dir, V1, "status: deprecated", "status: draft");
       await replaceIn(dir, V1, "sunset: 2027-06-30", "");
       await replaceIn(dir, CONTRACT_V1, "deprecated: true", "deprecated: false");
     });
-    expect(messages(draft).join("\n")).not.toMatch(/both start from/);
+    expect(messages(draft).join("\n")).not.toMatch(/both served/);
   });
 
   it("wants a deprecated line and its contract to agree, both ways", async () => {
@@ -247,6 +247,72 @@ describe("versions", () => {
         expect(step.calls[0].to).toBe("student/student/register@v2");
       },
     );
+  });
+
+  describe("a new line that changes only the process keeps the contract", () => {
+    const V3 = `${REG}/v3/feature.yaml`;
+    const contracts = async (dir: string) => Object.fromEntries(await Promise.all((await fg("platforms/*/services/*/contracts/**/*", { cwd: dir })).sort().map(async (f) => [f, await readFile(path.join(dir, f), "utf8")])));
+    /** v3 as a draft copy of v2 with one step changed: same entry, same contract line. */
+    const processOnly = async (dir: string) => {
+      version({ root: dir, address: "student/student/register", major: true });
+      await replaceIn(dir, V3, "label: Publish event", "label: Publish events");
+    };
+
+    it("lets the draft share the entry, and says how to replace the old line when it goes live", async () => {
+      await inCopy(processOnly, async (dir) => {
+        expect((await load(dir)).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+        version({ root: dir, address: "student/student/register@v3", status: "live" });
+        const d = (await load(dir)).diagnostics.find((x) => x.message.includes("are both served and both start from"))!;
+        expect(d.message).toBe("v3 and v2 of Register student are both served and both start from POST /students in contract line v2: one operation has one handler.");
+        expect(d.hint).toContain("If only the process changed and callers see nothing new, the contract stays as it is");
+        expect(d.hint).toContain("npm run versions -- student/student/register@v3 --replace (makes it the default and archives v2)");
+      });
+    });
+
+    it("--replace makes the new line live and the default and archives the old one, leaving the contract as it was", async () => {
+      await inCopy(processOnly, async (dir) => {
+        const before = await contracts(dir);
+        const changed = version({ root: dir, address: "student/student/register@v3", replace: true });
+        expect(changed.map((c) => c.path).sort()).toEqual([SERVICE, V2, V3].sort());
+        expect(await readFile(path.join(dir, V3), "utf8")).toMatch(/^status: live/m);
+        expect(await readFile(path.join(dir, V2), "utf8")).toMatch(/^status: archived/m);
+        expect(await readFile(path.join(dir, SERVICE), "utf8")).toMatch(/^ {2}register: v3$/m);
+        expect(await contracts(dir)).toEqual(before);
+        const m = await load(dir);
+        expect((m.entities["student/student/register"] as Feature).major).toBe(3);
+        expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+        expect(versionDiags(m)).toEqual([]);
+      });
+    });
+
+    it("--replace refuses a line callers can tell apart, and a line that is already the default", async () => {
+      await inCopy(processOnly, async (dir) => {
+        expect(() => version({ root: dir, address: "student/student/register@v2", replace: true })).toThrow(/is already the default line/);
+        version({ root: dir, address: "student/student", contract: true });
+        await replaceIn(dir, V3, "contract: v2", "contract: v3");
+        expect(() => version({ root: dir, address: "student/student/register@v3", replace: true })).toThrow(
+          /v3 starts from http registerStudent \(contract line v3\), v2 from http registerStudent \(contract line v2\): callers see a change, so serve the two side by side/,
+        );
+        expect(() => version({ root: dir, address: "student/res/student-db@v1", replace: true })).toThrow(/--replace is for a feature line/);
+      });
+    });
+
+    it("finds references pinned to the line --replace archives, and moves them to the new one", async () => {
+      await inCopy(
+        async (dir) => {
+          await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/register@v2\n");
+          await processOnly(dir);
+        },
+        async (dir) => {
+          const pinned = await pinnedCalls(dir, "student/student/register", 2);
+          expect(pinned.map((c) => `${c.from} ${c.step} ${c.ref}`)).toEqual(["fees/payments/create-payment check-student student/student/register@v2"]);
+          version({ root: dir, address: "student/student/register@v3", replace: true, unpin: pinned });
+          expect(await readFile(path.join(dir, PAY), "utf8")).toMatch(/^ {10}- to: student\/student\/register$/m);
+          const step = ((await load(dir)).entities["fees/payments/create-payment"] as Feature).steps.find((st) => st.id === "check-student")!;
+          expect(step.calls[0].to).toBe("student/student/register");
+        },
+      );
+    });
   });
 
   it("does not count a call already pinned to a line as moving", async () => {

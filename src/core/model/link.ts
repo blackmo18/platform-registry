@@ -915,7 +915,7 @@ function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string,
       if (f.status === "archived" || f.status === "draft" || f.entry.missing) continue;
       const key = f.entry.event ?? `${f.entry.line ?? ""}#${f.entry.protocol}#${f.entry.ref}`;
       const before = served.get(key);
-      if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}.`, hint: "Each served version needs its own operation, rpc or channel: give this one its own in a new contract line (contract: v<n>), or archive the older version." });
+      if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} are both served and both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}: one operation has one handler.`, hint: `If only the process changed and callers see nothing new, the contract stays as it is: edit v${before.major} in place with a minor bump, or keep v${f.major} as status: draft and, when it ships, run npm run versions -- ${withoutVersion(f.address)}@v${f.major} --replace (makes it the default and archives v${before.major}). Only a change callers see needs its own operation in a new contract line.` });
       else served.set(key, f);
     }
   }
