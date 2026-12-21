@@ -94,7 +94,7 @@ export function stepFlowText(c: Ctx, st: Step): FlowText {
   const sources = new Set(Object.values(c.dataflow.needs[st.id] ?? {}).flat());
   const before = c.flow.filter((l) => l.to === st.id && l.call === undefined && c.steps.some((s) => s.id === l.from) && !sources.has(l.from));
   for (const l of before)
-    parts.push(l.when ? `Runs after ${c.nameOf(l.from)} when ${l.when}.` : `Runs after ${c.nameOf(l.from)}, but uses nothing it makes.`);
+    parts.push(l.when ? `Runs after ${c.nameOf(l.from)} when ${l.when}.` : l.otherwise ? `Runs after ${c.nameOf(l.from)} when none of its conditions hold (else).` : `Runs after ${c.nameOf(l.from)}, but uses nothing it makes.`);
   if (g?.parallel) {
     const others = g.steps.filter((s) => s !== st.id).map(c.nameOf);
     if (others.length) parts.push(`Runs side by side with ${list(others)}, so it uses nothing they make.`);

@@ -39,7 +39,7 @@ export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcom
 /** Words that say what happens on failure, in a rule or a call's gets. */
 const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
 
-export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path";
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path" | "branch-no-else";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
@@ -99,7 +99,7 @@ export function featureBrief(m: Model, address: Address): Brief {
 
   const steps: Brief["steps"] = f.steps.map((st) => ({
     number: st.number, id: st.id, group: st.group, label: st.label, does: st.does, in: payload(st.in), out: payload(st.out), rules: st.rules,
-    next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.to)),
+    next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.otherwise ? `${n.to} otherwise` : n.to)),
     calls: st.calls.map((c) => {
       const target = c.group ? `group ${c.group}` : name(c.to, c.ref);
       const t = c.to ? m.entities[c.to] : undefined;
@@ -130,9 +130,18 @@ export function featureBrief(m: Model, address: Address): Brief {
 
   for (const st of f.steps) for (const r of st.rules) scenarios.push({ kind: "rule", text: r, at: st.id });
 
-  for (const st of f.steps)
-    if (Array.isArray(st.next))
-      for (const n of st.next) if (n.when) scenarios.push({ kind: "branch", text: `When ${n.when}, ${st.id} goes to ${n.to}; otherwise it does not.`, at: st.id });
+  // A branch: one scenario per arm, tried in order, and the path when none holds.
+  for (const st of f.steps) {
+    if (!Array.isArray(st.next) || !st.next.some((n) => n.when || n.otherwise)) continue;
+    const on = st.on ? st.calls.find((c) => c.id === st.on) : undefined;
+    const who = on ? (on.to ? m.entities[on.to]?.name : undefined) ?? on.ref : undefined;
+    for (const n of st.next) {
+      if (n.when) scenarios.push({ kind: "branch", text: `When ${who ? `${who} answers ${n.when}` : n.when}, ${st.id} goes to ${n.to}.`, at: st.id });
+      else if (n.otherwise) scenarios.push({ kind: "branch", text: `Otherwise (none of the above), ${st.id} goes to ${n.to}.`, at: st.id });
+    }
+    if (st.fallthrough && st.fallthrough !== "return")
+      gaps.push({ kind: "branch-no-else", text: `Step "${st.id}" has no else: when no condition holds it falls through to ${st.fallthrough === "end" ? "the end of the process" : `"${st.fallthrough}"`} only because of where it sits. Say so with - else -> ${st.fallthrough}.`, at: `#process:${st.id}` });
+  }
 
   for (const st of f.steps)
     for (const c of st.calls) {

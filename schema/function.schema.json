@@ -222,7 +222,7 @@
                           "description": "Id of the step that runs next. To start a group, call it from a step instead"
                         },
                         "when": {
-                          "description": "The condition for taking this link, in a phrase; shown on the line",
+                          "description": "Replaced: a branch is written next: { when: [- <condition> -> <step>, - else -> <step>] }",
                           "type": "string",
                           "minLength": 1
                         },
@@ -239,11 +239,61 @@
                         "to"
                       ],
                       "additionalProperties": false,
-                      "description": "A link to the step that runs next"
+                      "description": "A jump to the step that runs next"
                     }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "description": "The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> …",
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      "when": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^(.*\\S)\\s+(then|->)\\s+([a-z0-9]+(?:[-_][a-z0-9]+)*)$"
+                            },
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^(.*\\S)\\s+(then|->)\\s+([a-z0-9]+(?:[-_][a-z0-9]+)*)$"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "pass": {
+                                    "description": "What goes along this arm; defaults to everything in the sender's out",
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z][\\w.-]*$"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          ],
+                          "description": "`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along"
+                        },
+                        "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"
+                      }
+                    },
+                    "required": [
+                      "when"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A branch, like Kotlin's when"
                   }
                 ],
-                "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies"
+                "description": "Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself"
               },
               "rules": {
                 "description": "Business rules the step enforces",
@@ -478,7 +528,7 @@
                                 "description": "Id of the step that runs next. To start a group, call it from a step instead"
                               },
                               "when": {
-                                "description": "The condition for taking this link, in a phrase; shown on the line",
+                                "description": "Replaced: a branch is written next: { when: [- <condition> -> <step>, - else -> <step>] }",
                                 "type": "string",
                                 "minLength": 1
                               },
@@ -495,11 +545,61 @@
                               "to"
                             ],
                             "additionalProperties": false,
-                            "description": "A link to the step that runs next"
+                            "description": "A jump to the step that runs next"
                           }
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "on": {
+                              "description": "The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> …",
+                              "type": "string",
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "when": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^(.*\\S)\\s+(then|->)\\s+([a-z0-9]+(?:[-_][a-z0-9]+)*)$"
+                                  },
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string",
+                                      "pattern": "^(.*\\S)\\s+(then|->)\\s+([a-z0-9]+(?:[-_][a-z0-9]+)*)$"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "pass": {
+                                          "description": "What goes along this arm; defaults to everything in the sender's out",
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z][\\w.-]*$"
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                ],
+                                "description": "`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along"
+                              },
+                              "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"
+                            }
+                          },
+                          "required": [
+                            "when"
+                          ],
+                          "additionalProperties": false,
+                          "description": "A branch, like Kotlin's when"
                         }
                       ],
-                      "description": "Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies"
+                      "description": "Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself"
                     },
                     "rules": {
                       "description": "Business rules the step enforces",

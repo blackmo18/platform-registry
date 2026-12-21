@@ -13,7 +13,8 @@ import type { DataFlow, Diagnostic, FlowNode, Group, Link, Step } from "./types"
  *   its `out` back to the step, and the step goes on. With `async: true` the step starts it and goes on at
  *   once: nothing comes back. A called group is not in the order of the process,
  *   and nothing links out of it. A `next:` never names a group.
- * - A list of `next:` links that all have a `when` also goes on to the item after it when none applies.
+ * - A branch (`next: when`) without an `else` arm also goes on to the item after it when no condition holds.
+ * - A reply ends the request: a `response` step without `next:` hands nothing on in order.
  * - A group is a block, like a function. With `in:` its steps see only what it takes in (its
  *   parameters). With `out:` what goes on after it is what was there before it, plus what it hands on
  *   (its return value); what its steps made along the way stays inside. Without them it is see-through.
@@ -36,8 +37,12 @@ export interface FlowContext {
   live?: boolean;
 }
 
-/** Written links that all have a `when`: when none applies, the item after it runs. */
+/** Written links that all have a `when` (a branch with no else): when none applies, the item after it runs. */
 const continues = (n: FlowNode) => !n.next || (n.next !== "end" && n.next.every((l) => !!l.when));
+/** A reply ends the request: a response step with nothing written goes nowhere in order. */
+export const replies = (n: FlowNode) => !n.next && (n as Partial<Step>).kind === "response";
+/** Does not go on to the item after it: it jumps, ends, or replies. */
+const stops = (n: FlowNode) => replies(n) || (!!n.next && !continues(n));
 
 /** Every link of the process: written ones, calls to groups, and the ones implied by the order of the list. */
 export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] {
@@ -45,8 +50,8 @@ export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] 
   const groupOf = new Map(groups.map((g) => [g.id, g]));
   const written = (n: FlowNode) => {
     if (n.next === "end") return true;
-    if (!n.next) return false;
-    for (const l of n.next) links.push({ from: n.id, to: l.to, when: l.when, pass: l.pass, implicit: false });
+    if (!n.next) return replies(n);
+    for (const l of n.next) links.push({ from: n.id, to: l.to, when: l.when, ...(l.otherwise ? { otherwise: true as const } : {}), pass: l.pass, implicit: false });
     return !continues(n);
   };
   for (const st of steps) st.calls.forEach((c, j) => c.group && links.push({ from: st.id, to: c.group, call: j, implicit: false }));
@@ -58,7 +63,7 @@ export function flowOf(items: string[], groups: Group[], steps: Step[]): Link[] 
     const node = g ?? steps.find((s) => s.id === id)!;
     // A group whose last step leaves with its own next: never finishes, so it hands nothing on in order.
     const last = g ? steps.find((s) => s.id === g.steps.at(-1)) : undefined;
-    if (!written(node) && chain[i + 1] && !(last?.next && !continues(last))) links.push({ from: id, to: chain[i + 1], implicit: true });
+    if (!written(node) && chain[i + 1] && !(last && stops(last))) links.push({ from: id, to: chain[i + 1], implicit: true });
   });
   for (const g of groups) {
     // Inside a group: each step flows to the next one; the last one hands back to the group.
