@@ -224,11 +224,9 @@ describe("process flow", () => {
       expect(find(two, "has 2 else arms")).toMatchObject({ severity: "error", file: REGISTER });
     });
 
-    it("without else, warns and names where it falls through, and draws that path", async () => {
+    it("takes else as optional: without it, no warning, and it goes on to the next item", async () => {
       const m = await loadVariant(withArms("            - 1 row -> reject-duplicate\n"));
-      const d = find(m, `Step "check-duplicate" has no else arm`);
-      expect(d).toMatchObject({ severity: "warning", file: REGISTER });
-      expect(d!.hint).toContain("- else -> add-school-details");
+      expect(ofFile(m, REGISTER)).toEqual([]);
       const f = feature(m, "student/student/register");
       expect(f.steps.find((s) => s.id === "check-duplicate")!.fallthrough).toBe("add-school-details");
       expect(f.flow).toContainEqual({ from: "input-validation", to: "add-school-details", implicit: true });

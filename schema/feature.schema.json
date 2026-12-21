@@ -326,7 +326,7 @@
                           ],
                           "description": "`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along"
                         },
-                        "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"
+                        "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>; else is optional, and without it the item after this one runs"
                       }
                     },
                     "required": [
@@ -632,7 +632,7 @@
                                 ],
                                 "description": "`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along"
                               },
-                              "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"
+                              "description": "Arms tried top to bottom; the first that holds wins. The last may be else -> <step>; else is optional, and without it the item after this one runs"
                             }
                           },
                           "required": [

@@ -273,10 +273,11 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
 test("draws links and calls one column right, with conditions, ends and where each node comes from", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
   await expect(node(page, "process:reject-duplicate")).toBeVisible();
-  // The call to Get Additional Data, and Check duplicate's two arms: 1 row, and else.
-  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(3);
+  // The call to Get Additional Data, and Check duplicate's 1 row arm. Its else goes to the item below it in
+  // the same column, which the order already shows, so it has no line.
+  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(2);
   await expect(page.locator(".fel.flowl", { hasText: "1 row" })).toBeVisible();
-  await expect(page.locator(".fel.flowl", { hasText: /^else$/ })).toBeVisible();
+  await expect(page.locator(".fel.flowl", { hasText: /^else$/ })).toHaveCount(0);
   await expect(node(page, "process:reject-duplicate").locator(".ends")).toHaveText("ends");
   // Add school details calls Get Additional Data, which moves it one column right and below. Persistence and
   // Response has no written link in, so it stays in the first column, under Input validation.

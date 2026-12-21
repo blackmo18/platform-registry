@@ -591,13 +591,8 @@ export function link(files: ParsedFile[]): Model {
       const after = chain[chain.indexOf(g?.id ?? st.id) + 1];
       st.inOrder = g && !g.parallel && k < g.steps.length - 1 ? g.steps[k + 1] : g && calledGroups.has(g.id) ? "return" : (after ?? "end");
       if (!st.next.every((l) => !!l.when)) continue;
+      // else is optional: with none, the flow goes on to the next item. The details box and the brief name it.
       st.fallthrough = st.inOrder;
-      if (st.fallthrough === "return") continue;
-      report({
-        ...src(f, [...paths.get(st.id)!, "next"]), severity: "warning", group: "Consistency",
-        message: `Step "${st.id}" has no else arm, so when no condition holds it goes on to ${st.fallthrough === "end" ? "the end of the process" : `"${st.fallthrough}"`} only because of where it sits in the file.`,
-        hint: `Say so: add - else -> ${st.fallthrough} as the last arm of when:.`,
-      });
     }
     /** The flow checks, run once every function's process is linked. */
     const live = (f.doc as { status?: string }).status !== "archived";

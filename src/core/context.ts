@@ -39,7 +39,7 @@ export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcom
 /** Words that say what happens on failure, in a rule or a call's gets. */
 const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
 
-export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path" | "branch-no-else";
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
@@ -139,8 +139,9 @@ export function featureBrief(m: Model, address: Address): Brief {
       if (n.when) scenarios.push({ kind: "branch", text: `When ${who ? `${who} answers ${n.when}` : n.when}, ${st.id} goes to ${n.to}.`, at: st.id });
       else if (n.otherwise) scenarios.push({ kind: "branch", text: `Otherwise (none of the above), ${st.id} goes to ${n.to}.`, at: st.id });
     }
-    if (st.fallthrough && st.fallthrough !== "return")
-      gaps.push({ kind: "branch-no-else", text: `Step "${st.id}" has no else: when no condition holds it falls through to ${st.fallthrough === "end" ? "the end of the process" : `"${st.fallthrough}"`} only because of where it sits. Say so with - else -> ${st.fallthrough}.`, at: `#process:${st.id}` });
+    // No else: when no condition holds, the flow goes on to the next item. Still a path to test.
+    if (st.fallthrough)
+      scenarios.push({ kind: "branch", text: `Otherwise (none of the above), ${st.id} ${st.fallthrough === "return" ? "returns to the step that called its group" : st.fallthrough === "end" ? "ends the process" : `goes on to ${st.fallthrough}`}.`, at: st.id });
   }
 
   for (const st of f.steps)
