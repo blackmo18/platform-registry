@@ -284,6 +284,19 @@ describe("views", () => {
     expect(x("process:add-school-details")).toBe(x("group:steps-input-validation") + 22);
   });
 
+  it("hangs a function's parameters and returns off Signature, with no Endpoint box", () => {
+    const g = graphOf({ view: "function", owner: "student/student", fn: "get-additional-data" });
+    expect(g.nodes.find((n) => n.id === "api:endpoint")).toBeUndefined();
+    const sig = g.nodes.find((n) => n.id === "api")!;
+    expect(sig.data).toMatchObject({ label: "Signature" });
+    expect(sig.data.info?.rows).toContainEqual(["Visibility", "private"]);
+    expect(sig.data.info?.description).toContain("getAdditionalData(validRequest)");
+    const kids = g.edges.filter((e) => e.source === "api").map((e) => e.target);
+    expect(kids).toEqual(["input:fields", "output:fields"]);
+    expect(g.focus!["api"]).toEqual(expect.arrayContaining(["input:fields", "output:fields"]));
+    expect(Object.values(g.focus!).flat()).not.toContain("api:endpoint");
+  });
+
   it("lights a link's other end with the step or group it leaves", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     expect(g.focus!["process:check-duplicate"]).toEqual(expect.arrayContaining(["process:reject-duplicate"]));
