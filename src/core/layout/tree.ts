@@ -217,6 +217,9 @@ function layoutProcess(spec: FeatureSpec) {
   // Written links: from the sender's right into the target's left. A box end meets it at its title.
   spec.process.links.forEach((l, i) => {
     if ((l.implicit && !l.fallthrough) || !port.has(l.from) || !port.has(l.to)) return;
+    // An else or a fall-through to what sits below it in the same column is the order itself: the
+    // numbering shows it, so no line. Drawn only when its target was moved to another column.
+    if (l.stay && col.get(itemOf.get(l.from) ?? "") === col.get(itemOf.get(l.to) ?? "")) return;
     const handle = (id: string, side: "s" | "t") => (boxes.has(id) ? (side === "s" ? "fsr" : "ftl") : side === "s" ? "sr" : "tl");
     // Dotted and coloured by what it points at, like a line to a dependency: a step's kind, or a box's first step.
     const target = boxes.get(l.to)?.[0] ?? spec.process.steps.find((st) => st.id === l.to);
