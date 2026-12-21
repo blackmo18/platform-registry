@@ -58,7 +58,27 @@ export function functionSpec(m: Model, fn: FunctionEntity): FeatureSpec {
     steps: fn.steps, groups: fn.groups, flow: fn.flow, dataflow: fn.dataflow, emits: emitsOf(fn.steps, entry, m.entities),
   } as unknown as Feature;
   const spec = featureSpec(m, holder);
+  // A function has no endpoint: its parameters, returns, throws and side effects hang straight off Signature,
+  // and what the endpoint box said (visibility, where it is written, what it throws) moves onto the folder.
   const sigBranch = spec.left.find((b) => b.id === nodeId.api);
-  if (sigBranch) sigBranch.data = { ...sigBranch.data, label: "Signature", info: { ...sigBranch.data.info, title: "Signature" } };
-  return { ...spec, root: { id: spec.root.id, data: { ...functionNode(m, fn).data, big: true } } };
+  const rootId = spec.root.id;
+  const focus = { ...spec.focus };
+  if (sigBranch) {
+    const endpoint = sigBranch.kids.find((k) => k.id === nodeId.apiEndpoint);
+    const contract = (endpoint?.kids ?? []).map((k) => ({ id: k.id, data: k.data }));
+    if (endpoint) sigBranch.kids = [...contract, ...sigBranch.kids.filter((k) => k !== endpoint)];
+    sigBranch.data = {
+      ...sigBranch.data, label: "Signature", count: sigBranch.kids.length,
+      info: {
+        ...sigBranch.data.info, variant: "branch", title: "Signature", tag: "Function",
+        description: `${entry.label}. ${entry.contractNote}`, source: endpoint?.data.info?.source, rows: entry.rows,
+        table: sig.throws.length ? { title: "Throws", head: ["Code", "When"], rows: entry.errors } : undefined,
+      },
+    };
+    delete focus[nodeId.apiEndpoint];
+    for (const [k, v] of Object.entries(focus)) focus[k] = v.filter((id) => id !== nodeId.apiEndpoint);
+    focus[nodeId.api] = [rootId, nodeId.api, ...contract.map((k) => k.id)];
+    for (const k of contract) focus[k.id] = [rootId, nodeId.api, k.id];
+  }
+  return { ...spec, focus, root: { id: rootId, data: { ...functionNode(m, fn).data, big: true } } };
 }
