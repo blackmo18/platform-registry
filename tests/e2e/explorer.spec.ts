@@ -273,8 +273,10 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
 test("draws links and calls one column right, with conditions, ends and where each node comes from", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
   await expect(node(page, "process:reject-duplicate")).toBeVisible();
-  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(2);
-  await expect(page.locator(".fel.flowl", { hasText: "idNumber already registered" })).toBeVisible();
+  // The call to Get Additional Data, and Check duplicate's two arms: 1 row, and else.
+  await expect(page.locator(".react-flow__edge path.flowl")).toHaveCount(3);
+  await expect(page.locator(".fel.flowl", { hasText: "1 row" })).toBeVisible();
+  await expect(page.locator(".fel.flowl", { hasText: /^else$/ })).toBeVisible();
   await expect(node(page, "process:reject-duplicate").locator(".ends")).toHaveText("ends");
   // Add school details calls Get Additional Data, which moves it one column right and below. Persistence and
   // Response has no written link in, so it stays in the first column, under Input validation.
@@ -696,7 +698,7 @@ test("a feature with several lines lists them, and each line has its own page", 
   await page.goto("/platform/student/service/student/feature/register");
   const versions = page.locator("section").filter({ has: page.getByRole("heading", { name: "Versions (2)" }) });
   await expect(versions.locator(".xm strong")).toHaveText(["v1", "v2 (this page)"]);
-  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.2 · deprecated until 2027-06-30");
+  await expect(versions.locator(".xm .mono").first()).toHaveText("1.1.3 · deprecated until 2027-06-30");
   // The other lines are not "other features".
   const others = page.locator("section").filter({ has: page.getByRole("heading", { name: "Other features" }) });
   await expect(others.getByText("Register student", { exact: false })).toHaveCount(0);

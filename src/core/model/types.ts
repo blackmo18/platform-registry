@@ -207,6 +207,8 @@ export interface Link {
   /** Set when the step calls the group `to`, by this index in its `calls`. The group returns to the step. */
   call?: number;
   when?: string;
+  /** The `else` arm of a branch: taken when no condition holds. */
+  otherwise?: true;
   /** What goes along the link: as written, or the sender's whole out. */
   pass?: string[];
   /** Left out in the file: the item after the sender in the list. Not drawn. */
@@ -218,8 +220,13 @@ export interface FlowNode {
   id: string;
   in: Payload;
   out: Payload;
-  /** As written: links, end, or nothing (the item after it runs next). */
-  next?: { to: string; when?: string; pass?: string[]; line: number }[] | "end";
+  /**
+   * As written: links, end, or nothing (the item after it runs next). A branch (`next: when`) gives one
+   * link per arm, in order, the `else` arm with `otherwise`.
+   */
+  next?: { to: string; when?: string; otherwise?: true; pass?: string[]; line: number }[] | "end";
+  /** A branch's `on:`: the id of the call of this step whose answer its arms match. */
+  on?: string;
   line: number;
 }
 
@@ -239,6 +246,13 @@ export interface Step extends FlowNode {
   rules: string[];
   map: [string, string][];
   calls: Call[];
+  /**
+   * A branch with no `else`: where the flow goes when no condition holds. The id of the item after it,
+   * "end" when nothing follows, or "return" in a called group, which goes back to its caller.
+   */
+  fallthrough?: string;
+  /** For a step with a branch: where file order goes after it (a step or group id, "end", or "return"). */
+  inOrder?: string;
 }
 
 export interface Group extends FlowNode {

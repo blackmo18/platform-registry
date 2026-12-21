@@ -65,7 +65,7 @@ describe("data flow", () => {
     const how = (id: string) => s.process.steps.find((x) => x.id === `process:${id}`)!.data.info!.how;
     expect(how("build-record")).toBe("Needs ValidRequest from the group's in and School from 3.1 Resolve school. Hands on StudentRecord, which the group returns.");
     expect(how("respond")).toMatch(/Runs after 5\. Publish event, but uses nothing it makes\./);
-    expect(how("reject-duplicate")).toMatch(/Runs after 2\. Check duplicate when idNumber already registered\./);
+    expect(how("reject-duplicate")).toMatch(/Runs after 2\. Check duplicate when 1 row\./);
   });
 
   it("says plainly when a step's data flow is not checked", async () => {

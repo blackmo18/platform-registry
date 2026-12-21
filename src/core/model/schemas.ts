@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ARM_PATTERN } from "./arms";
 import { ID_PATTERN, RESERVED_IDS } from "../address";
 import { BROKERS } from "../brokers";
 import { EntrySchema } from "../entry";
@@ -99,12 +100,24 @@ const payloads = (what: string) =>
   z.union([z.string(), z.array(payloadName)]).describe(`${what}: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step`);
 const link = z.strictObject({
   to: nodeIdText.describe("Id of the step that runs next. To start a group, call it from a step instead"),
-  when: text.optional().describe("The condition for taking this link, in a phrase; shown on the line"),
+  when: text.optional().describe("Replaced: a branch is written next: { when: [- <condition> -> <step>, - else -> <step>] }"),
   pass: z.array(payloadName).optional().describe("What goes along this link; defaults to everything in the sender's out"),
-}).describe("A link to the step that runs next");
+}).describe("A jump to the step that runs next");
+const ARM_HELP = "an arm is `<condition> -> <step>` (or `then`), and the last may be `else -> <step>`; quote an arm whose condition has `: `, and note that ` #` starts a comment";
+const armString = z.string().regex(new RegExp(ARM_PATTERN), ARM_HELP);
+const arm = z
+  .union([
+    armString,
+    z.record(armString, z.strictObject({ pass: z.array(payloadName).optional().describe("What goes along this arm; defaults to everything in the sender's out") })).refine((o) => Object.keys(o).length === 1, ARM_HELP),
+  ], { error: ARM_HELP })
+  .describe("`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along");
+const branch = z.strictObject({
+  on: id.optional().describe("The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> …"),
+  when: z.array(arm).min(1, "when needs at least one arm: - <condition> -> <step>").describe("Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"),
+}).describe("A branch, like Kotlin's when");
 const next = z
-  .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end")])
-  .describe("Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies");
+  .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end"), branch])
+  .describe("Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself");
 
 const step = z.strictObject({
   id: nodeIdText.describe("Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id>"),

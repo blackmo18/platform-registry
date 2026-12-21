@@ -1,5 +1,6 @@
 import { lineKey, lineName } from "../../versions";
 import { callVerb, consumedBy, emitsOf } from "../../model/effects";
+import { replies } from "@/core/model/flow";
 import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
 import { numbered } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
@@ -58,13 +59,17 @@ export interface Target {
   tier: Tier;
 }
 
-/** A written link of the process: `when` always shows on the line, `pass` when the line is lit. */
+/** A written link of the process: `when` always shows on the line ("else" for the else arm), `pass` when the line is lit. */
 export interface FlowLine {
   from: string;
   to: string;
   when?: string;
   pass?: string[];
   implicit?: boolean;
+  /** An implicit link a branch with no else falls through to: drawn, labelled "otherwise", but it doesn't move its target. */
+  fallthrough?: boolean;
+  /** Drawn, but keeps its target where the order of the list puts it: a fall-through, or an else arm to the item below. */
+  stay?: boolean;
 }
 
 /** A payload as one line: the free text, or the names. */
@@ -238,9 +243,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     const got = Object.entries(f.dataflow.needs[l.to] ?? {}).filter(([, srcs]) => srcs.some((s) => makers.has(s))).map(([n]) => n);
     return got.length ? got : undefined;
   };
+  /** The implicit link a branch with no else takes when no condition holds: from the step, or from its group when it is the group's last. */
+  const fallsThrough = (l: Link) =>
+    !!l.implicit && f.steps.some((st) => st.fallthrough === l.to && (st.id === l.from || (st.group === l.from && groupById.get(l.from)?.steps.at(-1) === st.id)));
+  const whenOf = (l: Link) => l.when ?? (l.otherwise ? "else" : undefined);
   const links: FlowLine[] = f.flow
     .filter((l) => known(l.from) && known(l.to))
-    .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: l.when, pass: l.pass ?? carried(l), ...(l.implicit ? { implicit: true } : {}) }));
+    .map((l) => ({ from: drawn(l.from), to: drawn(l.to), when: whenOf(l), pass: l.pass ?? carried(l), ...(l.implicit ? { implicit: true } : {}), ...(fallsThrough(l) ? { fallthrough: true, stay: true } : {}), ...(l.otherwise && stepById.get(l.from)?.inOrder === l.to ? { stay: true } : {}) }));
   /** What a step or group publishes or writes: its own calls, and the groups it calls. */
   const emitsFor = (n: FlowNode) => emitsOf(groupById.has(n.id) ? f.steps.filter((st) => st.group === n.id) : f.steps.filter((st) => st.id === n.id), entry, m.entities, f.steps);
   const callTo = (st: Step, c: Call) => {
@@ -252,7 +261,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const flowRows = (n: FlowNode): [string, string][] => [
     ["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"],
     ...(emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
-    ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : []),
+    ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : replies(n) ? [["Next", "ends the process: a reply ends the request"] as [string, string]] : []),
   ];
   /** A group's steps' links out of it: where the feature goes once the group is done. */
   const exitsOf = (g: Group) => f.steps.filter((st) => st.group === g.id && Array.isArray(st.next)).flatMap((st) => (st.next as Exclude<Step["next"], "end" | undefined>).filter((l) => !g.steps.includes(l.to)));
@@ -271,12 +280,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         : undefined;
   /** Where a node goes next and where it is reached from, as the details box's links. */
   const linksOf = (id: string) => {
+    const on = stepById.get(id)?.on;
     const out = f.flow.filter((l) => l.from === id && known(l.to)).map((l) => ({
-      label: `${l.call !== undefined ? "Calls" : "Next"} → ${nameOf(l.to)}${l.when ? ` when ${l.when}` : ""}${l.pass?.length ? ` · passes ${l.pass.join(", ")}` : ""}${l.implicit ? " (in order)" : ""}`,
+      label: `${l.call !== undefined ? "Calls" : "Next"} → ${nameOf(l.to)}${l.when ? ` when ${on ? `${on} answers ` : ""}${l.when}` : l.otherwise ? " otherwise (else)" : ""}${l.pass?.length ? ` · passes ${l.pass.join(", ")}` : ""}${fallsThrough(l) ? " otherwise (no else: in order)" : l.implicit ? " (in order)" : ""}`,
       href: `#${drawn(l.to)}`,
     }));
     const inc = f.flow.filter((l) => l.to === id && known(l.from)).map((l) => ({
-      label: `${l.call !== undefined ? "Called by" : "Comes from"} ← ${nameOf(l.from)}${l.when ? ` when ${l.when}` : ""}${l.implicit ? " (in order)" : ""}`,
+      label: `${l.call !== undefined ? "Called by" : "Comes from"} ← ${nameOf(l.from)}${l.when ? ` when ${l.when}` : l.otherwise ? " otherwise (else)" : ""}${fallsThrough(l) ? " otherwise (no else: in order)" : l.implicit ? " (in order)" : ""}`,
       href: `#${drawn(l.from)}`,
     }));
     return out.length || inc.length ? [...out, ...inc] : undefined;
@@ -304,7 +314,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     return {
       id: g.id, boxId,
       data: {
-        variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || undefined,
+        variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || g.steps.some((id) => replies(stepById.get(id)!) && g.steps.at(-1) === id) || undefined,
         final: g.final ? "final" : undefined, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
           variant: "branch", tag: "Group", title: g.title, description: note, how: textOf(g).how, source: `architecture/${f.source.file}:${g.line}`,
@@ -337,7 +347,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         sub: st.calls.some((c) => c.async) && !said(st.out) ? `${said(st.in) ?? "…"} → nothing back` : inOut(st),
         async: st.calls.some((c) => c.async) || undefined,
         emits: emitsFor(st).length || undefined,
-        ends: st.next === "end" || undefined,
+        ends: st.next === "end" || replies(st) || undefined,
         info: {
           variant: st.kind, title: numbered(st), description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
           rows: [["Step id", st.id], ...flowRows(st)],

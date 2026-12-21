@@ -3,6 +3,7 @@ import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
+import { parseArm } from "./arms";
 import { emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
@@ -10,7 +11,7 @@ import { requiredParents } from "./files";
 import type { ParsedFile } from "./parse";
 import { positionOf } from "./positions";
 import type { ClientDoc, FeatureDoc, OutcomeDoc, FunctionDoc, LibraryDoc, PlatformDoc, ResourceDoc, ServiceDoc, StepDoc } from "./schemas";
-import type { Call, Client, Diagnostic, Entity, EventEntity, Feature, Status, VersionRef, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
+import type { Call, Client, Diagnostic, FlowNode, Entity, EventEntity, Feature, Status, VersionRef, Field, FunctionEntity, Group, Library, Missing, Model, Payload, Platform, Resource, Service, Step, Use } from "./types";
 import { numbered } from "./types";
 
 type EntityFile = Extract<ParsedFile, { role: "entity" }>;
@@ -472,8 +473,28 @@ export function link(files: ParsedFile[]): Model {
     const paths = new Map<string, (string | number)[]>();
     const nodeAt = (id: string, ...more: (string | number)[]) => src(f, [...(paths.get(id) ?? ["processes"]), ...more]);
     const payload = (v: string | string[] | undefined): Payload => (Array.isArray(v) ? { names: v } : v ? { text: v } : {});
-    const linksOf = (n: { next?: StepDoc["next"] }, path: (string | number)[]) =>
-      n.next === "end" || !n.next ? n.next : n.next.map((l, k) => ({ ...l, line: src(f, [...path, "next", k]).line }));
+    /** A node's `next:` as links: a jump list as written, or one link per arm of a branch, in order. */
+    const linksOf = (n: { id?: string; group?: string; next?: StepDoc["next"] }, path: (string | number)[]): FlowNode["next"] => {
+      const nx = n.next;
+      if (nx === "end" || !nx) return nx;
+      const name = n.id ?? n.group;
+      if (Array.isArray(nx)) {
+        nx.forEach((l, k) => {
+          if (l.when) report({ ...src(f, [...path, "next", k, "when"]), message: `"${name}" writes a condition on a link; a branch is now written with next: when.`, hint: `Write next: { when: [- ${l.when} -> ${l.to}, - else -> <step>] }. The else arm says where it goes when the condition doesn't hold.` });
+        });
+        if (nx.length > 1 && nx.every((l) => !l.when))
+          report({ ...src(f, [...path, "next"]), severity: "warning", group: "Consistency", message: `"${name}" jumps to ${nx.length} steps at once (${nx.map((l) => l.to).join(", ")}).`, hint: "For a choice between them, write a branch: next: { when: [- <condition> -> <step>, - else -> <step>] }. To run steps side by side, put them in a parallel group and call it." });
+        return nx.map((l, k) => ({ to: l.to, when: l.when, pass: l.pass, line: src(f, [...path, "next", k]).line }));
+      }
+      const arms = nx.when.map((a, k) => ({ arm: parseArm(a), k }));
+      const elses = arms.filter((x) => x.arm?.otherwise);
+      if (elses.length > 1) report({ ...src(f, [...path, "next", "when", elses[1].k]), message: `"${name}" has ${elses.length} else arms.`, hint: "A branch has at most one else, as its last arm." });
+      else if (elses.length && elses[0].k !== arms.length - 1) report({ ...src(f, [...path, "next", "when", elses[0].k]), message: `The else arm of "${name}" is not the last, so the arms after it are never tried.`, hint: "Move - else -> … to the end of when:." });
+      arms.forEach(({ arm, k }) => {
+        if (arm?.sep === "then") report({ ...src(f, [...path, "next", "when", k]), severity: "warning", group: "Consistency", message: `An arm of "${name}" is written with then; files use -> so they read the same.`, hint: "Run npm run tidy, which rewrites then to -> and changes nothing else." });
+      });
+      return arms.flatMap(({ arm, k }) => (arm ? [{ to: arm.to, ...(arm.when ? { when: arm.when } : { otherwise: true as const }), pass: arm.pass, line: src(f, [...path, "next", "when", k]).line }] : []));
+    };
     const items: string[] = [];
     const groupIds = new Set<string>();
     const groups: Group[] = [];
@@ -540,14 +561,44 @@ export function link(files: ParsedFile[]): Model {
         }
         return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, async: c.async || undefined, missing: r.missing, line: at.line };
       });
+      const on = st.next && !Array.isArray(st.next) && st.next !== "end" ? st.next.on : undefined;
+      if (on && !callIds.has(on)) {
+        const guess = closest(on, [...callIds]);
+        report({ ...src(f, [...path, "next", "on"]), message: `Step "${st.id}" branches on "${on}", which is not one of its calls.`, hint: guess ? `Did you mean "${guess}"?` : callIds.size ? `Its calls are: ${[...callIds].join(", ")}. A call's id defaults to the last part of its to:, or set id:.` : "on: names a call of this step whose answer the arms match. Add the call, or remove on:." });
+      }
       return {
         id: st.id, number: String(i + 1), position: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
-        next: linksOf(st, path), line: src(f, path).line,
+        next: linksOf(st, path), ...(on ? { on } : {}), line: src(f, path).line,
         rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
       };
     });
     numberSteps(steps, nodeAt, what);
     const flow = flowOf(items, groups, steps);
+    // A call always comes back, so a group that replies to the client can't be called: the reply would end the request.
+    for (const st of steps)
+      st.calls.forEach((c, j) => {
+        const reply = c.group ? (groupSteps.get(c.group) ?? []).find((x) => x.kind === "response") : undefined;
+        if (reply) report({ ...src(f, [...paths.get(st.id)!, "calls", j, "to"]), message: `Step "${st.id}" calls group "${c.group}", whose step "${reply.id}" replies to the client. A call comes back, but a reply ends the request.`, hint: `To end the request there, link to "${reply.id}" instead: next: { when: [- <condition> -> ${reply.id}, - else -> <step>] }, and take it out of the group.` });
+      });
+    // A branch with no else falls through to the item after it: say where, so the drawing, the brief and the hint can.
+    const calledGroups = new Set(flow.filter((l) => l.call !== undefined).map((l) => l.to));
+    const chain = items.filter((id) => !calledGroups.has(id));
+    for (const st of steps) {
+      if (!Array.isArray(st.next) || !st.next.some((l) => l.when || l.otherwise)) continue;
+      // Where file order goes after this step: the next step of its group, else the item after the group (or the step).
+      const g = st.group ? groups.find((x) => x.id === st.group) : undefined;
+      const k = g ? g.steps.indexOf(st.id) : -1;
+      const after = chain[chain.indexOf(g?.id ?? st.id) + 1];
+      st.inOrder = g && !g.parallel && k < g.steps.length - 1 ? g.steps[k + 1] : g && calledGroups.has(g.id) ? "return" : (after ?? "end");
+      if (!st.next.every((l) => !!l.when)) continue;
+      st.fallthrough = st.inOrder;
+      if (st.fallthrough === "return") continue;
+      report({
+        ...src(f, [...paths.get(st.id)!, "next"]), severity: "warning", group: "Consistency",
+        message: `Step "${st.id}" has no else arm, so when no condition holds it goes on to ${st.fallthrough === "end" ? "the end of the process" : `"${st.fallthrough}"`} only because of where it sits in the file.`,
+        hint: `Say so: add - else -> ${st.fallthrough} as the last arm of when:.`,
+      });
+    }
     /** The flow checks, run once every function's process is linked. */
     const live = (f.doc as { status?: string }).status !== "archived";
     const check = (entry: string[]) => checkFlow({ items, groups, steps, at: nodeAt, report, entry, live }, flow);

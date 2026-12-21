@@ -19,7 +19,8 @@
     "e2e": "playwright test --trace off",
     "context": "tsx scripts/context.ts",
     "migrate-versions": "tsx scripts/migrate-versions.ts",
-    "versions": "tsx scripts/versions.ts"
+    "versions": "tsx scripts/versions.ts",
+    "tidy": "tsx scripts/tidy.ts"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.1.3",

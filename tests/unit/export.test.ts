@@ -67,7 +67,7 @@ describe("export a final group to a function", () => {
     await exportGroup({ feature: FEATURE, group: GROUP, root: dir });
     await expect(exportGroup({ feature: FEATURE, group: GROUP, root: dir })).rejects.toThrow(/already has a function with the id get-additional-data/);
     await unlink(path.join(dir, FN_FILE));
-    await replaceIn(dir, REGISTER, "- to: reject-duplicate", "- to: reject-duplicat");
+    await replaceIn(dir, REGISTER, "- 1 row -> reject-duplicate", "- 1 row -> reject-duplicat");
     await expect(exportGroup({ feature: FEATURE, group: GROUP, root: dir })).rejects.toThrow(/has \d+ error\(s\). Fix them first/);
     expect(existsSync(path.join(dir, FN_FILE))).toBe(false);
   });

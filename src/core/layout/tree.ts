@@ -142,7 +142,7 @@ function layoutProcess(spec: FeatureSpec) {
   // the cap keeps one finite.
   const col = new Map(items.map((it) => [it.id, 0]));
   const between = spec.process.links
-    .filter((l) => !l.implicit)
+    .filter((l) => !l.implicit && !l.stay)
     .map((l) => ({ ...l, a: itemOf.get(l.from), b: itemOf.get(l.to) }))
     .filter((l): l is typeof l & { a: string; b: string } => !!l.a && !!l.b && l.a !== l.b);
   for (let changed = true, round = 0; changed && round < items.length; round++) {
@@ -159,7 +159,7 @@ function layoutProcess(spec: FeatureSpec) {
   // Groups reached via a written `next:` link from a step are not numbered or auto-incremented.
   const calledByStep = new Set(
     spec.process.links
-      .filter((l) => !l.implicit && !boxes.has(l.from) && boxes.has(l.to))
+      .filter((l) => !l.implicit && !l.stay && !boxes.has(l.from) && boxes.has(l.to))
       .map((l) => l.to),
   );
   let n = 0;
@@ -216,12 +216,12 @@ function layoutProcess(spec: FeatureSpec) {
   }
   // Written links: from the sender's right into the target's left. A box end meets it at its title.
   spec.process.links.forEach((l, i) => {
-    if (l.implicit || !port.has(l.from) || !port.has(l.to)) return;
+    if ((l.implicit && !l.fallthrough) || !port.has(l.from) || !port.has(l.to)) return;
     const handle = (id: string, side: "s" | "t") => (boxes.has(id) ? (side === "s" ? "fsr" : "ftl") : side === "s" ? "sr" : "tl");
     // Dotted and coloured by what it points at, like a line to a dependency: a step's kind, or a box's first step.
     const target = boxes.get(l.to)?.[0] ?? spec.process.steps.find((st) => st.id === l.to);
     edges.push({
-      ...edge(l.from, l.to, { animated: true, variant: target?.data.variant, arrow: true, label: l.when ?? (l.pass?.length ? `passes ${l.pass.join(", ")}` : undefined), quiet: !l.when }),
+      ...edge(l.from, l.to, { animated: true, variant: target?.data.variant, arrow: true, label: l.fallthrough ? "otherwise" : l.when ?? (l.pass?.length ? `passes ${l.pass.join(", ")}` : undefined), quiet: !l.when && !l.fallthrough }),
       id: `flow:${i}:${l.from}->${l.to}`, sourceHandle: handle(l.from, "s"), targetHandle: handle(l.to, "t"), flow: true,
     });
   });

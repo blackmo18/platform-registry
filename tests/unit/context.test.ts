@@ -21,6 +21,21 @@ describe("feature brief (npm run context)", async () => {
     ]);
   });
 
+  it("gives a branch one scenario per arm, in order, with the call whose answer decides", () => {
+    expect(b.scenarios.filter((s) => s.kind === "branch").map((s) => s.text)).toEqual([
+      "When Student DB answers 1 row, check-duplicate goes to reject-duplicate.",
+      "Otherwise (none of the above), check-duplicate goes to add-school-details.",
+    ]);
+    expect(kinds(b)).not.toContain("branch-no-else");
+  });
+
+  it("asks for an else when a branch only falls through", async () => {
+    const m2 = await loadVariant((d) => replaceIn(d, REGISTER, "            - else -> add-school-details\n", ""));
+    const gap = featureBrief(m2, "student/student/register").gaps.find((g) => g.kind === "branch-no-else");
+    expect(gap?.text).toContain(`falls through to "add-school-details"`);
+    expect(gap?.text).toContain("- else -> add-school-details");
+  });
+
   it("does not take another service's answer (School | 404) for one of ours", () => {
     expect(kinds(b)).not.toContain("error-not-in-contract");
   });

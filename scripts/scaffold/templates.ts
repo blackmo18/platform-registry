@@ -48,10 +48,11 @@ const PROCESS_TEMPLATE =
   "    does: Checks the request.\n" +
   "    in: [request]          # payload names, checked against what comes before (text is a warning)\n" +
   "    out: [ValidRequest]\n" +
-  "    # next:                     # leave out to go to the item below; or `end`\n" +
-  "    #   - to: <step-id>\n" +
-  "    #     when: <condition>\n" +
-  "    #     pass: [ValidRequest]\n" +
+  "    # next:                     # leave out to go to the item below; `end`; or a branch:\n" +
+  "    #   on: <call-id>           # optional: the call of this step whose answer decides\n" +
+  "    #   when:                   # tried top to bottom; the first that holds wins\n" +
+  "    #     - <condition> -> <step-id>\n" +
+  "    #     - else -> <step-id>\n" +
   "    # calls:\n" +
   "    #   - to: get-additional-data  # a group below: it runs like a function, then this step goes on\n" +
   "    #     async: true              # optional: start it and go on without waiting (nothing comes back)\n" +

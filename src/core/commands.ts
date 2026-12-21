@@ -18,7 +18,7 @@ export const swapCallSnippet = (fn: Address) => `- to: ${fnRef(fn)}`;
  * `ack: after` still point at it, with the group's in and out. A group that is run inline may have steps
  * that link out of it: those links go on the step (or the group's `next: end`). A called group has none.
  */
-export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: string; pass?: string[] }[] = []): string {
+export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: string; otherwise?: true; pass?: string[] }[] = []): string {
   const lines = [`- id: ${g.id}`, "  kind: processing", `  label: ${g.title}`];
   const list = (key: string, v: { names?: string[]; text?: string }) => {
     if (v.names?.length) lines.push(`  ${key}: [${v.names.join(", ")}]`);
@@ -28,11 +28,16 @@ export function swapSnippet(g: Group, fn: Address, exits: { to: string; when?: s
   list("out", g.out);
   lines.push("  calls:", `    - to: ${fnRef(fn)}`);
   if (g.next === "end") lines.push("  next: end");
-  else if (exits.length) {
+  else if (exits.some((l) => l.when || l.otherwise)) {
+    lines.push("  next:", "    when:");
+    for (const l of exits) {
+      const arm = toFlowYaml(`${l.when ?? "else"} -> ${l.to}`);
+      lines.push(l.pass?.length ? `      - ${arm}: { pass: [${l.pass.join(", ")}] }` : `      - ${arm}`);
+    }
+  } else if (exits.length) {
     lines.push("  next:");
     for (const l of exits) {
       lines.push(`    - to: ${l.to}`);
-      if (l.when) lines.push(`      when: ${toFlowYaml(l.when)}`);
       if (l.pass?.length) lines.push(`      pass: [${l.pass.join(", ")}]`);
     }
   }
