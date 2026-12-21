@@ -113,7 +113,7 @@ const arm = z
   .describe("`<condition> -> <step>` or `else -> <step>` (`end` ends the process); { \"<arm>\": { pass: [...] } } to say what goes along");
 const branch = z.strictObject({
   on: id.optional().describe("The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> …"),
-  when: z.array(arm).min(1, "when needs at least one arm: - <condition> -> <step>").describe("Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs"),
+  when: z.array(arm).min(1, "when needs at least one arm: - <condition> -> <step>").describe("Arms tried top to bottom; the first that holds wins. The last may be else -> <step>; else is optional, and without it the item after this one runs"),
 }).describe("A branch, like Kotlin's when");
 const next = z
   .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end"), branch])

@@ -246,7 +246,7 @@ By default, steps run top to bottom in the order written, and a feature without 
 
 1. **A call always comes back.** A step that calls a group goes on once the group is done. So a group that replies to the client (has a `response` step) can't be called: the reply would end the request and the call could not come back (error). To end the request on a condition, branch to the reply step instead.
 2. **A reply ends the request.** A `kind: response` step with no `next:` stops the process, so you don't write `next: end` after it, and nothing written below it runs on into it.
-3. **A branch is `next: when`, like Kotlin's `when`.** Its arms are tried top to bottom and the first that holds wins. Each arm is one line, `<condition> -> <step>`; the last may be `else -> <step>` (or `-> end`). `on: <call id>` names the call of this step whose answer the arms match, so `1 row -> reject-duplicate` reads "when student-db answers 1 row". Without `else`, `check` warns and names the item the flow falls through to; the details box and the brief name that path, and the diagram draws it only when it leads to another column.
+3. **A branch is `next: when`, like Kotlin's `when`.** Its arms are tried top to bottom and the first that holds wins. Each arm is one line, `<condition> -> <step>`; the last may be `else -> <step>` (or `-> end`). `on: <call id>` names the call of this step whose answer the arms match, so `1 row -> reject-duplicate` reads "when student-db answers 1 row". `else` is optional: without it, when no condition holds, the flow goes on to the next item, as with no `next:` at all. The details box and the brief name that path, and the diagram draws it only when it leads to another column.
 
 ```yaml
 next:
@@ -591,7 +591,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 **Process flow**
 - `in` or `out` written as text, not a list of payload names (warning, in any line that is not archived). The last steps' `out` is the reply and may be text. Nothing after text can be followed, and the details box says "Data flow not checked".
 - `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
-- `next: when`: an arm that is not `<condition> -> <step>` (error); `else` not last, or two `else` arms (error); `on:` that names no call of the step, with a "did you mean" (error); no `else` (warning, with the arm to add, unless it is the last step of a called group, which returns); an arm written with `then` (warning: run `npm run tidy`).
+- `next: when`: an arm that is not `<condition> -> <step>` (error); `else` not last, or two `else` arms (error); `on:` that names no call of the step, with a "did you mean" (error); an arm written with `then` (warning: run `npm run tidy`).
 - A `when:` on a link of a `next:` list (error: write a branch). A list that jumps to two or more steps at once (warning).
 - A call to a group that contains a `response` step (error): a call comes back, a reply ends the request.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
@@ -824,7 +824,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
 | `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
 | `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
-| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs |
+| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>; else is optional, and without it the item after this one runs |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |
@@ -884,7 +884,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
 | `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
 | `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
-| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs |
+| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>; else is optional, and without it the item after this one runs |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |
