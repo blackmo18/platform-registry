@@ -9,7 +9,7 @@ import { ArchitectureLoader } from "@/core/model/load";
 import type { Model } from "@/core/model/types";
 import { pageView, type Route } from "@/core/page";
 import { highlightFor } from "@/ui/state/highlight";
-import { SAMPLE } from "./helpers";
+import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 /** A box of process steps, not a box of functions of one level. */
 const isStepBox = (n: Graph["nodes"][number]) => n.type === "lane" && !/^group:(calls|deps)-/.test(n.id);
@@ -32,10 +32,11 @@ function routes(model: Model): Route[] {
   return out;
 }
 
-const graphOf = (r: Route): Graph => {
-  const page = pageView(m, r)!;
+const graphFor = (model: Model, r: Route): Graph => {
+  const page = pageView(model, r)!;
   return page.tree ? layoutFeatureTree(page.tree, new Set()) : page.graph!;
 };
+const graphOf = (r: Route): Graph => graphFor(m, r);
 
 describe("views", () => {
   it("builds every page, with unique, typed node ids and edges between existing nodes", () => {
@@ -246,12 +247,14 @@ describe("views", () => {
     const links = g.edges.filter((e) => e.flow);
     expect(links.map((e) => [e.source, e.target, e.label, e.quiet])).toEqual([
       ["process:add-school-details", "group:steps-get-additional-data", undefined, true],
-      ["process:check-duplicate", "process:reject-duplicate", "idNumber already registered", false],
+      ["process:check-duplicate", "process:reject-duplicate", "1 row", false],
+      // The else arm is drawn and labelled, but goes where the order goes anyway, so it moves nothing.
+      ["process:check-duplicate", "process:add-school-details", "else", false],
     ]);
     // Out of the sender's right, into the target's left; a box at its title.
     expect(links[0]).toMatchObject({ sourceHandle: "sr", targetHandle: "ftl" });
     // Dotted and coloured like dependency lines: by the kind of the step pointed at, or a box's first step.
-    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "integration"], [true, "response"]]);
+    expect(links.map((e) => [e.animated, e.variant])).toEqual([[true, "integration"], [true, "response"], [true, "processing"]]);
     // Input validation → (check-duplicate) → Reject: columns 0, 1. Add school details → Get Additional Data: 0, 1.
     // Persistence has no written link in, so it stays in the first column.
     const x = (id: string) => g.nodes.find((n) => n.id === id)!.position.x;
@@ -272,6 +275,15 @@ describe("views", () => {
     expect(new Set(filter.nodes.filter(isStepBox).map((n) => n.position.x)).size).toBe(1);
   });
 
+  it("draws a branch's fall-through, labelled otherwise, without moving its target", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/features/register/v2/feature.yaml", "            - else -> add-school-details\n", ""));
+    const g = graphFor(m, { view: "feature", platform: "student", service: "student", feature: "register" });
+    const line = g.edges.find((e) => e.flow && e.label === "otherwise")!;
+    expect(line).toMatchObject({ source: "group:steps-input-validation", target: "process:add-school-details", quiet: false });
+    const x = (id: string) => g.nodes.find((n) => n.id === id)!.position.x;
+    expect(x("process:add-school-details")).toBe(x("group:steps-input-validation") + 22);
+  });
+
   it("lights a link's other end with the step or group it leaves", () => {
     const g = graphOf({ view: "feature", platform: "student", service: "student", feature: "register" });
     expect(g.focus!["process:check-duplicate"]).toEqual(expect.arrayContaining(["process:reject-duplicate"]));
@@ -280,7 +292,7 @@ describe("views", () => {
     // In-order hand-ons are not links: Persistence doesn't light with Get Additional Data.
     expect(g.focus!["group:steps-get-additional-data"]).not.toContain("group:steps-persistence-and-response");
     const lit = highlightFor(g, "process:add-school-details", null).lit!;
-    expect(g.edges.filter((e) => e.flow && lit.has(e.id)).map((e) => e.target)).toEqual(["group:steps-get-additional-data"]);
+    expect(g.edges.filter((e) => e.flow && lit.has(e.id)).map((e) => e.target)).toEqual(["group:steps-get-additional-data", "process:add-school-details"]);
     // The lone reject step stands outside any box; the group that ends says so.
     const reject = g.nodes.find((n) => n.id === "process:reject-duplicate")!;
     expect(reject.parentId).toBeUndefined();

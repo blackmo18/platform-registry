@@ -242,6 +242,24 @@ Every feature also gets a **Side effects** box: what it publishes to an event, q
 
 By default, steps run top to bottom in the order written, and a feature without `next:` means exactly that. To branch or skip ahead, give steps ids and link them with `next:`. **`next:` only names steps.** A group is never linked to: a step starts it by *calling* it, like a function (`calls: - to: <group id>`). Loops are not allowed (see the rules below).
 
+**Three rules decide where the flow goes.**
+
+1. **A call always comes back.** A step that calls a group goes on once the group is done. So a group that replies to the client (has a `response` step) can't be called: the reply would end the request and the call could not come back (error). To end the request on a condition, branch to the reply step instead.
+2. **A reply ends the request.** A `kind: response` step with no `next:` stops the process, so you don't write `next: end` after it, and nothing written below it runs on into it.
+3. **A branch is `next: when`, like Kotlin's `when`.** Its arms are tried top to bottom and the first that holds wins. Each arm is one line, `<condition> -> <step>`; the last may be `else -> <step>` (or `-> end`). `on: <call id>` names the call of this step whose answer the arms match, so `1 row -> reject-duplicate` reads "when student-db answers 1 row". Without `else`, `check` warns and names the item the flow falls through to; the diagram draws that path, labelled *otherwise*.
+
+```yaml
+next:
+  on: lookup                     # optional: the id of one of this step's calls
+  when:
+    - 1 row -> reject-duplicate
+    - else -> add-school-details # last; goes where nothing above holds
+```
+
+You may type `then` instead of `->` (`- 1 row then reject-duplicate`): it reads the same, `check` warns, and **`npm run tidy`** rewrites it to `->` so every file reads alike (`npm run tidy -- --check` changes nothing and fails if an arm would change, for CI). Quote an arm whose condition has `: ` in it (`- "status: taken -> reject"`), and remember that ` #` starts a comment. An arm that needs `pass:` is a one-key map: `- 1 row -> reject-duplicate: { pass: [idNumber] }`. The arms are a list, not a map, because a map would reorder keys that look like numbers and "first match wins" would break. The registry reads YAML 1.2, where `on` is a plain key; YAML 1.1 tools such as PyYAML read a bare `on` as `true`, so quote it (`"on": lookup`) if one of those must read these files.
+
+A plain list, `next: [{ to: <step> }]`, is a jump: it always goes there. A list with two or more targets runs them all, which is rarely what's meant, so `check` warns and suggests a branch, or a parallel group to run them side by side. A `when:` on a list entry is the old form of a branch and is an error, with the arm to write instead.
+
 **A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
 
 **Waiting or not: sync, async and parallel.** Whether a step waits for what it calls is an architecture decision, so it is written, never left to the code. It decides what a reply promises (a 201 after a publish nobody waited for only says the student is saved), what a failure after the database commit turns into (a 5xx for a saved student, or nothing anyone sees), how long the reply takes (the slowest call, or only the ones waited for), and which tests to write. There are three ways to write it:
@@ -321,11 +339,16 @@ processes:
         label: Check duplicate
         in:  [ValidRequest]
         out: [ValidRequest]
+        calls:
+          - to: student-db
+            id: lookup                  # named, so the branch can say whose answer decides
+            sends: SELECT WHERE idNumber = :idNumber
+            gets: 0 rows → ok · 1 row → 409
         next:
-          - to: reject-duplicate        # step → step, only on this condition
-            when: idNumber already registered
-            pass: [idNumber]            # optional: narrows what goes along this link
-                                        # every link has a when, so the item below runs when none applies
+          on: lookup                    # the arms match this call's answer, tried top to bottom
+          when:
+            - 1 row -> reject-duplicate
+            - else -> add-school-details  # goes where order would go anyway: drawn, nothing moves
   - id: add-school-details
     kind: processing
     label: Add school details
@@ -345,13 +368,12 @@ processes:
   - group: Persistence and Response
     id: persistence-and-response
     in: [StudentRecord]
-    next: end                           # stops here: the step below is only reached by its link
-    steps: …
-  - id: reject-duplicate                # a step on its own
-    kind: response
+    steps: …                            # its last step, Respond, replies: that ends the request,
+                                        #   so nothing runs on into the step below
+  - id: reject-duplicate                # a step on its own, reached only by the branch
+    kind: response                      # a reply ends the request: no next: end needed
     label: Reject duplicate
     in: [idNumber]
-    next: end
 ```
 
 | Key | On | Means |
@@ -360,7 +382,7 @@ processes:
 | `in` | step, group | What it needs: a list of whole payload names (`[ValidRequest, School]`), checked against the flow. `request` or `message` is what the entry hands the first step, with the entry's input fields. A step that needs one field of a payload takes the whole payload in, and its `does:` says which field. Text instead of a list is a warning. |
 | `out` | step | What it hands on: a list of payload names. Only the last steps, whose result is the reply, may say it in words (`out: 201 Created with the Student`). An `out` nothing after it takes in is a warning, so leave it out (a call's `gets:` still says what comes back). |
 | `out` | group | Its return value, as a map from each result to where it comes from: `{ StudentRecord: build-record }` names the step of the group that puts it out; `{ ValidRequest: in }` passes one of the group's own `in` through. The step that calls the group, and what comes after that step, get what was there before plus these names. When two steps put out the same name, the map says which one is returned. |
-| `next` | step | `end`, or a list of `{ to, when?, pass? }`. Several entries are a branch or fan-out; several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, and so it does when every entry has a `when` and none applies. |
+| `next` | step | `end`; a jump, `[{ to, pass? }]`; or a branch, `{ on?, when: [<condition> -> <step>, …, else -> <step>] }` (see the three rules above). Several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, unless the step is a reply, which ends the request. |
 | `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
 
 **What the app and the brief work out from `in` and `out`.** For each name a step or group takes in, who makes it: the entry, an earlier step, or the group's own `in`. Nothing is written for it.
@@ -378,7 +400,7 @@ processes:
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
-**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end` shows an **ends** tag. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, a parallel group **PARALLEL** with a fork icon, and a step with any async call an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
+**How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end`, or that replies (a `response` step, or a group ending in one), shows an **ends** tag. A branch's arms are drawn with their conditions as labels and `else` as "else"; an arm that goes where the order would go anyway, and the fall-through of a branch without `else` (labelled *otherwise*), are drawn but don't move their target's column. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, a parallel group **PARALLEL** with a fork icon, and a step with any async call an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
 #### Final groups and exporting them to a function
 
@@ -569,6 +591,9 @@ Errors stop the build. Warnings are listed but do not stop it.
 **Process flow**
 - `in` or `out` written as text, not a list of payload names (warning, in any line that is not archived). The last steps' `out` is the reply and may be text. Nothing after text can be followed, and the details box says "Data flow not checked".
 - `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
+- `next: when`: an arm that is not `<condition> -> <step>` (error); `else` not last, or two `else` arms (error); `on:` that names no call of the step, with a "did you mean" (error); no `else` (warning, with the arm to add, unless it is the last step of a called group, which returns); an arm written with `then` (warning: run `npm run tidy`).
+- A `when:` on a link of a `next:` list (error: write a branch). A list that jumps to two or more steps at once (warning).
+- A call to a group that contains a `response` step (error): a call comes back, a reply ends the request.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
 - A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
@@ -796,7 +821,10 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].does` |  | string |  | One sentence on what happens |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
-| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
+| `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
+| `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
+| `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
+| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |
@@ -853,7 +881,10 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].does` |  | string |  | One sentence on what happens |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
-| `processes[].next` |  | object | one of 2 shapes, listed below | Where the flow goes next: a list of { to, when?, pass? } or end. Left out, it goes to the item after this one. When every link has a when, the item after it runs if none applies |
+| `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
+| `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
+| `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
+| `processes[].next.when` | yes | object[] | one of 2 shapes, listed below; at least 1 | Arms tried top to bottom; the first that holds wins. The last may be else -> <step>. Without else, check warns and the item after this one runs |
 | `processes[].rules` |  | string[] |  | Business rules the step enforces |
 | `processes[].map` |  | object[] |  | Field mappings, from → to |
 | `processes[].map[].from` | yes | string |  | Source field or expression |

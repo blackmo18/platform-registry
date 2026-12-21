@@ -7,7 +7,7 @@ const FILTER = "platforms/student/services/student/features/filter/v1/feature.ya
 const ofFile = (m: Model, file: string) => m.diagnostics.filter((d) => d.file === file);
 const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message} ${d.hint ?? ""}`.includes(text));
 const feature = (m: Model, address: string) => m.entities[address] as Feature;
-const written = (m: Model, id: string) => feature(m, id).flow.filter((l) => !l.implicit).map(({ from, to, when, pass, call }) => ({ from, to, when, pass, call }));
+const written = (m: Model, id: string) => feature(m, id).flow.filter((l) => !l.implicit).map(({ from, to, when, otherwise, pass, call }) => ({ from, to, when, otherwise, pass, call }));
 
 /** Process chaining: ids, next:, calls to groups, checked in/out. Each broken copy must be reported at its line. */
 describe("process flow", () => {
@@ -15,20 +15,26 @@ describe("process flow", () => {
     const m = await loadVariant(async () => {});
     expect(ofFile(m, REGISTER)).toEqual([]);
     expect(written(m, "student/student/register")).toEqual([
-      { from: "add-school-details", to: "get-additional-data", when: undefined, pass: undefined, call: 0 },
-      { from: "check-duplicate", to: "reject-duplicate", when: "idNumber already registered", pass: undefined, call: undefined },
+      { from: "add-school-details", to: "get-additional-data", when: undefined, otherwise: undefined, pass: undefined, call: 0 },
+      { from: "check-duplicate", to: "reject-duplicate", when: "1 row", otherwise: undefined, pass: undefined, call: undefined },
+      { from: "check-duplicate", to: "add-school-details", when: undefined, otherwise: true, pass: undefined, call: undefined },
     ]);
     const f = feature(m, "student/student/register");
-    // Every link of check-duplicate has a when, so the item below runs when none applies.
-    expect(f.flow).toContainEqual({ from: "input-validation", to: "add-school-details", implicit: true });
+    // check-duplicate says where it goes otherwise, so nothing falls through from its group in file order.
+    expect(f.flow.filter((l) => l.implicit && l.from === "input-validation")).toEqual([]);
+    expect(f.steps.find((s) => s.id === "check-duplicate")).toMatchObject({ on: "lookup" });
+    expect(f.steps.find((s) => s.id === "check-duplicate")!.fallthrough).toBeUndefined();
     // Get Additional Data is called, so it is not in the order: Add school details is followed by Persistence and Response.
     expect(f.flow).toContainEqual({ from: "add-school-details", to: "persistence-and-response", implicit: true });
     expect(f.flow.filter((l) => l.implicit && (l.from === "get-additional-data" || l.to === "get-additional-data"))).toEqual([]);
     expect(f.groups.map((g) => g.id)).toEqual(["input-validation", "get-additional-data", "persistence-and-response"]);
     expect(f.groups[1]).toMatchObject({ in: { names: ["ValidRequest"] }, out: { names: ["StudentRecord"] } });
-    expect(f.groups[2].next).toBe("end");
+    // A reply ends the request, so neither the group that ends in Respond nor Reject needs next: end,
+    // and nothing runs on from Respond into Reject.
+    expect(f.groups[2].next).toBeUndefined();
+    expect(f.flow.filter((l) => l.from === "persistence-and-response" || l.from === "respond")).toEqual([]);
     expect(f.steps.find((s) => s.id === "add-school-details")!.calls[0]).toMatchObject({ group: "get-additional-data", to: null });
-    expect(f.steps.find((s) => s.id === "reject-duplicate")).toMatchObject({ next: "end", group: undefined });
+    expect(f.steps.find((s) => s.id === "reject-duplicate")).toMatchObject({ next: undefined, group: undefined });
   });
 
   it("without next:, runs in the order written, as before", async () => {
@@ -49,7 +55,7 @@ describe("process flow", () => {
   });
 
   it("names an unknown next: target, with its line and a suggestion", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "- to: reject-duplicate", "- to: reject-duplicat"));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "- 1 row -> reject-duplicate", "- 1 row -> reject-duplicat"));
     const d = find(m, `"reject-duplicat"`);
     expect(d).toMatchObject({ severity: "error", file: REGISTER });
     expect(d!.hint).toContain(`"reject-duplicate"`);
@@ -62,7 +68,7 @@ describe("process flow", () => {
   });
 
   it("reports a step nothing goes to", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "        next:\n          - to: reject-duplicate # step → step, only on this condition; otherwise the item below runs\n            when: idNumber already registered\n", ""));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "            - 1 row -> reject-duplicate\n", ""));
     expect(find(m, `step "reject-duplicate" is never reached`)).toMatchObject({ severity: "error", file: REGISTER });
   });
 
@@ -74,7 +80,7 @@ describe("process flow", () => {
   });
 
   it("checks pass: against what the sender has and what the receiver takes in", async () => {
-    const m = await loadVariant((d) => replaceIn(d, REGISTER, "            when: idNumber already registered\n", "            when: idNumber already registered\n            pass: [idNumber, Receipt]\n"));
+    const m = await loadVariant((d) => replaceIn(d, REGISTER, "            - 1 row -> reject-duplicate\n", "            - 1 row -> reject-duplicate: { pass: [idNumber, Receipt] }\n"));
     expect(find(m, `passes Receipt to "reject-duplicate", but it doesn't have it`)).toMatchObject({ severity: "error" });
     expect(find(m, `passes Receipt to "reject-duplicate", which doesn't take it in`)).toMatchObject({ severity: "error" });
   });
@@ -101,7 +107,7 @@ describe("process flow", () => {
 
     it("rejects a step that a path through the group skips", async () => {
       const m = await loadVariant(async (d) => {
-        await replaceIn(d, REGISTER, "        out: [School]\n", "        out: [School]\n        next:\n          - to: audit\n            when: school is closed\n");
+        await replaceIn(d, REGISTER, "        out: [School]\n", "        out: [School]\n        next:\n          when:\n            - school is closed -> audit\n");
         await replaceIn(d, REGISTER, "  - group: Persistence and Response", audit("Note"));
       });
       expect(find(m, `from step "build-record", but a path through the group skips that step`)).toMatchObject({ severity: "error" });
@@ -167,7 +173,7 @@ describe("process flow", () => {
     expect(loops[0]).toMatchObject({ severity: "error", file: REGISTER });
     expect(loops[0].message).toContain("add-school-details → persistence-and-response → add-school-details");
     expect(loops[0].line).toBeGreaterThan(40);
-    const self = await loadVariant((d) => replaceIn(d, REGISTER, "    next: end\n", "    next: [{ to: reject-duplicate }]\n"));
+    const self = await loadVariant((d) => replaceIn(d, REGISTER, "    out: 409 Conflict\n", "    out: 409 Conflict\n    next: [{ to: reject-duplicate }]\n"));
     expect(find(self, "The process loops: reject-duplicate → reject-duplicate")).toMatchObject({ severity: "error" });
   });
 
@@ -186,5 +192,65 @@ describe("process flow", () => {
     expect(feature(m, "student/student/register").outcome).toContainEqual(["Ack", "after the Get Additional Data group"]);
     const bad = await loadVariant((d) => replaceIn(d, REGISTER, "processes:\n", "outcome:\n  ack: after get-additional\nprocesses:\n"));
     expect(find(bad, `ack waits for step or group "get-additional"`)).toMatchObject({ severity: "error", file: REGISTER });
+  });
+  describe("next: when, a branch", () => {
+    const ARMS = "            - 1 row -> reject-duplicate\n            - else -> add-school-details\n";
+    const withArms = (arms: string) => (d: string) => replaceIn(d, REGISTER, ARMS, arms);
+
+    it("reads then and -> the same, and warns on then so npm run tidy can make files uniform", async () => {
+      const m = await loadVariant(withArms("            - 1 row then reject-duplicate\n            - else then add-school-details\n"));
+      expect(written(m, "student/student/register").filter((l) => l.from === "check-duplicate").map((l) => [l.to, l.when ?? "else"])).toEqual([["reject-duplicate", "1 row"], ["add-school-details", "else"]]);
+      const then = ofFile(m, REGISTER).filter((d) => d.message.includes("written with then"));
+      expect(then).toHaveLength(2);
+      expect(then[0]).toMatchObject({ severity: "warning" });
+      expect(then[0].hint).toContain("npm run tidy");
+    });
+
+    it("keeps a quoted arm whose condition has a colon", async () => {
+      const m = await loadVariant(withArms(`            - "status: taken -> reject-duplicate"\n            - else -> add-school-details\n`));
+      expect(ofFile(m, REGISTER)).toEqual([]);
+      expect(written(m, "student/student/register")).toContainEqual(expect.objectContaining({ to: "reject-duplicate", when: "status: taken" }));
+    });
+
+    it("refuses an arm that doesn't end in -> <step>", async () => {
+      const m = await loadVariant(withArms("            - 1 row reject-duplicate\n            - else -> add-school-details\n"));
+      expect(ofFile(m, REGISTER).find((d) => d.severity === "error")?.message + "").toMatch(/->/);
+    });
+
+    it("refuses an else that isn't last, and two else arms", async () => {
+      const early = await loadVariant(withArms("            - else -> add-school-details\n            - 1 row -> reject-duplicate\n"));
+      expect(find(early, "is not the last, so the arms after it are never tried")).toMatchObject({ severity: "error", file: REGISTER });
+      const two = await loadVariant(withArms("            - else -> reject-duplicate\n            - else -> add-school-details\n"));
+      expect(find(two, "has 2 else arms")).toMatchObject({ severity: "error", file: REGISTER });
+    });
+
+    it("without else, warns and names where it falls through, and draws that path", async () => {
+      const m = await loadVariant(withArms("            - 1 row -> reject-duplicate\n"));
+      const d = find(m, `Step "check-duplicate" has no else arm`);
+      expect(d).toMatchObject({ severity: "warning", file: REGISTER });
+      expect(d!.hint).toContain("- else -> add-school-details");
+      const f = feature(m, "student/student/register");
+      expect(f.steps.find((s) => s.id === "check-duplicate")!.fallthrough).toBe("add-school-details");
+      expect(f.flow).toContainEqual({ from: "input-validation", to: "add-school-details", implicit: true });
+    });
+
+    it("refuses an on: that is not one of the step's calls, with a did you mean", async () => {
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, "on: lookup", "on: lookp"));
+      const d = find(m, `branches on "lookp", which is not one of its calls`);
+      expect(d).toMatchObject({ severity: "error", file: REGISTER });
+      expect(d!.hint).toContain(`Did you mean "lookup"?`);
+    });
+
+    it("refuses when: on a jump list, and warns on a list that jumps to two steps at once", async () => {
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, "          on: lookup # the call whose answer decides; arms are tried top to bottom\n          when:\n" + ARMS, "          - to: reject-duplicate\n            when: 1 row\n          - to: add-school-details\n"));
+      expect(find(m, "writes a condition on a link")).toMatchObject({ severity: "error", file: REGISTER });
+      const fan = await loadVariant((d) => replaceIn(d, REGISTER, "          on: lookup # the call whose answer decides; arms are tried top to bottom\n          when:\n" + ARMS, "          - to: reject-duplicate\n          - to: add-school-details\n"));
+      expect(find(fan, "jumps to 2 steps at once")).toMatchObject({ severity: "warning", file: REGISTER });
+    });
+
+    it("refuses a call to a group that replies: a call comes back, a reply ends the request", async () => {
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, "        out: [School]\n", "        out: [School]\n      - id: early-reply\n        kind: response\n        label: Early reply\n        does: Replies.\n        in: [School]\n        out: 200 OK\n"));
+      expect(find(m, `whose step "early-reply" replies to the client`)).toMatchObject({ severity: "error", file: REGISTER });
+    });
   });
 });
