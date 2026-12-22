@@ -60,3 +60,26 @@ A page shows the draft, else the saved file, else the automatic layout. `applyPi
 ## Using a feature as context for code, tests and review
 
 Before changing code behind a feature, writing its tests, or reviewing a change to it, run `npm run context -- <platform>/<service>/<feature>` and read the whole brief. Treat **What to check** as prompts for acceptance criteria and tests, not as a finished list, and raise every item under **Gaps to resolve in review** with the person instead of guessing. The brief is built from `src/core/context.ts`; see `docs/using-as-context.md`.
+
+## From conversation, Mermaid or Markdown to YAML
+
+When someone describes, sketches or pastes a system or process, follow `docs/from-conversation.md`. For something not built yet, go on with `docs/design-first.md`.
+
+- Run `npm run -s context` first (add a platform or service address for more) and reuse what exists.
+- Never invent an owner, a failure path, a field or a service. Ask, or list it as open.
+- A feature that isn't built is `status: draft` (`npm run new … --draft`). The design changes first, then the code.
+
+## Finding the code of a step
+
+`code: path#symbol` links a step, group, feature or function to its source (any language, no line numbers). Use the scripts before your own search; they cost one short command. Run `npm run -s code -- route <service>` when unsure which applies, and follow its answer rather than judging the project's size.
+
+| You have | Run |
+|---|---|
+| a step, or a link copied from the app | `npm run -s code -- where <platform>/<service>/<feature>#<step>` |
+| a stack trace or log | `npm run -s code -- find - < trace.txt` |
+| an error code, a file, a symbol, words | `npm run -s code -- find <text>` |
+| a step with no link | `npm run -s code -- suggest <feature>#<step> --repo <checkout>`, then open only those files |
+| an exact name in a small repo | one plain grep |
+| nothing found | your own search, in that service's repo only |
+
+Add `--repo <checkout>` for the current line. Once an answer is confirmed, save it with `code set <feature>#<step> <path#symbol>`; if unsure, ask instead. Never edit `code-map/` by hand: `code index` writes it, and `check` warns when it is old.

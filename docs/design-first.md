@@ -1,0 +1,30 @@
+# Design first: the diagram as blueprint
+
+For a service or feature that doesn't exist yet. The YAML is reviewed before there is code, guides the build, and afterwards is the map of the finished code.
+
+| Stage | Done when | Command |
+|---|---|---|
+| 1. Landscape: platforms, services, who uses whom | the home and platform pages read right to the architect | `npm run -s context` |
+| 2. Contracts: requests, events, errors | `npm run check` says 0 errors, 0 warnings | `npm run new -- feature <p>/<s>/<f> --entry <kind> --draft` |
+| 3. Process: steps, calls, failure paths | every gap in the brief is fixed or explained | `npm run -s context -- <p>/<s>/<f>` |
+| 4. Plan the code: each step names its file and function | every step to be written has a `code:` | `npm run -s code -- set <f>#<step> <path#symbol> --planned` |
+| 5. Build one step at a time | `verify` counts the step as built | `npm run -s code -- verify <p>/<s> --repo <checkout>` |
+| 6. Ship | nothing is "not built yet" | `npm run versions -- <p>/<s>/<f>@v<n> --status live --repo <checkout>` |
+
+Stages 1 to 3 follow [from-conversation.md](from-conversation.md).
+
+## While it is a draft
+
+- `status: draft` means designed, not served. The page and card show a dashed **DRAFT** tag, and its details say **Source code (planned)**.
+- A draft may be the line its service loads only while the feature has no served line. To redesign a feature that is served, start its next line with `npm run versions -- <feature> --major`.
+- `repo:` in service.yaml may name a repo that is still empty.
+
+## Building a step
+
+1. Read the brief. The step's `in` and `out` are the function's parameters and result, its `calls` are what it may touch, its `rules` are its conditions.
+2. Write the function at the planned place, and tests from the brief's **What to check** items for that step.
+3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`; then a count, and the next step to build.
+
+**If building shows that the design is wrong, stop.** Propose the YAML change, agree on it, change the YAML, then go on. If only the place differs, correct the link with `code set`. Never let the code differ quietly.
+
+`verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that.

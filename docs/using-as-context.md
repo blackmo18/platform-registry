@@ -30,6 +30,18 @@ It prints one feature as a single document, built from the same model the app dr
 
 `npm run check` can pass while the brief still lists gaps. Check proves that the files are well formed and connected. The gaps are about whether the design is complete, which only a person can decide.
 
+### Above one feature
+
+```bash
+npm run -s context
+```
+
+```bash
+npm run -s context -- student/student
+```
+
+With no address: every platform, service and client, and each dependency from one platform to another. With a platform or service: its features and entries, resources, who calls it (and at which step), and who is on each end of its events. Start here to see how platforms talk to each other without opening a codebase.
+
 ### What each gap means
 
 | Gap | Means | Usually fixed by |
@@ -59,6 +71,8 @@ The gaps come from wording, so they can be wrong both ways. A rule written as "s
 
 ### Creating a feature
 
+From a conversation or a diagram, follow [from-conversation.md](from-conversation.md). Before there is any code, follow [design-first.md](design-first.md).
+
 1. `npm run new -- feature <p>/<s>/<f> --entry <kind>` writes the feature and its contract.
 2. Write the contract first: request, reply and errors. Then the steps.
 3. Run the brief until **Gaps to resolve in review** is empty, or each remaining gap is a choice you can explain in the pull request.
@@ -66,10 +80,38 @@ The gaps come from wording, so they can be wrong both ways. A rule written as "s
 
 ### Fixing a bug
 
-1. Find the step where the code and the design disagree. Link to it: `/platform/<p>/service/<s>/feature/<f>#process:<step-id>`.
+1. Find the step and its code: `code where` from a step, `code find -` from a stack trace (see below). Then see where the code and the design disagree. Link to the step: `/platform/<p>/service/<s>/feature/<f>#process:<step-id>`.
 2. Decide which one is wrong.
    - If the code is wrong, the brief's **What to check** item for that step is the regression test to write.
    - If the design was wrong or silent, fix the YAML in the same pull request, and say so in its description. A bug in an area the brief listed as a gap is a sign that the gap needed an answer.
+
+### Finding the code of a step
+
+These are plain text matching: no AI is asked, nothing goes over the network, and the same question gives the same answer. They work for any language, because the registry stores a path and a name and never parses code.
+
+```bash
+npm run -s code -- where student/student/find#query-students
+```
+
+```bash
+npm run -s code -- find - < trace.txt
+```
+
+| Command | Answers |
+|---|---|
+| `where <feature>#<step>` | its file and function. With no link of its own: a function it calls, then its group, then the feature, and it says which |
+| `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
+| `suggest <service or step> --repo <checkout>` | likely code for steps with no link, from shared words. Nothing is written until someone accepts one with `set` |
+| `set <feature>#<step> <path#symbol>` | writes the link into the YAML and updates the reference file |
+| `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
+| `route <service>` | which search to use, by the size of the repo and how much is linked |
+| `index [<service>] [--repo <checkout>]` | writes the reference file |
+
+`--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
+
+**The reference file**, `code-map/<platform>/<service>.tsv`, has one line per step with its file and symbol, so it can be searched with any tool or copied into the service's repo. It is generated and committed; `check` warns when it no longer matches.
+
+**Which search, when.** An exact name in a small repo: one grep. A step, a stack trace, an error code or a large repo: `where` or `find`. A step with no link: `suggest`. Nothing found: search by hand, then save the answer with `set`.
 
 ### Writing tests and acceptance criteria
 
