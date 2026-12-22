@@ -3,6 +3,7 @@ import { KINDS } from "@/core/kinds";
 import type { Info } from "@/core/graph/types";
 import { useState } from "react";
 import { HashLink } from "./HashLink";
+import { HowItWorks, NextTable } from "./HowItWorks";
 
 /** A command or snippet to run or paste, with Copy. The app never writes files itself. */
 function Command({ label, text, note }: NonNullable<Info["command"]>) {
@@ -27,12 +28,8 @@ export function Detail({ info }: { info: Info }) {
   return (
     <section className="bare">
       {info.description && <p>{info.description}</p>}
-      {info.how && (
-        <div className="how" data-testid="how">
-          <h3>How it works</h3>
-          <p>{info.how}</p>
-        </div>
-      )}
+      <HowItWorks how={info.how} ladder={info.ladder} />
+      {info.ladder && <NextTable l={info.ladder} />}
       {info.missing && (
         <div className="miss">
           {info.missing.expectedFile && (
@@ -81,7 +78,7 @@ export function Detail({ info }: { info: Info }) {
         </>
       )}
       {info.table && !!info.table.rows.length && (
-        <>
+        <div className={info.ladder ? "hsec" : undefined}>
           <h3>{info.table.title}</h3>
           <table>
             <thead>
@@ -93,7 +90,7 @@ export function Detail({ info }: { info: Info }) {
               ))}
             </tbody>
           </table>
-        </>
+        </div>
       )}
       {info.source && (
         <p className="src">

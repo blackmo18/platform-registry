@@ -11,6 +11,43 @@ export interface FlowText {
   /** Rows of the details box, in place of the plain Takes in / Hands on. */
   takesIn?: string;
   handsOn?: string;
+  /** The same facts, laid out for the details box: in, each step or call, out, and where it goes next. */
+  ladder?: Ladder;
+}
+
+/** A step or group named in the ladder: its label, and the box it opens. */
+export interface Ref {
+  label: string;
+  href?: string;
+}
+
+/** A payload name, coloured like the step kind that made it when a step in view made it. */
+export interface Named {
+  name: string;
+  kind?: string;
+  /** Muted words after it, e.g. "passed on". */
+  note?: string;
+}
+
+/** Sync waits for the answer; async goes on, and nothing comes back. */
+export type Mode = "sync" | "async";
+
+export interface Ladder {
+  /** The step's own kind, for the colour of its calls' marks. */
+  kind?: string;
+  in: { names: Named[]; from: Ref[]; note?: string };
+  /** A group's steps, in order. */
+  steps?: { ref: Ref; kind: string; takes: Named[]; makes: Named[]; mode: Mode }[];
+  /** A step's calls, in the order they run. */
+  calls?: { target: Ref; effect: string; as?: string; mode: Mode }[];
+  out: { names: Named[]; to: Ref[]; note?: string };
+  /** A group whose steps run side by side. */
+  parallel?: boolean;
+  /** Where it goes next: one arm per link, tried top to bottom. */
+  next?: { on?: string; arms: { when: string; to: Ref; inOrder?: boolean }[] };
+  /** Where it is reached from, when not called. */
+  comesFrom: Ref[];
+  chips: { tone: "async" | "parallel" | "final" | "fn" | "effect"; text: string }[];
 }
 
 interface Ctx {
@@ -22,6 +59,8 @@ interface Ctx {
   nameOf: (id: string) => string;
   /** A call to anything but a group: what it does there and to whom, e.g. { verb: "publish", name: "Student events" }. */
   callTo?: (st: Step, c: Call) => { verb: string; name: string };
+  /** The details-box link to a step's or group's box. */
+  hrefOf?: (id: string) => string | undefined;
 }
 
 /** "Publishes to Student events", from a call's verb and its target. */
@@ -113,5 +152,102 @@ export function stepFlowText(c: Ctx, st: Step): FlowText {
   return {
     how: parts.join(" ") || undefined,
     takesIn: got.length ? got.map((x) => x.replace(" from ", " ← ")).join("; ") : undefined,
+  };
+}
+
+/** "updates", "reads": a call's verb as the ladder says it. */
+const EFFECT: Record<string, string> = { publish: "publishes", read: "reads", create: "creates", update: "updates", delete: "deletes", runs: "runs", receive: "calls", call: "calls" };
+
+const refOf = (c: Ctx, id: string): Ref => ({ label: c.nameOf(id), href: c.hrefOf?.(id) });
+const kindOf = (c: Ctx, id: string) => c.steps.find((s) => s.id === id)?.kind;
+const modeOf = (st: Step): Mode => (st.calls.length && st.calls.every((x) => x.async) ? "async" : "sync");
+/** A name a step takes, coloured by the step in `inside` that made it. */
+const taken = (c: Ctx, id: string, inside: string[]): Named[] =>
+  Object.entries(c.dataflow.needs[id] ?? {}).map(([name, srcs]) => {
+    const maker = srcs.find((s) => inside.includes(s));
+    return { name, kind: maker ? kindOf(c, maker) : undefined };
+  });
+
+/** Links out of `id` that are not calls, as the Next table's arms. */
+function nextOf(c: Ctx, id: string, st?: Step): Ladder["next"] {
+  const known = (x: string) => c.steps.some((s) => s.id === x) || c.groups.some((g) => g.id === x);
+  const out = c.flow.filter((l) => l.from === id && l.call === undefined && known(l.to));
+  const arms = out.map((l) => ({
+    when: l.when ?? (l.otherwise || (l.implicit && out.some((o) => o.when)) ? "otherwise" : "always"),
+    to: refOf(c, l.to),
+    ...(l.implicit || (l.otherwise && st?.inOrder === l.to) ? { inOrder: true } : {}),
+  }));
+  // A branch with no else goes on in order when no condition holds: from its group, when it is the group's last.
+  const ft = st?.fallthrough;
+  if (ft && !arms.some((a) => a.when === "otherwise"))
+    arms.push({ when: "otherwise", to: ft === "end" ? { label: "ends the process" } : ft === "return" ? { label: "back to the group's caller" } : refOf(c, ft), inOrder: true });
+  return arms.length ? { on: st?.on, arms } : undefined;
+}
+
+const comesFromOf = (c: Ctx, id: string) =>
+  c.flow.filter((l) => l.to === id && l.call === undefined && (c.steps.some((s) => s.id === l.from) || c.groups.some((g) => g.id === l.from))).map((l) => refOf(c, l.from));
+
+export function groupLadder(c: Ctx, g: Group): Ladder | undefined {
+  if (c.dataflow.unchecked.includes(g.id) || g.steps.some((s) => c.dataflow.unchecked.includes(s))) return undefined;
+  const calls = c.flow.filter((l) => l.call !== undefined && l.to === g.id);
+  const started = calls.some((l) => c.steps.find((s) => s.id === l.from)?.calls[l.call!]?.async);
+  const callers = calls.map((l) => refOf(c, l.from));
+  const comesFrom = comesFromOf(c, g.id);
+  const steps = g.steps.flatMap((sid) => {
+    const st = c.steps.find((s) => s.id === sid);
+    return st ? [{ ref: refOf(c, sid), kind: st.kind, takes: taken(c, sid, g.steps), makes: makes(st).map((name) => ({ name, kind: st.kind })), mode: modeOf(st) }] : [];
+  });
+  const outs = Object.entries(g.sources).map(([name, s]) => ({ name, kind: s === "in" ? undefined : kindOf(c, s), ...(s === "in" ? { note: "as it came in" } : {}) }));
+  const names = (g.in.names ?? []).map((name) => ({ name }));
+  return {
+    in: { names, from: callers.length ? callers : comesFrom, ...(started ? { note: "without waiting" } : {}) },
+    steps,
+    out: started
+      ? { names: [], to: [], note: `nothing: ${list(callers.map((r) => r.label))} has gone on` }
+      : { names: outs, to: callers, ...(!callers.length && outs.length ? { note: "handed on" } : {}) },
+    ...(g.parallel ? { parallel: true } : {}),
+    next: nextOf(c, g.id),
+    comesFrom: callers.length ? comesFrom : [],
+    chips: [
+      ...(started ? [{ tone: "async" as const, text: "Async · nothing comes back" }] : []),
+      ...(g.parallel ? [{ tone: "parallel" as const, text: "Parallel · all must finish" }] : []),
+      ...(g.final ? [{ tone: "final" as const, text: "Final" }] : []),
+      ...(g.swap?.same ? [{ tone: "fn" as const, text: "fn can replace it" }] : []),
+    ],
+  };
+}
+
+export function stepLadder(c: Ctx, st: Step): Ladder | undefined {
+  if (c.dataflow.unchecked.includes(st.id)) return undefined;
+  const n = c.dataflow.needs[st.id] ?? {};
+  const fromIds = [...new Set(Object.values(n).flat())].filter((s) => s !== "entry" && !s.startsWith("in:"));
+  const atEntry = Object.values(n).flat().includes("entry");
+  const inGroup = Object.values(n).flat().some((s) => s === `in:${st.group}`);
+  const g = st.group ? c.groups.find((x) => x.id === st.group) : undefined;
+  const returned = new Set(g ? Object.entries(g.sources).filter(([, s]) => s === st.id).map(([x]) => x) : []);
+  const passed = new Set(st.in.names ?? []);
+  const calls = st.calls.map((x) => {
+    const cg = x.group ? c.groups.find((y) => y.id === x.group) : undefined;
+    if (cg) return { target: refOf(c, cg.id), effect: x.async ? "starts" : "calls", mode: (x.async ? "async" : "sync") as Mode };
+    const t = c.callTo?.(st, x);
+    return { target: { label: t?.name ?? x.ref }, effect: EFFECT[t?.verb ?? "call"] ?? "calls", ...(st.on === x.id ? { as: x.id } : {}), mode: (x.async ? "async" : "sync") as Mode };
+  });
+  return {
+    kind: st.kind,
+    in: {
+      names: Object.keys(n).map((name) => ({ name })),
+      from: fromIds.map((s) => refOf(c, s)),
+      ...(atEntry ? { note: "from the entry" } : inGroup ? { note: "from the group's in" } : {}),
+    },
+    ...(calls.length ? { calls } : {}),
+    out: {
+      names: (st.out.names ?? []).map((name) => ({
+        name, ...(passed.has(name) ? { note: "passed on" } : { kind: st.kind }), ...(returned.has(name) ? { note: passed.has(name) ? "passed on · the group returns it" : "the group returns it" } : {}),
+      })),
+      to: [],
+    },
+    next: nextOf(c, st.id, st),
+    comesFrom: comesFromOf(c, st.id),
+    chips: [...(g?.parallel ? [{ tone: "parallel" as const, text: "Runs side by side" }] : [])],
   };
 }

@@ -54,9 +54,77 @@ describe("data flow", () => {
     expect(g.how).toBe(
       "Called by 3. Add school details with ValidRequest. 3.1 Resolve school makes School from ValidRequest. 3.2 Build record makes StudentRecord from ValidRequest and School. It returns StudentRecord from 3.2 Build record.",
     );
-    const rows = Object.fromEntries(g.rows!);
-    expect(rows["Takes in"]).toBe("ValidRequest → used by 3.1 Resolve school and 3.2 Build record");
-    expect(rows["Hands on"]).toBe("StudentRecord ← 3.2 Build record");
+    // The ladder shows in and out, so the rows don't repeat them; the sentence stays for the brief.
+    expect(g.rows!.map(([k]) => k)).toEqual(["Group id", "Final", "Function"]);
+  });
+
+  describe("the ladder in the details box", () => {
+    const spec = async () => {
+      const m = await load();
+      return featureSpec(m, m.entities["student/student/register"] as Feature);
+    };
+    const step = (s: Awaited<ReturnType<typeof spec>>, id: string) => s.process.steps.find((x) => x.id === `process:${id}`)!.data.info!;
+    const group = (s: Awaited<ReturnType<typeof spec>>, id: string) => s.process.groups.find((x) => x.id === id)!.data.info!;
+
+    it("lays a called group out as in, each step's takes and makes, and out back to its caller", async () => {
+      const l = group(await spec(), "get-additional-data").ladder!;
+      const caller = { label: "3. Add school details", href: "#process:add-school-details" };
+      expect(l.in).toEqual({ names: [{ name: "ValidRequest" }], from: [caller] });
+      expect(l.steps).toEqual([
+        { ref: { label: "3.1 Resolve school", href: "#process:resolve-school" }, kind: "integration", takes: [{ name: "ValidRequest" }], makes: [{ name: "School", kind: "integration" }], mode: "sync" },
+        // School is coloured like the step that made it.
+        { ref: { label: "3.2 Build record", href: "#process:build-record" }, kind: "transform", takes: [{ name: "ValidRequest" }, { name: "School", kind: "integration" }], makes: [{ name: "StudentRecord", kind: "transform" }], mode: "sync" },
+      ]);
+      expect(l.out).toEqual({ names: [{ name: "StudentRecord", kind: "transform" }], to: [caller] });
+      expect(l.chips.map((c) => c.text)).toEqual(["Final", "fn can replace it"]);
+      // Called, not reached by a link: nothing under Next.
+      expect(l.next).toBeUndefined();
+      expect(l.comesFrom).toEqual([]);
+    });
+
+    it("lists a step's calls in order, each sync or async, and its branch as a Next table with the fall-through", async () => {
+      const info = step(await spec(), "check-duplicate");
+      const l = info.ladder!;
+      expect(l.calls).toEqual([
+        { target: { label: "Registration locks" }, effect: "updates", mode: "sync" },
+        { target: { label: "Student DB" }, effect: "reads", as: "lookup", mode: "sync" },
+      ]);
+      expect(l.out.names).toEqual([{ name: "ValidRequest", note: "passed on" }]);
+      expect(l.next).toEqual({
+        on: "lookup",
+        arms: [
+          { when: "1 row", to: { label: "7. Reject duplicate", href: "#process:reject-duplicate" } },
+          // No else: the step is its group's last, so it goes on from the group, in order.
+          { when: "otherwise", to: { label: "3. Add school details", href: "#process:add-school-details" }, inOrder: true },
+        ],
+      });
+      expect(l.comesFrom).toEqual([{ label: "1. Validate input", href: "#process:validate-input" }]);
+      expect(l.chips).toEqual([{ tone: "effect", text: "updates Registration locks" }]);
+      // The ladder names every flow link, so the link chips and the Takes in / Hands on rows go.
+      expect(info.links).toBeUndefined();
+      expect(info.rows!.map(([k]) => k)).toEqual(["Step id"]);
+    });
+
+    it("marks an async, parallel group: each step's own mode, and nothing comes back", async () => {
+      const s = await spec();
+      const l = group(s, "notify-all").ladder!;
+      expect(l.parallel).toBe(true);
+      expect(l.steps!.map((x) => x.mode)).toEqual(["async", "sync", "async"]);
+      expect(l.in.note).toBe("without waiting");
+      expect(l.out).toEqual({ names: [], to: [], note: "nothing: 5. Publish event has gone on" });
+      expect(l.chips.slice(0, 2).map((c) => c.tone)).toEqual(["async", "parallel"]);
+      // The caller starts it: an async call to a group.
+      expect(step(s, "publish-event").ladder!.calls).toEqual([{ target: { label: "Notify all", href: "#group:steps-notify-all" }, effect: "starts", mode: "async" }]);
+    });
+
+    it("has no ladder for a step whose in or out is text, and keeps the sentence and links", async () => {
+      const m = await loadVariant((d) => replaceIn(d, PAY, "        in: [PaymentRow]", "        in: payment row"));
+      const info = featureSpec(m, m.entities["fees/payments/create-payment"] as Feature).process.steps.find((x) => x.id === "process:create-intent")!.data.info!;
+      expect(info.ladder).toBeUndefined();
+      expect(info.how).toMatch(/^Data flow not checked/);
+      expect(info.rows!.map(([k]) => k)).toEqual(expect.arrayContaining(["Takes in", "Hands on"]));
+      expect(info.links?.length).toBeGreaterThan(0);
+    });
   });
 
   it("explains a step: what it needs from whom, and when it only runs after another", async () => {

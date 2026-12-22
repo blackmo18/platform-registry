@@ -8,7 +8,7 @@ import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
 import { chipOf, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
-import { groupFlowText, stepFlowText, type FlowText } from "./dataflow-text";
+import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
 import { depId } from "./shared";
 
 /**
@@ -256,11 +256,19 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     const t = c.to ? m.entities[c.to] ?? null : null;
     return { verb: verbOf(st, c, t), name: t?.name ?? c.ref };
   };
-  const ctx = { steps: f.steps, groups: f.groups, flow: f.flow, dataflow: f.dataflow, nameOf, callTo };
-  const textOf = (n: FlowNode): FlowText => (groupById.has(n.id) ? groupFlowText(ctx, groupById.get(n.id)!) : stepFlowText(ctx, n as Step));
-  const flowRows = (n: FlowNode): [string, string][] => [
-    ["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"],
-    ...(emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
+  const ctx = { steps: f.steps, groups: f.groups, flow: f.flow, dataflow: f.dataflow, nameOf, callTo, hrefOf: (id: string) => `#${drawn(id)}` };
+  const textOf = (n: FlowNode): FlowText => {
+    const g = groupById.get(n.id);
+    const t = g ? groupFlowText(ctx, g) : stepFlowText(ctx, n as Step);
+    const ladder = g ? groupLadder(ctx, g) : stepLadder(ctx, n as Step);
+    // What it changes elsewhere sits with the other chips.
+    if (ladder) ladder.chips.push(...emitsFor(n).map((e) => ({ tone: "effect" as const, text: e.label })));
+    return { ...t, ladder };
+  };
+  /** The rows the ladder does not show. With a ladder, in, out and side effects are in it. */
+  const flowRows = (n: FlowNode, laid: boolean): [string, string][] => [
+    ...(laid ? [] : [["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"]] as [string, string][]),
+    ...(!laid && emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),
     ...(n.next === "end" ? [["Next", "ends the process"] as [string, string]] : replies(n) ? [["Next", "ends the process: a reply ends the request"] as [string, string]] : []),
   ];
   /** A group's steps' links out of it: where the feature goes once the group is done. */
@@ -311,15 +319,17 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     const boxId = boxOf(g.id);
     const note = g.description ?? `${g.steps.length} step${g.steps.length === 1 ? "" : "s"}`;
     focus[boxId] = [boxId, ...linkedTo(boxId)];
+    const { how, ladder } = textOf(g);
+    const fnLink = g.swap ? [{ label: `Open fn ${g.id}`, href: urlOf(g.swap.fn) }] : [];
     return {
       id: g.id, boxId,
       data: {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || g.steps.some((id) => replies(stepById.get(id)!) && g.steps.at(-1) === id) || undefined,
         final: g.final ? "final" : undefined, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
-          variant: "branch", tag: "Group", title: g.title, description: note, how: textOf(g).how, source: `architecture/${f.source.file}:${g.line}`,
-          rows: [["Group id", g.id], ["Steps", g.steps.map((s) => nameOf(s)).join(", ")], ...flowRows(g), ...finalRows(g)],
-          links: [...(linksOf(g.id) ?? []), ...(g.swap ? [{ label: `Open fn ${g.id}`, href: urlOf(g.swap.fn) }] : [])],
+          variant: "branch", tag: "Group", title: g.title, description: note, how, ladder, source: `architecture/${f.source.file}:${g.line}`,
+          rows: [["Group id", g.id], ...(ladder ? [] : [["Steps", g.steps.map((s) => nameOf(s)).join(", ")] as [string, string]]), ...flowRows(g, !!ladder), ...finalRows(g)],
+          links: ladder ? fnLink : [...(linksOf(g.id) ?? []), ...fnLink],
           command: commandOf(g),
         },
       } satisfies NodeData,
@@ -338,6 +348,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       uses.set(k, [...new Set([...(uses.get(k) ?? []), verb])]);
     }
     focus[sid] = [...spine, sid, ...uses.keys(), ...[...uses.keys()].map((k) => depOf.get(k)!), ...linkedTo(sid)];
+    const { how, ladder } = textOf(st);
     return {
       id: sid,
       group: st.group,
@@ -349,11 +360,11 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || replies(st) || undefined,
         info: {
-          variant: st.kind, title: numbered(st), description: st.does, how: textOf(st).how, source: `${sourceOf(f)}`,
-          rows: [["Step id", st.id], ...flowRows(st)],
+          variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`,
+          rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
           rules: st.rules, map: st.map,
           table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
-          links: linksOf(st.id),
+          links: ladder ? undefined : linksOf(st.id),
         },
       } satisfies NodeData,
       uses: [...uses].map(([target, verbs]) => ({ target, verb: verbs.join(" · ") })),

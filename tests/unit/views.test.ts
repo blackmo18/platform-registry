@@ -204,7 +204,10 @@ describe("views", () => {
     // Add school details calls this box, so it stays lit.
     expect(lit).toContain("process:add-school-details");
     expect(first.id).toBe("group:steps-input-validation");
-    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"], ["Steps", "3.1 Resolve school, 3.2 Build record"]]));
+    expect(second.data.info.rows).toEqual(expect.arrayContaining([["Group id", "get-additional-data"]]));
+    // Its steps are in the ladder, so there is no Steps row.
+    expect(second.data.info.ladder!.steps!.map((st) => st.ref.label)).toEqual(["3.1 Resolve school", "3.2 Build record"]);
+    expect(second.data.info.rows!.map(([k]) => k)).not.toContain("Steps");
   });
 
   it("boxes functions by level on both sides, lines ending on the function cards", () => {
