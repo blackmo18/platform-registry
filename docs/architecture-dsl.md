@@ -411,7 +411,7 @@ code: db/procedures/find_student.sql                       # no symbol: the whol
 code: [app/find.py#search, app/find.py#row_to_student]     # several
 ```
 
-`code:` is optional on a feature, step, group and function. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups). `repo:` is taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it. Line numbers, absolute paths, `..` and URLs are errors. `check` warns when there is no usable `repo:`.
+`code:` is optional on a feature, step, group and function. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups). `repo:` is taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it. Line numbers, absolute paths, `..` and URLs are errors. `check` warns when there is no usable `repo:`. For code that is only on your machine, make up a name with a dot in it, such as `repo: my-pc.local/me/student`, and give the folder with `--repo`: the lookups read local files only. The app then shows the path without a link.
 
 It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. Don't confuse it with `code:` on a platform or service, which is its catalogue code (`SVC-STU`). It isn't part of the design: adding or moving a link needs no version bump and doesn't change a final function's fingerprint.
 

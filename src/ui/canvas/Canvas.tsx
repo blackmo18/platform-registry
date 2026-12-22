@@ -2,9 +2,12 @@
 import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
 
 type Padding = NonNullable<FitViewOptions["padding"]>;
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
+import { headingRect, placeLabels, type Curve } from "@/core/layout/labels";
 import type { Pins } from "@/core/layout/pins";
+import type { Point, Rect } from "@/core/layout/route";
+import { BOX } from "@/core/layout/sizes";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -68,7 +71,26 @@ const toNode = (n: GraphNode, className = ""): FlowNode => {
     : { id: n.id, type: "box", position: n.position, data: n.data, zIndex: 10, ...inside, ...(n.height ? { style: { height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className} fixed`.trim() } : { className }) };
 };
 
-function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {
+/** Routed graphs only: a free spot for each line's label, for where the boxes are now (so also during a drag). */
+function labelSpots(g: Graph, nodes: FlowNode[]): Map<string, Point> {
+  if (!g.routed) return new Map();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const rect = (n: FlowNode): Rect => {
+    const parent = n.parentId ? byId.get(n.parentId) : undefined;
+    const { w, h } = sizeOf(n);
+    return { x: n.position.x + (parent?.position.x ?? 0), y: n.position.y + (parent?.position.y ?? 0), width: w || (n.data.big ? BOX.bigW : BOX.w), height: h || (n.data.big ? BOX.bigH : BOX.h) };
+  };
+  const drawn = g.edges.filter((e) => e.label && byId.has(e.source) && byId.has(e.target));
+  const curves = drawn.map((e): Curve => ({ source: rect(byId.get(e.source)!), target: rect(byId.get(e.target)!), side: e.sourceHandle === "sr" ? "right" : e.sourceHandle === "sl" ? "left" : "down", label: e.label! }));
+  const all = nodes.map(rect);
+  const x = Math.min(...all.map((r) => r.x));
+  const y = Math.min(...all.map((r) => r.y));
+  const frame = { x, y, width: Math.max(...all.map((r) => r.x + r.width)) - x, height: Math.max(...all.map((r) => r.y + r.height)) - y };
+  const at = placeLabels(curves, nodes.map((n) => (n.type === "lane" ? headingRect(rect(n), n.data.label, n.data.sub) : rect(n))), frame);
+  return new Map(drawn.map((e, i) => [e.id, at[i]]));
+}
+
+function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null, spots: Map<string, Point>): FlowEdge[] {
   const down = g.direction === "DOWN";
   return g.edges.map((e) => ({
     id: e.id,
@@ -79,7 +101,7 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
     type: "flow",
     animated: e.animated,
     zIndex: lit?.has(e.id) ? 1000 : 5,
-    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow },
+    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, labelAt: spots.get(e.id), flow: e.flow },
   }));
 }
 
@@ -90,7 +112,8 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
 export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
-  const edges = toEdges(graph, showLabels, lit);
+  const spots = useMemo(() => labelSpots(graph, nodes), [graph, nodes]);
+  const edges = toEdges(graph, showLabels, lit, spots);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
   const shown = useRef({ graph, resetNonce });
   const wrapper = useRef<HTMLDivElement>(null);

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { libraryOf } from "@/core/address";
 import type { Graph, NodeData } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
+import { headingRect, labelSize, placeLabels, type Curve } from "@/core/layout/labels";
 import { routeLines, type Point, type Rect } from "@/core/layout/route";
 import { BOX, rectOf } from "@/core/layout/sizes";
 import { layoutFeatureTree, pillRows, SIZE, stepHeight, titleLines } from "@/core/layout/tree";
@@ -563,6 +564,30 @@ describe("views", () => {
         ["sr", "tl"],
         ["sl", "tr"],
       ]).toContainEqual([e.sourceHandle, e.targetHandle]);
+    }
+  });
+
+  it("finds every home-page label a spot off the boxes and off each other, also after a drag", async () => {
+    const g = await layoutGraph(graphOf({ view: "home" }));
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const boxes = g.nodes.filter((n) => n.type === "box");
+    const headings = g.nodes.filter((n) => n.type === "lane").map((n) => headingRect(n.position, n.data.label, n.data.sub));
+    for (const [dx, dy] of [[0, 0], [60, 30], [-80, 70]]) {
+      const rects = new Map(boxes.map((n) => {
+        const p = byId.get(n.parentId!)!;
+        const move = n.id === "platform:school" ? [dx, dy] : [0, 0];
+        return [n.id, rectOf({ x: n.position.x + p.position.x + move[0], y: n.position.y + p.position.y + move[1] }, n.data.big)];
+      }));
+      const curves = g.edges.map((e): Curve => ({ source: rects.get(e.source)!, target: rects.get(e.target)!, side: e.sourceHandle === "sr" ? "right" : e.sourceHandle === "sl" ? "left" : "down", label: e.label! }));
+      const labels = placeLabels(curves, [...rects.values(), ...headings], g.bounds!).map((at, i) => {
+        const s = labelSize(curves[i].label);
+        return { x: at.x - s.width / 2, y: at.y - s.height / 2, ...s };
+      });
+      labels.forEach((l, i) => {
+        for (const [id, r] of rects) expect(hits(l, r), `${curves[i].label} covers ${id}`).toBe(false);
+        for (const h of headings) expect(hits(l, h), `${curves[i].label} covers a heading`).toBe(false);
+        for (const o of labels.slice(i + 1)) expect(hits(l, o), curves[i].label).toBe(false);
+      });
     }
   });
 

@@ -28,7 +28,7 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 
 - Three equal-width horizontal architectural bands, top to bottom: Clients, Platforms (compact topological rows), Shared libraries.
 - Lines are animated bezier curves with arrowheads (bottom → top across rows, side → side on the same row).
-- Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own.
+- Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own. A label slides along its line, or just beside it, to stay off boxes and other labels (`src/core/layout/labels.ts`); boxes and curves never move for it.
 - Dragging a box updates the bezier curves automatically.
 - Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
 
