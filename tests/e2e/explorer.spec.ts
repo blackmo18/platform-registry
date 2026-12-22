@@ -650,9 +650,12 @@ test.describe("libraries and resources at each level", () => {
   test("library function pages at each level load with breadcrumbs that follow the folders", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto("/platform/student/service/student/library/student-rules/function/check-age");
+    // As above: the loading view's header can still be there next to the real one.
+    await expect(page.locator(".loading")).toHaveCount(0);
     await expect(page.locator(".top")).toContainText("Student rules");
     await expect(page.locator(".top")).toContainText("Student Service");
     await page.goto("/platform/student/library/student-shared/function/school-day");
+    await expect(page.locator(".loading")).toHaveCount(0);
     await expect(page.locator(".top")).toContainText("Student shared");
     expect(errors).toEqual([]);
   });
