@@ -1,0 +1,47 @@
+# Message contracts of the payments service (AsyncAPI 3).
+asyncapi: 3.0.0
+info:
+  title: Payment events
+  version: 1.0.0
+servers:
+  kafka:
+    host: kafka.internal:9092
+    protocol: kafka
+channels:
+  payment-recorded:
+    address: fees.payment.recorded
+    title: payment-recorded
+    description: A fee payment succeeded and is in the ledger.
+    messages:
+      recorded:
+        $ref: "#/components/messages/PaymentRecorded"
+    bindings:
+      kafka:
+        topic: fees.payment.recorded
+        partitions: 6
+operations:
+  publishPaymentRecorded:
+    action: send
+    channel:
+      $ref: "#/channels/payment-recorded"
+components:
+  messages:
+    PaymentRecorded:
+      name: PaymentRecorded
+      payload:
+        type: object
+        required: [paymentId, studentId, amount, currency]
+        properties:
+          paymentId:
+            type: string
+            format: uuid
+          studentId:
+            type: string
+            format: uuid
+          amount:
+            type: integer
+          currency:
+            type: string
+          paidAt:
+            type: string
+            format: date-time

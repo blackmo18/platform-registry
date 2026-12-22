@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: finance-alert
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Alert finance team
+summary: When the nightly reconciliation finds a mismatch, emails the finance team.
+entry:
+  message: fees/reconciliation/ev/reconcile-mismatch
+outcome:
+  ack: after commit-offset
+  retry: { attempts: 3, backoff: 1m }
+  idempotency: paymentId
+processes:
+  - id: read-event
+    kind: messaging
+    label: Read event
+    does: Reads the next mismatch in group notify-finance.
+    in: [message]
+    out: [ReconcileMismatch]
+    calls:
+      - to: fees/res/finance-alerts
+        sends: "poll fees.reconcile.mismatch (group: notify-finance)"
+        gets: ReconcileMismatch
+  - id: put-event
+    kind: messaging
+    label: Put on bus
+    does: Sends an email notice to the finance team's address.
+    in: [ReconcileMismatch]
+    calls:
+      - to: ev/notice-requested
+        sends: "PutEvents { channel: email, template: reconcile-mismatch }"
+        gets: EventId
+  - id: commit-offset
+    kind: messaging
+    label: Commit offset
+    does: Marks the event as handled.
+    in: [message]
+    out: ack
+    calls:
+      - to: fees/res/finance-alerts
+        sends: commit offset
+        gets: ok

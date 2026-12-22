@@ -13,6 +13,11 @@ describe("loader", () => {
     expect(stats.parsed.length).toBe(stats.files);
   });
 
+  it("loads the real architecture/ folder with no problems", async () => {
+    const { model } = await new ArchitectureLoader(path.resolve(__dirname, "../../architecture")).load();
+    expect(model.diagnostics).toEqual([]);
+  });
+
   it("re-parses only the files that changed", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "registry-"));
     try {

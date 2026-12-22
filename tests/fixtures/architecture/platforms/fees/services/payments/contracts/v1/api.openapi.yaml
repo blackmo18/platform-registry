@@ -1,0 +1,77 @@
+openapi: 3.1.0
+info:
+  title: Payments API
+  version: 1.0.0
+paths:
+  /payments:
+    post:
+      operationId: createPayment
+      summary: Start a fee payment
+      description: Creates a payment intent with the provider and returns where the parent pays.
+      x-auth: Parent role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentId, amount, currency]
+              properties:
+                studentId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: integer
+                  description: minor units, e.g. cents
+                currency:
+                  type: string
+                  description: ISO 4217, e.g. EUR
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentId:
+                    type: string
+                    format: uuid
+                  checkoutUrl:
+                    type: string
+                    format: uri
+                  status:
+                    type: string
+                    description: pending
+        "404":
+          description: studentId not found
+        "502":
+          description: Payment provider refused or is down
+  /webhooks/provider:
+    post:
+      operationId: providerEvents
+      summary: The payment provider reports a payment's result
+      x-auth: HMAC signature
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, intentId, paymentId, amount]
+              properties:
+                type:
+                  type: string
+                  description: payment.succeeded · payment.failed
+                intentId:
+                  type: string
+                paymentId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: integer
+      responses:
+        "200":
+          description: Received
+        "400":
+          description: Bad signature

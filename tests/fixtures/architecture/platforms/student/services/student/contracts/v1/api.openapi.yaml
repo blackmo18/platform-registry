@@ -1,0 +1,177 @@
+openapi: 3.1.0
+info:
+  title: Student Service API
+  version: 1.0.0
+paths:
+  /students:
+    post:
+      operationId: registerStudent
+      deprecated: true # replaced by registerStudent in contracts/v2
+      summary: Register student
+      description: Creates a student after confirming the school exists in the School Directory.
+      x-auth: Registrar role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fullName
+                - idNumber
+                - schoolId
+                - age
+              properties:
+                fullName:
+                  type: string
+                  description: required · 1–120 chars
+                idNumber:
+                  type: string
+                  description: required · unique
+                schoolId:
+                  type: string
+                  description: required · must exist
+                age:
+                  type: integer
+                  description: required · 3–99
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  studentId:
+                    type: string
+                    format: uuid
+                    description: generated
+                  fullName:
+                    type: string
+                  idNumber:
+                    type: string
+                  school:
+                    type: object
+                    x-type: "{ id, name }"
+                    description: from School Directory
+                  age:
+                    type: integer
+                  createdAt:
+                    type: string
+                    format: date-time
+        "400":
+          description: A field is missing or invalid
+        "409":
+          description: idNumber already registered
+        "422":
+          description: schoolId not found
+        "503":
+          description: School Directory down; nothing saved
+    get:
+      operationId: filterStudent
+      summary: Filter students
+      description: Lists students by school and age range, 50 per page.
+      x-auth: Staff role
+      parameters:
+        - name: school
+          in: query
+          required: false
+          schema:
+            type: string
+          description: optional · id or name
+        - name: minAge
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: optional
+        - name: maxAge
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: optional
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: optional · default 1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: object
+                    x-type: Student[]
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+        "400":
+          description: minAge greater than maxAge
+        "503":
+          description: Name given and School Directory down
+  /students/{id}:
+    get:
+      operationId: findStudent
+      summary: Find student
+      description: Looks a student up by id, or lists students whose last name matches.
+      x-auth: Staff role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: one of · exact
+        - name: lastName
+          in: query
+          required: false
+          schema:
+            type: string
+          description: one of · starts-with
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  by id:
+                    type: object
+                    x-type: Student
+                    description: 404 if none
+                  by lastName:
+                    type: object
+                    x-type: Student[]
+                    description: empty if none
+        "400":
+          description: Neither id nor lastName
+        "404":
+          description: No student with that id
+webhooks:
+  registration-notice:
+    post:
+      summary: Tells subscribed partner systems a student was registered.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentId, schoolId]
+              properties:
+                studentId:
+                  type: string
+                  format: uuid
+                schoolId:
+                  type: string
+      responses:
+        "200":
+          description: Subscriber received it

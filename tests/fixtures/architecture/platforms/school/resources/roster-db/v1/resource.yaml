@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: roster-db
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Roster DB
+type: database
+detail: PostgreSQL · enrollments
+owner: School data team

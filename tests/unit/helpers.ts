@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ArchitectureLoader } from "@/core/model/load";
 
-export const SAMPLE = path.resolve(__dirname, "../../architecture");
+/**
+ * The tests' own copy of the sample, so a change to architecture/ never breaks a test that expects a certain
+ * step or version. Change it only together with the tests; loader.test.ts still checks the real folder.
+ */
+export const FIXTURES = path.resolve(__dirname, "../fixtures");
+export const SAMPLE = path.join(FIXTURES, "architecture");
 
 /** A throwaway copy of the sample architecture, changed by `edit`, then loaded. */
 export async function loadVariant(edit: (dir: string) => Promise<void>) {

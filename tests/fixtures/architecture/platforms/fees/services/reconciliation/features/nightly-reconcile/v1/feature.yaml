@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: nightly-reconcile
+version: 1.0.2
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Nightly reconciliation
+summary: Every night, checks that what the provider settled matches the ledger, and reports differences to the finance team.
+entry:
+  schedule:
+    cron: "30 3 * * *"
+    timezone: Europe/London
+outcome:
+  retry: { attempts: 3, backoff: 15m }
+  overlap: skip
+processes:
+  - id: fetch-report
+    kind: integration
+    label: Fetch settlement report
+    does: Downloads yesterday's settled payments.
+    out: [SettledPayments]
+    calls:
+      - to: payment-provider
+        sends: GET /v1/reports/settlements?date=:yesterday
+        gets: Settlement[]
+        effect: read
+  - id: stream-balances
+    kind: integration
+    label: Stream ledger balances
+    does: Streams the ledger's balances over gRPC.
+    out: [Balances]
+    calls:
+      - to: fees/ledger/list-balances
+        sends: Ledger.ListBalances { as_of }
+        gets: stream Balance
+        effect: read
+  - id: compare
+    kind: processing
+    label: Compare
+    does: Matches settlements to ledger entries by payment id.
+    in: [SettledPayments, Balances]
+    out: [Mismatches]
+    rules:
+      - a difference under 1 cent is ignored
+  - id: report-mismatches
+    kind: messaging
+    label: Report mismatches
+    does: Publishes one event per mismatch; the Notifications Platform tells the finance team.
+    in: [Mismatches]
+    out: events
+    calls:
+      - to: ev/reconcile-mismatch
+        sends: "ReconcileMismatch { paymentId, ledger, provider, day }"
+        gets: offset

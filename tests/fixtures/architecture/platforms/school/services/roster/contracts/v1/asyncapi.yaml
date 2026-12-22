@@ -1,0 +1,47 @@
+# Message contracts of the roster service (AsyncAPI 3).
+asyncapi: 3.0.0
+info:
+  title: Roster events
+  version: 1.0.0
+servers:
+  aws:
+    host: sqs.eu-west-1.amazonaws.com
+    protocol: sqs
+channels:
+  roster-inbox:
+    address: roster-inbox
+    title: roster-inbox
+    description: SQS queue subscribed to the Student Platform's student-changed SNS topic.
+    messages:
+      changed:
+        $ref: "#/components/messages/StudentChanged"
+    bindings:
+      sqs:
+        queue:
+          name: roster-inbox
+          visibilityTimeout: 30
+          redrivePolicy:
+            deadLetterQueue:
+              name: roster-dlq
+            maxReceiveCount: 5
+operations:
+  receiveStudentChanged:
+    action: receive
+    channel:
+      $ref: "#/channels/roster-inbox"
+components:
+  messages:
+    StudentChanged:
+      name: StudentChanged
+      payload:
+        type: object
+        required: [studentId, change]
+        properties:
+          studentId:
+            type: string
+            format: uuid
+          schoolId:
+            type: string
+          change:
+            type: string
+            description: registered · updated · removed

@@ -1,9 +1,11 @@
+import { cp } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ArchitectureLoader } from "@/core/model/load";
 import { featureSpec } from "@/core/graph/views/feature";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import type { Feature } from "@/core/model/types";
-import { loadVariant, replaceIn, SAMPLE } from "./helpers";
+import { FIXTURES, loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
 const PAY = "platforms/fees/services/payments/features/create-payment/v1/feature.yaml";
@@ -108,7 +110,8 @@ describe("data flow", () => {
     });
 
     it("marks an async, parallel group: each step's own mode, and nothing comes back", async () => {
-      const s = await spec();
+      const m = await loadVariant((d) => cp(path.join(FIXTURES, "register-notify-all.yaml"), path.join(d, "platforms/student/services/student/features/register/v2/feature.yaml")));
+      const s = featureSpec(m, m.entities["student/student/register"] as Feature);
       const l = group(s, "notify-all").ladder!;
       expect(l.parallel).toBe(true);
       expect(l.steps!.map((x) => x.mode)).toEqual(["async", "sync", "async"]);
