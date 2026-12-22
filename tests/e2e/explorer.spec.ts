@@ -267,7 +267,7 @@ test("clicking a group box highlights it with its steps", async ({ page }) => {
   await expect(node(page, "process:validate-input")).toHaveClass(/dim/);
   // Add school details calls this box, so it stays lit; the step before it does not.
   await expect(node(page, "process:add-school-details")).not.toHaveClass(/dim/);
-  await expect(page.locator(".dock")).toContainText("3.1 Resolve school, 3.2 Build record");
+  await expect(page.locator(".dock").getByTestId("ladder")).toContainText("3.1 Resolve school");
 });
 
 test("draws links and calls one column right, with conditions, ends and where each node comes from", async ({ page }) => {
@@ -289,8 +289,24 @@ test("draws links and calls one column right, with conditions, ends and where ea
   expect(c.y).toBeGreaterThan(a.y + a.height);
   await page.locator('.react-flow__node[data-id="group:steps-get-additional-data"] .lh').click();
   const dock = page.locator(".dock");
-  await expect(dock).toContainText("Takes inValidRequest");
-  await expect(dock).toContainText("Called by ← 3. Add school details");
+  // How it works is a ladder: in from the caller, each step, out back to it. Names link to their boxes.
+  const how = dock.getByTestId("how");
+  await expect(how.getByTestId("ladder")).toContainText("ValidRequest from 3. Add school details");
+  await expect(how.getByTestId("ladder")).toContainText("3.2 Build record");
+  await expect(how.getByTestId("ladder")).toContainText("StudentRecord back to 3. Add school details");
+  // The table view is a preference, kept across reloads.
+  await how.getByRole("button", { name: "Table" }).click();
+  await expect(how.getByTestId("flow-table")).toBeVisible();
+  await page.reload();
+  await page.locator('.react-flow__node[data-id="group:steps-get-additional-data"] .lh').click();
+  await expect(page.locator(".dock").getByTestId("flow-table")).toBeVisible();
+  await page.locator(".dock").getByRole("button", { name: "Ladder" }).click();
+  // A step's branch is a Next table; its target opens that box.
+  await page.goto("/platform/student/service/student/feature/register#process:check-duplicate");
+  const next = page.locator(".dock").getByTestId("next");
+  await expect(next).toContainText("1 row7. Reject duplicate");
+  await next.getByRole("link", { name: "7. Reject duplicate" }).click();
+  await expect(page).toHaveURL(/#process:reject-duplicate$/);
   await expect(page.getByRole("button", { name: /No problems/ })).toBeVisible();
 });
 

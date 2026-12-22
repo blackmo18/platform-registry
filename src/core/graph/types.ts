@@ -2,6 +2,8 @@ import type { Field } from "../model/types";
 import type { Route } from "../layout/route";
 import type { Variant } from "../kinds";
 
+import type { Ladder } from "./views/dataflow-text";
+
 /** What the details box shows for a node. Plain data, built on the server. */
 export interface Info {
   variant: Variant;
@@ -11,6 +13,8 @@ export interface Info {
   description?: string;
   /** How data moves through it: who it gets each input from and what it hands on. */
   how?: string;
+  /** The same, laid out to scan: in, each step or call, out, and where it goes next. Shown in place of the sentence. */
+  ladder?: Ladder;
   rows?: [string, string][];
   rules?: string[];
   map?: [string, string][];
