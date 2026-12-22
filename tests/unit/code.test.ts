@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { browseUrl, codeProblem, parseCode, parseRepo, repoOf } from "@/core/code-ref";
-import { find, findInText, locate, mapText, routeText, suggest, where, entriesOf } from "@/core/code-search";
+import { find, findInText, locate, mapText, routeText, where } from "@/core/code-search";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import { featureInfo } from "@/core/graph/info";
 import { featureSpec } from "@/core/graph/views/feature";
@@ -250,24 +250,8 @@ describe("in a checkout", () => {
 
   it("route picks the search by size", async () => {
     expect((await call(["route", "student/student", "--repo", repo])).text).toMatch(/size=small \(4 files\).*exact name: grep the repo/);
-    expect(routeText("a/b", { files: 5000, linked: 1, steps: 2 })).toMatch(/size=large.*exact name: code find.*code suggest/);
+    expect(routeText("a/b", { files: 5000, linked: 1, steps: 2 })).toMatch(/size=large.*exact name: code find.*unlinked step or nothing found: your own search/);
     expect((await call(["route", "student/student"])).text).toContain("size=unknown");
-  });
-
-  it("suggests likely code from shared words, and writes nothing", async () => {
-    write("src/register/check-duplicate.ts", "export async function checkDuplicate(id: string) {}\n");
-    write("src/register/publish.ts", "export async function publishStudentRegistered() {}\n");
-    write("README.md", "check duplicate check duplicate");
-    const before = readFileSync(path.join(root, FIND), "utf8");
-    const r = await call(["suggest", "student/student/register#check-duplicate", "--repo", repo]);
-    expect(r.code).toBe(0);
-    expect(r.lines[0]).toContain("services/student/src/register/check-duplicate.ts:1  checkDuplicate  <- student/student/register#check-duplicate");
-    expect(readFileSync(path.join(root, FIND), "utf8")).toBe(before);
-  });
-  it("says not found when a step and the code share no words", async () => {
-    const m = (await new ArchitectureLoader(root).load()).model;
-    const e = entriesOf(m).filter((x) => x.address === "student/student/register#check-duplicate");
-    expect(suggest(m, e, [{ path: "zz/qq.ts", symbols: ["foo"] }])).toEqual([]);
   });
 
   it("wrong usage throws, for exit 2", async () => {

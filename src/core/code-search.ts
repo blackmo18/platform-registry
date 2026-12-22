@@ -315,87 +315,6 @@ export function holds(path: string, text: string, symbol: string | undefined): b
   return !outer || whole(outer).test(text) || new RegExp(escape(outer), "i").test(path);
 }
 
-/** Names a file declares, in order. Used to suggest links, so a miss costs a suggestion and nothing else. */
-export function declared(text: string): Set<string> {
-  const out = new Set<string>();
-  const lines = text.split(/\r?\n/);
-  lines.forEach((l, i) => {
-    if (l.length > 400) return;
-    const names = [...l.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*/gu)].filter((x) => x[0].length > 2 && !DECLARES.test(x[0]) && declares(lines, i, x.index, x[0]));
-    // `Task<List<X>> Search(`: the name is the one before the parameters, not its type.
-    const name = names.find((x) => /^\s*(?:<[^()]*>)?\s*\(/.test(l.slice(x.index + x[0].length))) ?? names[0];
-    if (name) out.add(name[0]);
-  });
-  return out;
-}
-
-// ---- Suggestions for steps with no link ----
-
-export interface SourceFile {
-  path: string;
-  symbols: string[];
-}
-export interface Suggestion {
-  entry: Entry;
-  ref: CodeRef;
-  /** 0–100. */
-  score: number;
-  words: string[];
-}
-
-/** Words that say what a step is about, each with a weight: its own name first, then what it calls and its entry. */
-function describe(m: Model, e: Entry): Map<string, number> {
-  const owner = m.entities[e.owner] as Feature | FunctionEntity;
-  const id = e.address.split("#")[1];
-  const st = e.kind === "step" ? owner.steps.find((s) => s.id === id) : undefined;
-  const weights = new Map<string, number>();
-  const add = (text: string | undefined, w: number) => {
-    for (const x of wordsOf(text ?? "")) weights.set(x, Math.max(weights.get(x) ?? 0, w));
-  };
-  add(owner.id, 1);
-  if (owner.kind === "feature") add([owner.entry.ref, owner.entry.label].join(" "), 0.7);
-  add(e.label, 3);
-  add(id, 3);
-  if (st) {
-    for (const c of st.calls) add(c.to ? m.entities[c.to]?.id : c.ref, 1);
-    add([...(st.in.names ?? []), ...(st.out.names ?? [])].join(" "), 1);
-  }
-  return weights;
-}
-
-/**
- * Likely code for entries with no link: words they share with a file's path and the names it declares, where a
- * word few files have counts for more. The caller shows them; nothing writes them without a person.
- */
-export function suggest(m: Model, entries: Entry[], files: SourceFile[], top = 3): Suggestion[] {
-  const bags = files.map((f) => ({ f, path: new Set(wordsOf(f.path)), symbols: f.symbols.map((s) => ({ s, words: new Set(wordsOf(s)) })) }));
-  const seen = new Map<string, number>();
-  for (const b of bags) for (const w of new Set([...b.path, ...b.symbols.flatMap((s) => [...s.words])])) seen.set(w, (seen.get(w) ?? 0) + 1);
-  const rare = (w: string) => Math.log(1 + files.length / (seen.get(w) ?? files.length));
-  return entries.flatMap((e) => {
-    const want = describe(m, e);
-    const own = new Set([...want].filter(([, w]) => w >= 3).map(([w]) => w));
-    // Words no file has can't be matched by any candidate, but still make the match less sure.
-    const total = [...want].reduce((n, [w, x]) => n + x * (seen.has(w) ? rare(w) : 0.5), 0) || 1;
-    const out: Suggestion[] = [];
-    for (const b of bags) {
-      const inPath = [...want].filter(([w]) => b.path.has(w));
-      let best: Suggestion | null = null;
-      for (const s of [...b.symbols, { s: undefined, words: new Set<string>() }]) {
-        const got = new Map(inPath);
-        for (const [w, x] of want) if (s.words.has(w)) got.set(w, x);
-        const matched = [...got.keys()];
-        if (!matched.some((w) => own.has(w))) continue;
-        const extra = s.s ? [...s.words].filter((w) => !want.has(w)).length * 0.03 : 0.1;
-        const score = Math.round(100 * Math.max(0, [...got].reduce((n, [w, x]) => n + x * rare(w), 0) / total - extra));
-        if (!best || score > best.score) best = { entry: e, ref: { path: b.f.path, ...(s.s ? { symbol: s.s } : {}) }, score, words: matched };
-      }
-      if (best && best.score >= 25) out.push(best);
-    }
-    return out.sort((a, b) => b.score - a.score || (codeText(a.ref) < codeText(b.ref) ? -1 : 1)).slice(0, top);
-  });
-}
-
 // ---- The reference file ----
 
 /** Up to this many source files, one grep for an exact name is as cheap as the map. */
@@ -460,7 +379,6 @@ export function routeText(scope: Address, h: { files: number | null; linked: num
     `${scope}  size=${size}${h.files === null ? "" : ` (${h.files} files)`}  linked=${h.linked}/${h.steps}`,
     `exact name: ${size === "small" ? "grep the repo" : "code find, then grep"}`,
     h.linked ? "step, trace or error code: code where / code find" : "no step is linked yet",
-    ...(h.linked < h.steps ? ["unlinked step: code suggest"] : []),
-    "nothing found: your own search, in this repo only, then code set",
+    `${h.linked < h.steps ? "unlinked step or " : ""}nothing found: your own search, in this repo only, then code set`,
   ].join(" | ");
 }

@@ -78,8 +78,7 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 | a step, or a link copied from the app | `npm run -s code -- where <platform>/<service>/<feature>#<step>` |
 | a stack trace or log | `npm run -s code -- find - < trace.txt` |
 | an error code, a file, a symbol, words | `npm run -s code -- find <text>` |
-| a step with no link | `npm run -s code -- suggest <feature>#<step> --repo <checkout>`, then open only those files |
 | an exact name in a small repo | one plain grep |
-| nothing found | your own search, in that service's repo only |
+| a step with no link, or nothing found | your own search, in that service's repo only |
 
 Add `--repo <checkout>` for the current line. Once an answer is confirmed, save it with `code set <feature>#<step> <path#symbol>`; if unsure, ask instead. Never edit `code-map/` by hand: `code index` writes it, and `check` warns when it is old.

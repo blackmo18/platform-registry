@@ -415,7 +415,7 @@ code: [app/find.py#search, app/find.py#row_to_student]     # several
 
 It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. Don't confuse it with `code:` on a platform or service, which is its catalogue code (`SVC-STU`). It isn't part of the design: adding or moving a link needs no version bump and doesn't change a final function's fingerprint.
 
-`npm run -s code -- set`, `where`, `find`, `suggest` and `verify` write and use the links; see [Using the registry as context](using-as-context.md#finding-the-code-of-a-step).
+`npm run -s code -- set`, `where`, `find` and `verify` write and use the links; see [Using the registry as context](using-as-context.md#finding-the-code-of-a-step).
 
 #### Final groups and exporting them to a function
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { stringify } from "yaml";
 import { codeProblem, codeText, inRepo, parseCode, repoOf, repoText } from "../../src/core/code-ref";
-import { find, findInText, isOwner, mapHeader, mapPath, ownEntries, repoOfScope, routeText, suggest, targetOf, where, type Hit } from "../../src/core/code-search";
+import { find, findInText, isOwner, mapHeader, mapPath, ownEntries, repoOfScope, routeText, targetOf, where, type Hit } from "../../src/core/code-search";
 import { ArchitectureLoader } from "../../src/core/model/load";
 import { closest, slug } from "../../src/core/text";
 import { ScaffoldError } from "../scaffold/workspace";
@@ -16,7 +16,6 @@ export const USAGE = `Usage: npm run -s code -- <command>
   where <feature>#<step>                          the file and function of a step (also a feature, or a link copied from the app)
   find <text>                                     steps by file, symbol, error code or words
   find -                                          the same for a stack trace or log on stdin
-  suggest <service> | <feature>[#<step>] --repo <checkout>   likely code for steps with no code:
   set <feature>#<step> <path#symbol>… [--repo <checkout>] [--planned]   write the link into the YAML
   verify <service> --repo <checkout>              is every linked file and symbol still there
   index [<service>] [--repo <checkout>]           write the reference file, code-map/<platform>/<service>.tsv
@@ -98,35 +97,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const r = where(m, rest[0]);
       if ("error" in r) return wrong(r.error);
       const scope = scopeFor(r.address.split("#")[0]);
-      return say(r.hits, lineOf, `${r.address} has no code: link, and neither has what it calls, its group or its feature. Next: npm run -s code -- suggest ${r.address} --repo <checkout of ${scope ?? "its service"}>`);
+      return say(r.hits, lineOf, `${r.address} has no code: link, and neither has what it calls, its group or its feature. Next: your own search in the repo of ${scope ?? "its service"}, then npm run -s code -- set ${r.address} <path#symbol>`);
     }
     case "find": {
       if (!rest.length) wrong(`find needs text, or - to read a stack trace from stdin.\n${USAGE}`);
       const trace = rest[0] === "-";
       const hits = trace ? findInText(m, io.stdin()) : find(m, rest.join(" "));
-      return say(hits, lineOf, trace ? "No linked file or symbol is named in this text. Next: code find <words or error code>, or code suggest." : `Nothing matches "${rest.join(" ")}". Next: code suggest <service> --repo <checkout>, then your own search.`);
-    }
-    case "suggest": {
-      if (rest.length !== 1) wrong(`suggest takes a service, a feature or a step.\n${USAGE}`);
-      let scope: string;
-      let only: (a: string) => boolean = () => true;
-      if (m.entities[rest[0]] && isOwner(m.entities[rest[0]])) scope = rest[0];
-      else {
-        const t = targetOf(m, rest[0]);
-        if ("error" in t) return wrong(t.error);
-        const { owner, part } = t;
-        scope = scopeFor(owner.address);
-        only = part ? (a) => a === `${owner.address}#${part.id}` : (a) => a.startsWith(`${owner.address}#`);
-      }
-      const c = checkout(scope);
-      const open = ownEntries(m, scope).filter((e) => e.kind === "step" && !e.code.length && only(e.address));
-      if (!open.length) {
-        out("Every step here has a code: link.");
-        return 0;
-      }
-      const found = suggest(m, open, c.withSymbols());
-      const folder = repoOfScope(m, scope);
-      return say(found, (s) => `${s.score}  ${inRepo(folder, s.ref)}${s.ref.symbol ? `${at(c.place(s.ref.path, s.ref.symbol))}  ${s.ref.symbol}` : ""}  <- ${s.entry.address}  [${s.words.join(", ")}]`, `No file shares enough words with ${open.length === 1 ? open[0].address : `these ${open.length} steps`}. Next: your own search, in this repo only, then code set.`);
+      return say(hits, lineOf, trace ? "No linked file or symbol is named in this text. Next: code find <words or error code>, then your own search." : `Nothing matches "${rest.join(" ")}". Next: your own search, in that service's repo only.`);
     }
     case "set": {
       const [target, ...refs] = rest;
@@ -196,7 +173,6 @@ export async function run(argv: string[], io: Io): Promise<number> {
       return wrong(command ? `"${command}" is not a command.\n${USAGE}` : USAGE);
   }
 }
-const at = (p: { line: number } | null) => (p ? `:${p.line}` : "");
 const order = (s: string) => ["broken", "unsure", "planned", "built"].indexOf(s);
 
 /** Where a step or group sits in a file's `processes:`. */

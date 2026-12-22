@@ -2,15 +2,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import fg from "fast-glob";
-import { declared, locate, namesOf, type Place, type SourceFile } from "../../src/core/code-search";
+import { locate, namesOf, type Place } from "../../src/core/code-search";
 import { ScaffoldError } from "../scaffold/workspace";
 
 const MAX_BYTES = 1_000_000;
 /** Skipped where there is no git to say what is ignored. */
 const IGNORED = ["**/node_modules/**", "**/.git/**", "**/vendor/**", "**/dist/**", "**/build/**", "**/target/**", "**/out/**", "**/bin/**", "**/obj/**", "**/.venv/**", "**/venv/**", "**/__pycache__/**", "**/.next/**", "**/coverage/**"];
-/** Text that isn't code: left out of the count and of suggestions, still readable when a link names it. */
+/** Text that isn't code: left out of the count, still readable when a link names it. */
 const NOT_SOURCE = /(?:^|\/)(?:LICENSE|NOTICE|AUTHORS|CHANGELOG|README|Makefile|Dockerfile)[^/]*$|\.(?:md|mdx|rst|txt|adoc|json|jsonc|json5|ya?ml|toml|ini|cfg|conf|properties|lock|sum|mod|xml|svg|html?|css|scss|less|csv|tsv|snap|map|min\.js|pem|crt|env|editorconfig|gitignore|gitattributes|po|pot)$|(?:^|\/)\.[^/]+$/i;
-const TEST = /(?:^|\/)(?:tests?|specs?|__tests__|testdata|fixtures|examples?|docs?|benchmarks?)\/|[._-](?:test|spec)s?\.[^/]+$|_test\.[^/]+$|(?:^|\/)test_[^/]+$|Tests?\.[A-Za-z]+$/;
 
 let ctags: boolean | undefined;
 /** Universal Ctags, if this machine has it. Never needed: a plain text match stands in for it. */
@@ -96,13 +95,6 @@ export class Checkout {
       if (hit) return { line: hit.line, declared: true };
     }
     return locate(text, symbol);
-  }
-
-  /** Every code file with the names it declares, tests left out: what suggestions are picked from. */
-  withSymbols(): SourceFile[] {
-    const files = this.sources().filter((f) => !TEST.test(f));
-    const tags = hasCtags() ? this.tags(files) : null;
-    return files.map((f) => ({ path: f, symbols: tags?.get(f) ? [...new Set(tags.get(f)!.map((t) => t.name))] : [...declared(this.read(f) ?? "")] }));
   }
 
   private tags(files: string[]): Map<string, Tag[]> {
