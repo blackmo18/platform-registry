@@ -260,12 +260,9 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const textOf = (n: FlowNode): FlowText => {
     const g = groupById.get(n.id);
     const t = g ? groupFlowText(ctx, g) : stepFlowText(ctx, n as Step);
-    const ladder = g ? groupLadder(ctx, g) : stepLadder(ctx, n as Step);
-    // What it changes elsewhere sits with the other chips.
-    if (ladder) ladder.chips.push(...emitsFor(n).map((e) => ({ tone: "effect" as const, text: e.label })));
-    return { ...t, ladder };
+    return { ...t, ladder: g ? groupLadder(ctx, g) : stepLadder(ctx, n as Step) };
   };
-  /** The rows the ladder does not show. With a ladder, in, out and side effects are in it. */
+  /** The rows the ladder does not show. With a ladder, in and out are in it, and side effects in each step's calls. */
   const flowRows = (n: FlowNode, laid: boolean): [string, string][] => [
     ...(laid ? [] : [["Takes in", textOf(n).takesIn ?? said(n.in) ?? "—"], ["Hands on", textOf(n).handsOn ?? said(n.out) ?? "—"]] as [string, string][]),
     ...(!laid && emitsFor(n).length ? [["Side effects", emitsFor(n).map((e) => e.label).join(", ")] as [string, string]] : []),

@@ -47,7 +47,7 @@ export interface Ladder {
   next?: { on?: string; arms: { when: string; to: Ref; inOrder?: boolean }[] };
   /** Where it is reached from, when not called. */
   comesFrom: Ref[];
-  chips: { tone: "async" | "parallel" | "final" | "fn" | "effect"; text: string }[];
+  chips: { tone: "parallel"; text: string }[];
 }
 
 interface Ctx {
@@ -208,12 +208,8 @@ export function groupLadder(c: Ctx, g: Group): Ladder | undefined {
     ...(g.parallel ? { parallel: true } : {}),
     next: nextOf(c, g.id),
     comesFrom: callers.length ? comesFrom : [],
-    chips: [
-      ...(started ? [{ tone: "async" as const, text: "Async · nothing comes back" }] : []),
-      ...(g.parallel ? [{ tone: "parallel" as const, text: "Parallel · all must finish" }] : []),
-      ...(g.final ? [{ tone: "final" as const, text: "Final" }] : []),
-      ...(g.swap?.same ? [{ tone: "fn" as const, text: "fn can replace it" }] : []),
-    ],
+    // Only what nothing else on the card says: async is in the in and out rows, final and fn in their rows.
+    chips: g.parallel ? [{ tone: "parallel", text: "Parallel · all must finish" }] : [],
   };
 }
 
@@ -248,6 +244,6 @@ export function stepLadder(c: Ctx, st: Step): Ladder | undefined {
     },
     next: nextOf(c, st.id, st),
     comesFrom: comesFromOf(c, st.id),
-    chips: [...(g?.parallel ? [{ tone: "parallel" as const, text: "Runs side by side" }] : [])],
+    chips: g?.parallel ? [{ tone: "parallel", text: "Runs side by side" }] : [],
   };
 }

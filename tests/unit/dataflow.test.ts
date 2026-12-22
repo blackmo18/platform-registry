@@ -76,7 +76,8 @@ describe("data flow", () => {
         { ref: { label: "3.2 Build record", href: "#process:build-record" }, kind: "transform", takes: [{ name: "ValidRequest" }, { name: "School", kind: "integration" }], makes: [{ name: "StudentRecord", kind: "transform" }], mode: "sync" },
       ]);
       expect(l.out).toEqual({ names: [{ name: "StudentRecord", kind: "transform" }], to: [caller] });
-      expect(l.chips.map((c) => c.text)).toEqual(["Final", "fn can replace it"]);
+      // Final and fn are in their rows, so no chips.
+      expect(l.chips).toEqual([]);
       // Called, not reached by a link: nothing under Next.
       expect(l.next).toBeUndefined();
       expect(l.comesFrom).toEqual([]);
@@ -99,7 +100,8 @@ describe("data flow", () => {
         ],
       });
       expect(l.comesFrom).toEqual([{ label: "1. Validate input", href: "#process:validate-input" }]);
-      expect(l.chips).toEqual([{ tone: "effect", text: "updates Registration locks" }]);
+      // What it changes is in its calls, so no chips.
+      expect(l.chips).toEqual([]);
       // The ladder names every flow link, so the link chips and the Takes in / Hands on rows go.
       expect(info.links).toBeUndefined();
       expect(info.rows!.map(([k]) => k)).toEqual(["Step id"]);
@@ -112,7 +114,8 @@ describe("data flow", () => {
       expect(l.steps!.map((x) => x.mode)).toEqual(["async", "sync", "async"]);
       expect(l.in.note).toBe("without waiting");
       expect(l.out).toEqual({ names: [], to: [], note: "nothing: 5. Publish event has gone on" });
-      expect(l.chips.slice(0, 2).map((c) => c.tone)).toEqual(["async", "parallel"]);
+      // Async is in the in and out rows; parallel is said nowhere else.
+      expect(l.chips).toEqual([{ tone: "parallel", text: "Parallel · all must finish" }]);
       // The caller starts it: an async call to a group.
       expect(step(s, "publish-event").ladder!.calls).toEqual([{ target: { label: "Notify all", href: "#group:steps-notify-all" }, effect: "starts", mode: "async" }]);
     });

@@ -349,7 +349,7 @@ dialog::backdrop{background:rgb(4 10 30 / .45)}
 .seg button[aria-pressed=true]{background:var(--line);color:var(--ink)}
 .lchips{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}
 .lchip{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding:1px 8px;border-radius:99px;border:1.2px solid currentColor;color:var(--mute)}
-.lchip.async{color:var(--c-async)}.lchip.parallel{color:var(--c-parallel)}.lchip.final{color:var(--gold)}.lchip.fn{color:var(--c-function)}
+.lchip.parallel{color:var(--c-parallel)}
 .lad{position:relative}
 .lr{display:grid;grid-template-columns:46px 18px minmax(0,1fr);column-gap:8px;position:relative}
 .lr::before{content:"";position:absolute;left:62px;top:0;bottom:0;width:2px;background:var(--line)}
