@@ -126,17 +126,8 @@ function Steps({ l }: { l: Ladder }) {
       )}
     </Row>
   ));
-  if (!l.parallel) return <>{rows}</>;
-  // Side by side: one tinted block, so the steps read as one stage the group waits on.
-  return (
-    <div className="lr lpar-wrap">
-      <div className="ll">Steps</div>
-      <div className="lpar" role="group" aria-label="These steps run side by side; the group waits for all">
-        <div className="lparh">Side by side</div>
-        {rows}
-      </div>
-    </div>
-  );
+  // Parallel is the whole group's: the chip at the top says it, so the steps need no extra mark.
+  return <>{rows}</>;
 }
 
 function Calls({ l }: { l: Ladder }) {
@@ -188,7 +179,7 @@ function TableView({ l }: { l: Ladder }) {
         <tbody>
           <tr><td className="lmute">In</td><td colSpan={2}>{inCell}</td></tr>
           {l.steps.map((st) => (
-            <tr key={st.ref.label} className={l.parallel ? "lpar-r" : undefined} style={kindVar(st.kind)}>
+            <tr key={st.ref.label} style={kindVar(st.kind)}>
               <td><span className="lmk"><Mark mode={st.mode} /></span><RefLink r={st.ref} /></td>
               <td><Names names={st.takes} /></td>
               <td><Names names={st.makes} /></td>
