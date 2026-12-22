@@ -63,3 +63,8 @@ export function UiIcon({ name }: { name: keyof typeof UI }) {
     </svg>
   );
 }
+
+/** On anything designed but not served yet, so a plan never looks like production. */
+export function DraftTag() {
+  return <span className="draft" title="Draft: designed, not served yet">DRAFT</span>;
+}

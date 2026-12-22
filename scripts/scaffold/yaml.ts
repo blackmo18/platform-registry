@@ -49,3 +49,29 @@ export function setValue(source: string, at: string[], value: string): string {
   if (isCollection(node) || !node.range) throw new ScaffoldError(`Cannot set ${at.join(".")}: it is not a single value. Change it by hand.`);
   return source.slice(0, node.range[0]) + value + source.slice(node.range[1]);
 }
+
+/**
+ * Writes `key: value` into the map at `at`: in place of the value it has, or on a new line under the last of
+ * the `after` keys. `value` is YAML text. Everything else, comments included, stays as written.
+ */
+export function setKey(source: string, at: (string | number)[], key: string, value: string, after: string[]): string {
+  const doc = parseDocument(source);
+  const node = (at.length ? doc.getIn(at, true) : doc.contents) as Node;
+  const byHand = () => new ScaffoldError(`Cannot write ${key}: at ${at.join(".") || "the top"}: the file is not laid out as expected. Add it by hand: ${key}: ${value}`);
+  if (!isMap(node)) throw byHand();
+  const nameOf = (p: unknown) => (isPair(p) ? String((p.key as { value?: unknown })?.value) : "");
+  const endOf = (p: { key: unknown; value: unknown }) => {
+    let end = ((p.value ?? p.key) as Node).range![1];
+    while (/\s/.test(source[end - 1])) end--;
+    return end;
+  };
+  const old = node.items.find((p) => nameOf(p) === key);
+  if (old) return `${source.slice(0, (old.key as Node).range![0])}${key}: ${value}${source.slice(endOf(old))}`;
+  const before = [...after].reverse().map((k) => node.items.find((p) => nameOf(p) === k)).find(Boolean);
+  if (node.flow || !before) throw byHand();
+  const eol = source.indexOf("\n", endOf(before));
+  const cut = eol < 0 ? source.length : eol;
+  return `${source.slice(0, cut)}\n${" ".repeat(indentOfKey(source, (before.key as Node).range![0]))}${key}: ${value}${source.slice(cut)}`;
+}
+/** The column a key starts in: for the first key of a list item, past its dash. */
+const indentOfKey = (s: string, at: number) => at - lineStart(s, at);

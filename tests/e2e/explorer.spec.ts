@@ -731,3 +731,17 @@ test("the service page lists each feature once, for the line its service loads",
   await expect(features.locator(".xm strong", { hasText: /^Register student/ })).toHaveText(["Register student"]);
   await expect(features.locator(".xm", { hasText: "Register student" }).locator(".mono")).toHaveText("HTTP · POST /students · v2 · 2 versions");
 });
+
+test("a step shows its source code, and a file name finds the step", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/find#process:query-students");
+  const code = page.locator(".dock").getByTestId("source-code");
+  await expect(code.getByRole("heading")).toHaveText("Source code");
+  await expect(code.getByRole("link")).toHaveText("services/student/src/find/repository.ts#StudentRepository.search");
+  await expect(code.getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\/example-org\/student-platform\/blob\/HEAD\/services\/student\/src\/find\/repository\.ts$/);
+  await page.goto("/");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder(/^Search platforms/).fill("repository.ts");
+  await expect(page.locator("#search-results li")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/feature\/find#process:query-students$/);
+});

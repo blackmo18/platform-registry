@@ -143,7 +143,7 @@ function pinCalls(ws: Workspace, calls: MovingCall[], major: number) {
 const lineOf = (dir: string) => Number(/^v(\d+)$/.exec(dir)?.[1] ?? NaN);
 const statusLine = (status: string) => `status: ${status}`;
 /** Sets `status:`, keeping any comment after it; adds the key under `version:` when it is missing. */
-const setStatus = (text: string, status: string) =>
+export const setStatus = (text: string, status: string) =>
   /^status:/m.test(text) ? text.replace(/^status:[ \t]*[^\s#]*/m, statusLine(status)) : text.replace(/^(version:.*)$/m, `$1\n${statusLine(status)}`);
 const setVersion = (text: string, version: string) => text.replace(/^version:\s*\S+/m, `version: ${version}`);
 
@@ -218,7 +218,9 @@ export function version(o: VersionOptions): Change[] {
 
   if (o.makeDefault) {
     if (n === null) throw new ScaffoldError(`Say which line: ${bare}@v<n> --default. Lines: ${names}.`);
-    if (target.status === "draft" || target.status === "archived")
+    // A feature with no served line yet is a design: its draft may be the line that loads.
+    const design = kind === "feature" && target.status === "draft" && !lines.some((l) => l.status === "live" || l.status === "deprecated");
+    if (!design && (target.status === "draft" || target.status === "archived"))
       throw new ScaffoldError(`${bare}@v${n} is ${target.status}, so it cannot be the default. Make it live first: npm run versions -- ${bare}@v${n} --status live.`);
     if (!ws.find(where.file)) throw new ScaffoldError(`architecture/${where.file} does not exist.`);
     ws.update(where.file, setValue(ws.read(where.file), [where.key, where.id], `v${n}`));

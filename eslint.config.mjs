@@ -24,7 +24,7 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": ["error", { patterns: [{ group: ["@/server/*"], message: "The UI gets server data as props; import types from @/core instead." }] }],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "playwright-report/**", "test-results/**"]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "playwright-report/**", "test-results/**", "tests/fixtures/polyglot/**"]),
 ]);
 
 export default eslintConfig;

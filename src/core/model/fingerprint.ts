@@ -21,8 +21,17 @@ export function fnv1a(text: string): string {
   return h.toString(16).padStart(16, "0");
 }
 
-/** A function's fingerprint: its content without `final` and `version`, which freezing and its acknowledgement change. */
+/** A function's fingerprint: its content without `final` and `version`, which freezing and its acknowledgement change, and `code`. */
 export function functionFingerprint(doc: Record<string, unknown>): string {
-  const { final: _final, version: _version, ...content } = doc; // eslint-disable-line @typescript-eslint/no-unused-vars
-  return fnv1a(stableStringify(content));
+  const { final: _final, version: _version, code: _code, ...content } = doc; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return fnv1a(stableStringify(Array.isArray(content.processes) ? { ...content, processes: withoutCode(content.processes) } : content));
+}
+
+/** Steps and groups without their `code:` links: moving a file is not a change of design. */
+export function withoutCode(items: unknown[]): unknown[] {
+  return items.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const { code: _code, ...rest } = item as Record<string, unknown>; // eslint-disable-line @typescript-eslint/no-unused-vars
+    return Array.isArray(rest.steps) ? { ...rest, steps: withoutCode(rest.steps) } : rest;
+  });
 }

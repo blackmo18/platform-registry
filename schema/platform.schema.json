@@ -37,7 +37,7 @@
       "description": "Team that owns it"
     },
     "repo": {
-      "description": "Where the code lives",
+      "description": "Where the code lives, as host/owner/name[/folder]: code: paths start there. Text such as Owned elsewhere is fine when there is no repo to link to",
       "type": "string"
     },
     "description": {

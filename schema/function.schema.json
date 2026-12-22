@@ -58,6 +58,21 @@
       "minLength": 1,
       "description": "What it does and when to use it"
     },
+    "code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "description": "Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers"
+    },
     "signature": {
       "description": "Inputs, outputs and errors, written here",
       "type": "object",
@@ -371,6 +386,21 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers"
               }
             },
             "required": [
@@ -398,6 +428,21 @@
                 "description": "Shown on the box, under its title",
                 "type": "string",
                 "minLength": 1
+              },
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers"
               },
               "in": {
                 "anyOf": [
@@ -677,6 +722,21 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "description": "Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers"
                     }
                   },
                   "required": [

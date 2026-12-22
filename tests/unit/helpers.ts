@@ -23,9 +23,9 @@ export async function loadVariant(edit: (dir: string) => Promise<void>) {
 }
 
 /** Replaces text in a file of the copy; fails loudly if the text is not there. */
-export async function replaceIn(dir: string, rel: string, from: string, to: string) {
+export async function replaceIn(dir: string, rel: string, from: string | RegExp, to: string) {
   const file = path.join(dir, rel);
   const s = await readFile(file, "utf8");
-  if (!s.includes(from)) throw new Error(`"${from}" not found in ${rel}`);
+  if (s.search(typeof from === "string" ? from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : from) < 0) throw new Error(`"${from}" not found in ${rel}`);
   await writeFile(file, s.replace(from, to));
 }

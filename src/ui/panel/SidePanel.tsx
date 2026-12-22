@@ -1,7 +1,7 @@
 "use client";
 import type { SideCard, SideList } from "@/core/page";
 import { cx } from "../cx";
-import { UiIcon } from "../icons";
+import { DraftTag, UiIcon } from "../icons";
 import { useUi } from "../state/ui";
 import { Collapse } from "./Collapse";
 import { Detail } from "./Detail";
@@ -54,6 +54,7 @@ function Card({ card, on, onSelect, onHover }: { card: SideCard; on: boolean; on
       <strong>
         {card.star && <span className="star">★ </span>}
         {card.title}
+        {card.info.draft && <> <DraftTag /></>}
       </strong>
       {card.sub && <span className="mono">{card.sub}</span>}
     </>

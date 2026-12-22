@@ -24,7 +24,7 @@ export function SearchPalette({ index, open, onClose }: { index: SearchEntry[]; 
   }, [open]);
 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = (words.length ? index.filter((e) => words.every((w) => `${e.label} ${e.sub}`.toLowerCase().includes(w))) : index.filter((e) => !e.href.includes("#"))).slice(0, MAX);
+  const hits = (words.length ? index.filter((e) => words.every((w) => `${e.label} ${e.sub} ${e.code ?? ""}`.toLowerCase().includes(w))) : index.filter((e) => !e.href.includes("#"))).slice(0, MAX);
 
   const go = (e: SearchEntry | undefined) => {
     if (!e) return;
@@ -40,7 +40,7 @@ export function SearchPalette({ index, open, onClose }: { index: SearchEntry[]; 
       <input
         autoFocus
         value={q}
-        placeholder="Search platforms, services, features, steps, functions…"
+        placeholder="Search platforms, services, features, steps, functions, files…"
         onChange={(e) => {
           setQ(e.target.value);
           setActive(0);
@@ -63,7 +63,7 @@ export function SearchPalette({ index, open, onClose }: { index: SearchEntry[]; 
           <li key={e.href + e.label} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)} onClick={() => go(e)} style={{ "--k": `var(${KINDS[e.variant].color})` } as React.CSSProperties}>
             <KindIcon variant={e.variant} />
             <span className="pl">{e.essential && "★ "}{e.label}</span>
-            <span className="ps">{e.sub}</span>
+            <span className="ps">{e.sub}{e.code && words.some((w) => !`${e.label} ${e.sub}`.toLowerCase().includes(w)) && ` · ${e.code}`}</span>
           </li>
         ))}
         {!hits.length && <li className="mute">Nothing matches “{q}”.</li>}

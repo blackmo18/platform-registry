@@ -6,6 +6,7 @@ version: 1.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Find student
 summary: Looks a student up by id, or lists students whose last name matches.
+code: src/find/handler.ts#findStudent
 contract: v1
 entry:
   http: findStudent
@@ -14,6 +15,7 @@ processes:
     kind: validation
     label: Validate query
     does: Needs id or lastName.
+    code: src/find/validate.ts#validateQuery
     in: [request]
     out: [Query]
     rules:
@@ -33,6 +35,7 @@ processes:
     kind: persistence
     label: Query students
     does: Reads matching rows.
+    code: src/find/repository.ts#StudentRepository.search
     in: [LookupPlan]
     out: [Rows]
     calls:
@@ -43,6 +46,7 @@ processes:
     kind: transform
     label: Shape response
     does: Drops internal columns.
+    code: src/find/shape.ts#toStudents
     in: [Rows]
     out: [Students]
     map:

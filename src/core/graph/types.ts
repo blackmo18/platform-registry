@@ -19,6 +19,10 @@ export interface Info {
   rules?: string[];
   map?: [string, string][];
   table?: { title: string; head: string[]; rows: string[][] };
+  /** `code:` links: the file and symbol, with a page to open on hosts whose URLs are known. */
+  code?: { text: string; href?: string; planned?: boolean }[];
+  /** A feature that is designed but not served yet. */
+  draft?: boolean;
   action?: { label: string; href: string };
   links?: { label: string; href?: string }[];
   /** Where to edit this, e.g. "architecture/platforms/school/platform.yaml:3". */
@@ -70,6 +74,8 @@ export type NodeData = {
   final?: "final" | "changed";
   /** A group a step starts with `async: true` (pill), or a step that starts one (corner icon). */
   async?: boolean;
+  /** A feature that is designed but not served yet: a dashed DRAFT tag. */
+  draft?: boolean;
   /** A group whose steps run side by side. */
   parallel?: boolean;
   /** A group with the same content as a service function of its id: the function's name. */

@@ -6,7 +6,7 @@ import { numbered } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
-import { chipOf, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
+import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
 import { depId } from "./shared";
@@ -157,7 +157,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       id,
       lane: t?.kind === "function" ? reachOf(t) : undefined,
       data: t
-        ? { variant: variantOf(t, viewer), label: t.name, sub: subOf(t), essential: t.kind === "function" && (t as FunctionEntity).essential, reach: chipOf(t), final: finalOf(t), info: { ...infoOf(m, t, viewer), action: { label: `Open ${t.name}`, href: urlOf(t.address) } } }
+        ? { variant: variantOf(t, viewer), label: t.name, sub: subOf(t), essential: t.kind === "function" && (t as FunctionEntity).essential, reach: chipOf(t), draft: (t.kind === "feature" && t.status === "draft") || undefined, final: finalOf(t), info: { ...infoOf(m, t, viewer), action: { label: `Open ${t.name}`, href: urlOf(t.address) } } }
         : { variant: "missing", label: `Missing: ${c.ref}`, sub: c.missing?.expectedFile, missing: true, info: missingInfo(c.missing ?? { ref: c.ref, reason: "not found" }) },
     });
   }
@@ -324,7 +324,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || g.steps.some((id) => replies(stepById.get(id)!) && g.steps.at(-1) === id) || undefined,
         final: g.final ? "final" : undefined, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
-          variant: "branch", tag: "Group", title: g.title, description: note, how, ladder, source: `architecture/${f.source.file}:${g.line}`,
+          variant: "branch", tag: "Group", title: g.title, description: note, how, ladder, source: `architecture/${f.source.file}:${g.line}`, ...codeInfo(m, f.address, g.code),
           rows: [["Group id", g.id], ...(ladder ? [] : [["Steps", g.steps.map((s) => nameOf(s)).join(", ")] as [string, string]]), ...flowRows(g, !!ladder), ...finalRows(g)],
           links: ladder ? fnLink : [...(linksOf(g.id) ?? []), ...fnLink],
           command: commandOf(g),
@@ -357,7 +357,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || replies(st) || undefined,
         info: {
-          variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`,
+          variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`, ...codeInfo(m, f.address, st.code),
           rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
           rules: st.rules, map: st.map,
           table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
@@ -378,7 +378,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     for (const fld of f[io]) aliases[`${io}:${fld.name}`] = io === "input" ? nodeId.inputFields : nodeId.outputFields;
 
   return {
-    root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, info: featureInfo(m, f) } },
+    root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, draft: f.status === "draft" || undefined, info: featureInfo(m, f) } },
     left,
     process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets },
     aliases,
