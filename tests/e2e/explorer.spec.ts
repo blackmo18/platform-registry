@@ -739,8 +739,12 @@ test("a step shows its source code, and a file name finds the step", async ({ pa
   await expect(code.getByRole("link")).toHaveText("services/student/src/find/repository.ts#StudentRepository.search");
   await expect(code.getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\/example-org\/student-platform\/blob\/HEAD\/services\/student\/src\/find\/repository\.ts$/);
   await page.goto("/");
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.getByPlaceholder(/^Search platforms/).fill("repository.ts");
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.locator(".palette input")).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.locator(".palette input").fill("repository.ts");
   await expect(page.locator("#search-results li")).toHaveCount(1);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/feature\/find#process:query-students$/);
