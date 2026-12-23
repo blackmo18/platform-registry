@@ -1,5 +1,5 @@
 import { answersOf } from "./context";
-import { codeText, repoOf, repoText, type CodeRef } from "./code-ref";
+import { codeText, repoOf, type CodeRef } from "./code-ref";
 import { libraryOf, withoutVersion, type Address } from "./address";
 import { entryLine } from "./graph/info";
 import type { Feature, FunctionEntity, Group, Library, Model, Service, Step } from "./model/types";
@@ -10,7 +10,7 @@ import { closest, slug } from "./text";
  * is asked, and the same question gives the same answer. Pure: text and file lists come from scripts/code/.
  */
 
-/** A thing on the diagram that can carry `code:`. A step or group is `<feature>#<id>`. */
+/** A thing on the diagram that code-map/ can link. A step or group is `<feature>#<id>`. */
 export interface Entry {
   kind: "feature" | "group" | "step" | "function";
   address: string;
@@ -315,24 +315,12 @@ export function holds(path: string, text: string, symbol: string | undefined): b
   return !outer || whole(outer).test(text) || new RegExp(escape(outer), "i").test(path);
 }
 
-// ---- The reference file ----
+// ---- A service at a time ----
 
-/** Up to this many source files, one grep for an exact name is as cheap as the map. */
+/** Up to this many source files, one grep for an exact name is as cheap as a lookup. */
 export const SMALL = 200;
 export type Size = "small" | "large" | "unknown";
 export const sizeOf = (files: number | null): Size => (files === null ? "unknown" : files <= SMALL ? "small" : "large");
-
-export interface MapFile {
-  scope: Address;
-  repo: string | null;
-  files: number | null;
-  linked: number;
-  steps: number;
-}
-const cell = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** Where a service's or library's reference file is, under code-map/. */
-export const mapPath = (scope: Address) => `${scope.replace(/^lib\//, "libraries/")}.tsv`;
 
 /** The entries whose links start from this scope's own repo: a library inside a service may have its own. */
 export function ownEntries(m: Model, scope: Address): Entry[] {
@@ -345,31 +333,6 @@ export function ownEntries(m: Model, scope: Address): Entry[] {
 export function repoOfScope(m: Model, scope: Address) {
   const e = entriesOf(m, scope)[0];
   return repoOf(m.entities, e?.owner ?? `${scope}/x`);
-}
-
-/**
- * The reference file: every step of a service and where it is written, one per line, so any tool can grep it.
- * No dates and no line numbers: it changes only when the design or a link does.
- */
-export function mapText(m: Model, scope: Address, files: number | null): string {
-  const entries = ownEntries(m, scope);
-  const steps = entries.filter((e) => e.kind === "step");
-  const linked = steps.filter((e) => e.code.length).length;
-  const size = sizeOf(files);
-  const repo = repoOfScope(m, scope);
-  const head = [scope, `repo=${repo ? repoText(repo) : "none"}`, `files=${files ?? "unknown"}`, `size=${size}`, `linked=${linked}/${steps.length}`].join("  ");
-  const rows = entries.filter((e) => e.kind === "step" || e.code.length).flatMap((e) =>
-    (e.code.length ? e.code : [null]).map((c) => [e.kind, e.address, c?.path ?? "", c?.symbol ?? "", e.label, e.planned ? "planned" : ""].map(cell).join("\t").replace(/\t+$/, "")),
-  );
-  return [`# ${head}`, "# kind\taddress\tpath (from repo=)\tsymbol\tlabel\tplanned · written by: npm run code -- index", ...rows, ""].join("\n");
-}
-
-/** Reads back the header of a reference file. */
-export function mapHeader(text: string): { files: number | null; linked: number; steps: number } {
-  const get = (k: string) => new RegExp(`  ${k}=(\\S+)`).exec(text.split("\n")[0])?.[1];
-  const [linked, steps] = (get("linked") ?? "0/0").split("/").map(Number);
-  const files = Number(get("files"));
-  return { files: Number.isFinite(files) ? files : null, linked, steps };
 }
 
 /** Which search to use, in one line: the script measures, so nobody has to judge how big a project is. */

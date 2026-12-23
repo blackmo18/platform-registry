@@ -5,8 +5,7 @@ import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../e
 import { closest, slug } from "../text";
 import { parseArm } from "./arms";
 import { emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
-import { parseCodes, repoOf } from "../code-ref";
-import { functionFingerprint, stableStringify, withoutCode } from "./fingerprint";
+import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
 import type { ParsedFile } from "./parse";
@@ -295,7 +294,7 @@ export function link(files: ParsedFile[]): Model {
     }
     entities[f.address] = {
       address: f.address, kind: "function", id: d.id, version: d.version, name: d.name, source: src(f), owner, type: d.type, visibility: d.visibility, essential: d.essential ?? false,
-      module: d.module, description: d.description, ...(d.code ? { code: parseCodes(d.code) } : {}), signature: signature ?? { input: [], output: [], throws: [] }, usedBy: [],
+      module: d.module, description: d.description, signature: signature ?? { input: [], output: [], throws: [] }, usedBy: [],
       groups: [], steps: [], flow: [], dataflow: { needs: {}, unchecked: [] }, emits: [], fingerprint: functionFingerprint(d as Record<string, unknown>),
     } satisfies FunctionEntity;
   }
@@ -517,7 +516,7 @@ export function link(files: ParsedFile[]): Model {
       const path = ["processes", i];
       groupSteps.set(gid, entry.steps);
       groups.push({
-        id: gid, title: entry.group, description: entry.description, ...(entry.code ? { code: parseCodes(entry.code) } : {}), in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false, parallel: entry.parallel || undefined,
+        id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false, parallel: entry.parallel || undefined,
         next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
       });
@@ -574,7 +573,7 @@ export function link(files: ParsedFile[]): Model {
       return {
         id: st.id, number: String(i + 1), position: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
         next: linksOf(st, path), ...(on ? { on } : {}), line: src(f, path).line,
-        rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls, ...(st.code ? { code: parseCodes(st.code) } : {}),
+        rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
       };
     });
     numberSteps(steps, nodeAt, what);
@@ -627,7 +626,7 @@ export function link(files: ParsedFile[]): Model {
   const swapOf = (g: Group, raw: StepDoc[], fn: FunctionEntity): NonNullable<Group["swap"]> => {
     const fnDoc = docs.get(fn.address)?.doc as FunctionDoc | undefined;
     const differs: string[] = [];
-    if (stableStringify(withoutCode(withoutExits(raw))) !== stableStringify(withoutCode(fnDoc?.processes ?? []))) differs.push("steps differ");
+    if (stableStringify(withoutExits(raw)) !== stableStringify(fnDoc?.processes ?? [])) differs.push("steps differ");
     if (stableStringify(g.in.names ?? []) !== stableStringify(fn.signature.input.map((x) => x.type))) differs.push("in differs from its input");
     if (stableStringify(g.out.names ?? []) !== stableStringify(fn.signature.output.map((x) => x.type))) differs.push("out differs from its output");
     return { fn: fn.address, same: !differs.length, differs };
@@ -702,7 +701,7 @@ export function link(files: ParsedFile[]): Model {
     const platform = platformOf(f.address)!;
     const scope = { platform: platform, service: service.split("/")[1] };
     const feature: Feature = {
-      address: f.address, kind: "feature", id: d.id, version: d.version, name: d.name, source: src(f), platform, service, summary: d.summary, ...(d.code ? { code: parseCodes(d.code) } : {}),
+      address: f.address, kind: "feature", id: d.id, version: d.version, name: d.name, source: src(f), platform, service, summary: d.summary,
       major: f.major ?? 1, status: d.status, ...(d.sunset ? { sunset: d.sunset } : {}), versions: [],
       entry: undefined!, outcome: null, emits: [], input: [], output: [], errors: [], groups: [], steps: [], flow: [], dataflow: { needs: {}, unchecked: [] },
     };
@@ -805,14 +804,6 @@ export function link(files: ParsedFile[]): Model {
   checkVersions(entities, lineUsers, contracts, report);
 
   // ---- 3. Whole-model checks ----
-  // A code: link needs a repo to start from.
-  for (const e of Object.values(entities)) {
-    if (e.kind !== "feature" && e.kind !== "function") continue;
-    if (e.kind === "feature" && e.status === "archived") continue;
-    const linked = [...(e.code ? [e.source] : []), ...[...e.groups, ...e.steps].filter((x) => x.code).map((x) => ({ file: e.source.file, line: x.line }))];
-    if (linked.length && !repoOf(entities, e.address))
-      report({ ...linked[0], col: 1, severity: "warning", message: `${e.name} has code: links, but no repo to find them in.`, hint: "Write repo: host/owner/name[/folder] in its service.yaml (or library.yaml, or platform.yaml): code: paths start from there." });
-  }
   const modelCtx: ModelContext = { entities, contracts, report };
   for (const fa of Object.values(entities).filter((e): e is Feature => e.kind === "feature")) {
     const complete = ENTRY_KINDS[fa.entry.protocol].complete;

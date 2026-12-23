@@ -53,7 +53,7 @@
       "description": "Team that owns it"
     },
     "repo": {
-      "description": "Where the code lives, as host/owner/name[/folder]; code: paths of its functions start there. Defaults to its service's or platform's repo",
+      "description": "Where the code lives, as host/owner/name[/folder]; the paths in code-map/ of its functions start there. Defaults to its service's or platform's repo",
       "type": "string"
     },
     "description": {

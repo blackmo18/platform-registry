@@ -32,7 +32,7 @@ export function ProblemsDrawer({ problems, open, onClose }: { problems: Shell["p
             <ul className="probs">
               {list.map((p) => (
                 <li key={p.text} className={p.severity}>
-                  <code className="loc">architecture/{p.file}:{p.line}:{p.col}</code>
+                  <code className="loc">{`architecture/${p.file}`.replace("architecture/../", "")}:{p.line}:{p.col}</code>
                   <span className="msg">{p.message}</span>
                   {p.hint && <span className="hint">{p.hint}</span>}
                 </li>

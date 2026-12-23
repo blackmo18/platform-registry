@@ -3,26 +3,27 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { browseUrl, codeProblem, parseCode, parseRepo, repoOf } from "@/core/code-ref";
-import { find, findInText, locate, mapText, routeText, where } from "@/core/code-search";
+import { find, findInText, locate, routeText, where } from "@/core/code-search";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import { featureInfo } from "@/core/graph/info";
 import { featureSpec } from "@/core/graph/views/feature";
-import { functionFingerprint } from "@/core/model/fingerprint";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, Model } from "@/core/model/types";
 import { searchIndex } from "@/core/search";
 import { Checkout, hasCtags } from "../../scripts/code/checkout";
-import { staleMaps } from "../../scripts/code/map";
+
 import { run } from "../../scripts/code/run";
 import { unbuilt } from "../../scripts/code/ship";
+import { version } from "../../scripts/scaffold/version";
 import { FIXTURES, loadVariant, replaceIn, SAMPLE } from "./helpers";
 
+const MAP = "../code-map/student/student.yaml";
 const FIND = "platforms/student/services/student/features/find/v1/feature.yaml";
 const SERVICE = "platforms/student/services/student/service.yaml";
 const POLYGLOT = path.join(FIXTURES, "polyglot");
 const QUERY = "student/student/find#query-students";
 
-describe("a code: link", () => {
+describe("a code link", () => {
   it.each([
     "src/find/repository.ts#StudentRepository.search", "internal/repo.go#(*Repo).Search", "src/repo.rs#Repo::search", "lib/repo.rb#Repo#exists?",
     "db/procedures/find_student.sql", "app/[id]/page.tsx", "my folder/x.cs#Find<T>(string, int)",
@@ -42,25 +43,35 @@ describe("a code: link", () => {
     for (const no of [undefined, "Owned elsewhere · x.svc", "github.com/only", "github.com/o/n/../x"]) expect(parseRepo(no)).toBeNull();
   });
 
-  it("reports a wrong link at its line, in a string or a list", async () => {
-    const m = await loadVariant((d) => replaceIn(d, FIND, "src/find/shape.ts#toStudents", "[src/find/shape.ts#toStudents, /etc/x]"));
-    expect(m.diagnostics.map((d) => `${d.severity}: ${d.message}`)).toEqual(expect.arrayContaining([expect.stringMatching(/error: "processes\.3\.code\.1" must be a path relative/)]));
+  it("reports a wrong link at its line, in a string or a list, and still draws the diagram", async () => {
+    const m = await loadVariant((d) => replaceIn(d, MAP, "src/find/shape.ts#toStudents", "[src/find/shape.ts#toStudents, /etc/x]"));
+    expect(m.diagnostics).toEqual([expect.objectContaining({ file: MAP, line: 7, severity: "error", message: expect.stringMatching(/shape-response must be a path relative/) })]);
+    expect((m.entities["student/student/find"] as Feature).steps).toHaveLength(5);
+    const broken = await loadVariant((d) => replaceIn(d, MAP, "student/student/find@v1:", "student/student/find@v1: [:"));
+    expect(broken.diagnostics.every((d) => d.file === MAP && d.message.startsWith("Not valid YAML"))).toBe(true);
+  });
+
+  it("warns about an address that names nothing, and says which was meant", async () => {
+    const m = await loadVariant((d) => replaceIn(d, FIND, "id: shape-response", "id: shape-reply"));
+    const stale = m.diagnostics.filter((d) => d.file === MAP);
+    expect(stale).toEqual([expect.objectContaining({ severity: "warning", line: 7, hint: expect.stringContaining("Did you mean student/student/find@v1#shape-reply?") })]);
+    // Without its line, a link would move when another line becomes the default.
+    const bare = await loadVariant((d) => replaceIn(d, MAP, "find@v1#validate-query", "find#validate-query"));
+    expect(bare.diagnostics.map((d) => d.hint)).toEqual([expect.stringContaining("Did you mean student/student/find@v1#validate-query?")]);
+  });
+
+  it("has no place in the architecture files", async () => {
+    const m = await loadVariant((d) => replaceIn(d, FIND, /^summary:/m, "code: src/x.ts\nsummary:"));
+    expect(m.diagnostics.some((d) => d.severity === "error" && d.file === FIND && /unknown.*code/i.test(d.message))).toBe(true);
   });
 
   it("warns once when there is no repo to start from, and never falls back past free text", async () => {
     const m = await loadVariant((d) => replaceIn(d, SERVICE, "repo: github.com/example-org/student-platform/services/student", "repo: Owned elsewhere · x"));
-    expect(m.diagnostics.map((d) => d.message)).toEqual(["Find student has code: links, but no repo to find them in."]);
+    expect(m.diagnostics.map((d) => d.message)).toEqual(["Find student has code links, but no repo to find them in."]);
     expect(repoOf(m.entities, "student/student/find")).toBeNull();
     // No repo on the service: its platform's.
     const p = await loadVariant((d) => replaceIn(d, SERVICE, "repo: github.com/example-org/student-platform/services/student\n", ""));
     expect(repoOf(p.entities, "student/student/find")).toEqual({ host: "github.com", name: "example-org/student-platform", folder: "" });
-  });
-
-  it("is not part of a function's design, so moving a file changes no fingerprint", () => {
-    const doc = { id: "x", processes: [{ id: "a", label: "A" }, { group: "G", steps: [{ id: "b" }] }] };
-    const linked = { ...doc, code: "x.ts", processes: [{ id: "a", label: "A", code: "a.ts#a" }, { group: "G", code: "g.ts", steps: [{ id: "b", code: ["b.ts"] }] }] };
-    expect(functionFingerprint(linked)).toBe(functionFingerprint(doc));
-    expect(functionFingerprint({ ...doc, id: "y" })).not.toBe(functionFingerprint(doc));
   });
 });
 
@@ -96,7 +107,7 @@ describe("from a step to its code, and back", () => {
   it("takes a step's number", () => expect(files(where(m, "student/student/find#3"))).toEqual(["src/find/repository.ts [step]"]));
   it("says so when it falls back to the feature", () => expect(files(where(m, "student/student/find#respond"))).toEqual(["src/find/handler.ts [the feature, not the step itself]"]));
   it("falls back to a function the step calls before its feature", async () => {
-    const v = await loadVariant((d) => replaceIn(d, "libraries/shared/v2/functions/validate-uuid.yaml", /^description:/m, "code: src/uuid.ts#validateUuid\ndescription:").then(() => replaceIn(d, FIND, "    code: src/find/validate.ts#validateQuery\n", "")));
+    const v = await loadVariant((d) => replaceIn(d, MAP, "student/student/find@v1#validate-query: src/find/validate.ts#validateQuery", "lib/shared@v2/validate-uuid: src/uuid.ts#validateUuid"));
     expect(files(where(v, "student/student/find#validate-query"))).toEqual(["src/uuid.ts [a function it calls]"]);
   });
   it("suggests the name that was meant", () => {
@@ -114,7 +125,7 @@ describe("from a step to its code, and back", () => {
 });
 
 describe("a stack trace in any language's format", () => {
-  const link = (code: string) => loadVariant((d) => replaceIn(d, FIND, "src/find/repository.ts#StudentRepository.search", code));
+  const link = (code: string) => loadVariant((d) => replaceIn(d, MAP, "src/find/repository.ts#StudentRepository.search", JSON.stringify(code)));
   it.each([
     ["Node", "src/find/repository.ts#StudentRepository.search", "TypeError: x is undefined\n    at StudentRepository.search (/app/dist/find/repository.js:42:13)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)", 42],
     ["Python", "app/find.py#StudentRepository.search", 'Traceback (most recent call last):\n  File "/srv/app/find.py", line 9, in search\n    return run(plan)\nKeyError: \'id\'', 9],
@@ -160,6 +171,7 @@ describe("in a checkout", () => {
     root = path.join(dir, "architecture");
     repo = path.join(dir, "repo");
     cpSync(SAMPLE, root, { recursive: true });
+    cpSync(path.join(FIXTURES, "code-map"), path.join(dir, "code-map"), { recursive: true });
     write("src/find/handler.ts", "export async function findStudent() {}\n");
     write("src/find/validate.ts", "export function validateQuery(q: unknown) { return q; }\n");
     write("src/find/repository.ts", readFileSync(path.join(POLYGLOT, "ts/src/repository.ts"), "utf8"));
@@ -188,7 +200,7 @@ describe("in a checkout", () => {
   it("verify passes, follows a moved function, and fails on a broken link", async () => {
     const ok = await call(["verify", "student/student", "--repo", repo]);
     expect(ok.code).toBe(0);
-    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no code:$/);
+    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no link:$/);
     mkdirSync(path.join(service(), "src/db"));
     renameSync(path.join(service(), "src/find/repository.ts"), path.join(service(), "src/db/repository.ts"));
     writeFileSync(path.join(service(), "src/find/shape.ts"), "export const other = 1;\n");
@@ -216,36 +228,36 @@ describe("in a checkout", () => {
     await expect(call(["verify", "student/student", "--repo", service()])).rejects.toThrow(/has no services\/student/);
   });
 
-  it("set writes the link and the reference file, keeps every comment, and check stays clean", async () => {
-    const file = path.join(root, "platforms/student/services/student/features/register/v2/feature.yaml");
-    const before = readFileSync(file, "utf8");
+  it("set writes only the code map, keeps every comment, and check stays clean", async () => {
+    const file = path.join(root, MAP);
+    const design = path.join(root, "platforms/student/services/student/features/register/v2/feature.yaml");
+    const [before, drawn] = [file, design].map((f) => readFileSync(f, "utf8"));
+    const added = () => readFileSync(file, "utf8").split("\n").filter((l) => !before.split("\n").includes(l));
     write("src/register/save.ts", "export async function saveStudent() {}\n");
     expect((await call(["set", "student/student/register#save-student", "src/register/nope.ts#saveStudent", "--repo", repo])).text).toContain("found src/register/save.ts#saveStudent");
-    expect(readFileSync(file, "utf8")).toBe(before);
-    expect((await call(["set", "student/student/register#save-student", "src/register/save.ts#saveStudent", "--repo", repo])).code).toBe(0);
-    const after = readFileSync(file, "utf8");
-    expect(after.split("\n").filter((l) => !before.split("\n").includes(l)).map((l) => l.trim())).toEqual(["code: src/register/save.ts#saveStudent"]);
+    expect(added()).toEqual([]);
+    expect((await call(["set", "student/student/register#save-student", "src/register/save.ts#saveStudent", "--repo", repo])).text).toContain("(code-map/student/student.yaml)");
+    expect(added()).toEqual(["student/student/register@v2#save-student: src/register/save.ts#saveStudent"]);
+    expect(readFileSync(design, "utf8")).toBe(drawn);
     // Again with two links: replaced, not added. A symbol with a comma in it is quoted.
     await call(["set", "student/student/register#save-student", "a.cs#Save(string, int)", "b.go#(*Repo).Save"]);
+    expect(added()).toHaveLength(1);
+    // A library's functions go to a file of their own.
+    await call(["set", "lib/shared/validate-uuid", "src/uuid.ts#validateUuid"]);
+    expect(readFileSync(path.join(dir, "code-map/libraries/shared.yaml"), "utf8")).toContain("\nlib/shared@v2/validate-uuid: src/uuid.ts#validateUuid\n");
     const { model } = await new ArchitectureLoader(root).load();
-    expect(model.diagnostics).toEqual([]);
+    expect(model.diagnostics.filter((d) => !d.message.includes("no repo"))).toEqual([]);
     expect((model.entities["student/student/register"] as Feature).steps.find((s) => s.id === "save-student")!.code).toEqual([{ path: "a.cs", symbol: "Save(string, int)" }, { path: "b.go", symbol: "(*Repo).Save" }]);
-    expect(readFileSync(path.join(dir, "code-map/student/student.tsv"), "utf8")).toContain("step\tstudent/student/register#save-student\tb.go\t(*Repo).Save\tSave student");
-    expect(staleMaps(model, path.join(dir, "code-map"))).toEqual([]);
     await expect(call(["set", QUERY, "x.ts", "--planned"])).rejects.toThrow(/is served/);
     await expect(call(["set", QUERY, "x.ts:3"])).rejects.toThrow(/line/);
   });
 
-  it("the reference file is the same every time, and check knows when it is old", async () => {
-    await call(["index", "student/student", "--repo", repo]);
-    const file = path.join(dir, "code-map/student/student.tsv");
-    const text = readFileSync(file, "utf8");
-    expect(text.split("\n")[0]).toMatch(/^# student\/student {2}repo=github\.com\/example-org\/student-platform\/services\/student {2}files=4 {2}size=small {2}linked=3\/\d+$/);
-    // Without a checkout the last count is kept.
-    expect((await call(["index", "student/student"])).text).toContain("up to date");
-    expect(readFileSync(file, "utf8")).toBe(text);
-    await replaceIn(root, FIND, "label: Pick lookup", "label: Pick a lookup");
-    expect(staleMaps((await new ArchitectureLoader(root).load()).model, path.join(dir, "code-map"))).toEqual(["student/student"]);
+  it("a new line of a feature starts with the links of the line it copies", async () => {
+    const changes = version({ root, address: "student/student/find", major: true });
+    expect(changes.at(-1)).toEqual({ path: MAP, action: "updated" });
+    const { model } = await new ArchitectureLoader(root).load();
+    expect(model.diagnostics).toEqual([]);
+    expect((model.entities["student/student/find@v2"] as Feature).steps.find((s) => s.id === "query-students")!.code).toEqual([{ path: "src/find/repository.ts", symbol: "StudentRepository.search" }]);
   });
 
   it("route picks the search by size", async () => {
@@ -274,12 +286,12 @@ describe("in a checkout", () => {
       await replaceIn(root, FIND, "status: draft", "status: live");
       expect((await call(["verify", "student/student", "--repo", repo])).code).toBe(1);
     });
-    it("plans a link, and marks it so in the reference file", async () => {
+    it("plans a link, and marks it so", async () => {
       expect((await call(["set", "student/student/find#pick-lookup", "src/find/pick.ts#pickLookup", "--repo", repo])).text).toContain("Add --planned");
       expect((await call(["set", "student/student/find#pick-lookup", "src/find/pick.ts#pickLookup", "--planned"])).code).toBe(0);
       const m = (await new ArchitectureLoader(root).load()).model;
       expect(m.diagnostics).toEqual([]);
-      expect(mapText(m, "student/student", null)).toContain("step\tstudent/student/find#pick-lookup\tsrc/find/pick.ts\tpickLookup\tPick lookup\tplanned");
+      expect((await call(["where", "student/student/find#pick-lookup"])).text).toContain("(planned)");
     });
   });
 });

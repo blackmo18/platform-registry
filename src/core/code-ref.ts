@@ -2,7 +2,7 @@ import { libraryOf, platformOf, serviceOf, type Address } from "./address";
 import type { Model } from "./model/types";
 
 /**
- * `code:` links: where a step, group, feature or function is written. A link is `path#symbol`. The path is
+ * code links: where a step, group, feature or function is written. A link is `path#symbol`. The path is
  * relative to the folder `repo:` names, and the symbol is whatever the language calls it, so nothing here
  * knows any language. Pure: reading a checkout is scripts/code/.
  */
@@ -12,7 +12,7 @@ export interface CodeRef {
   symbol?: string;
 }
 
-/** What is wrong with a `code:` value, with how to write it, or null. */
+/** What is wrong with a code link, with how to write it, or null. */
 export function codeProblem(text: string): string | null {
   const at = text.indexOf("#");
   const path = at < 0 ? text : text.slice(0, at);
@@ -32,8 +32,6 @@ export function parseCode(text: string): CodeRef {
   const at = text.indexOf("#");
   return at < 0 ? { path: text } : { path: text.slice(0, at), symbol: text.slice(at + 1) };
 }
-export const parseCodes = (value: string | string[] | undefined): CodeRef[] | undefined =>
-  value === undefined ? undefined : (Array.isArray(value) ? value : [value]).map(parseCode);
 export const codeText = (c: CodeRef) => (c.symbol ? `${c.path}#${c.symbol}` : c.path);
 
 export interface Repo {
@@ -76,7 +74,7 @@ export function browseUrl(r: Repo | null, c: CodeRef): string | undefined {
 }
 
 /**
- * The repo an entity's `code:` paths are in: its library's, else its service's, else its platform's. The
+ * The repo an entity's code paths are in: its library's, else its service's, else its platform's. The
  * nearest one written wins, even when it is free text ("Owned elsewhere"): the code isn't in the outer repo then.
  */
 export function repoOf(entities: Model["entities"], address: Address): Repo | null {

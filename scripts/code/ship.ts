@@ -4,7 +4,7 @@ import { ArchitectureLoader } from "../../src/core/model/load";
 import { Checkout } from "./checkout";
 import { verify } from "./verify";
 
-/** The `code:` links of a feature line that aren't in the checkout yet. Without a checkout, only counts them. */
+/** The code links of a feature line that aren't in the checkout yet. Without a checkout, only counts them. */
 export async function unbuilt(root: string, address: string, repo?: string): Promise<{ missing: string[]; links: number }> {
   const { model: m } = await new ArchitectureLoader(root).load();
   const t = targetOf(m, address);

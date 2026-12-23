@@ -48,6 +48,7 @@ architecture/
       functions/<fn>.yaml
   libraries/<library>/v<n>/{library.yaml, functions/<fn>.yaml}
   clients/<client>/v<n>/client.yaml
+code-map/                               # apart from the design: <address>: path#symbol, where each step is written
 ```
 
 Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.

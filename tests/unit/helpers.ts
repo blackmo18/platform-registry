@@ -12,13 +12,15 @@ export const SAMPLE = path.join(FIXTURES, "architecture");
 
 /** A throwaway copy of the sample architecture, changed by `edit`, then loaded. */
 export async function loadVariant(edit: (dir: string) => Promise<void>) {
-  const dir = await mkdtemp(path.join(tmpdir(), "registry-"));
+  const base = await mkdtemp(path.join(tmpdir(), "registry-"));
+  const dir = path.join(base, "architecture");
   try {
     await cp(SAMPLE, dir, { recursive: true });
+    await cp(path.join(FIXTURES, "code-map"), path.join(base, "code-map"), { recursive: true });
     await edit(dir);
     return (await new ArchitectureLoader(dir).load()).model;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true });
   }
 }
 

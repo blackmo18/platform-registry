@@ -1,0 +1,7 @@
+# Where the design is written in code. <address>: path#symbol, from the folder repo: names.
+# Write links with: npm run -s code -- set <feature>#<step> <path#symbol>
+
+student/student/find@v1: src/find/handler.ts#findStudent
+student/student/find@v1#validate-query: src/find/validate.ts#validateQuery
+student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search
+student/student/find@v1#shape-response: src/find/shape.ts#toStudents

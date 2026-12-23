@@ -101,14 +101,13 @@ npm run -s code -- find - < trace.txt
 |---|---|
 | `where <feature>#<step>` | its file and function. With no link of its own: a function it calls, then its group, then the feature, and it says which |
 | `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
-| `set <feature>#<step> <path#symbol>` | writes the link into the YAML and updates the reference file |
+| `set <feature>#<step> <path#symbol>` | writes the link into `code-map/`; the architecture files stay as they are |
 | `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
-| `route <service>` | which search to use, by the size of the repo and how much is linked |
-| `index [<service>] [--repo <checkout>]` | writes the reference file |
+| `route <service>` | which search to use, by how much is linked and, with `--repo`, the size of the repo |
 
 `--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
 
-**The reference file**, `code-map/<platform>/<service>.tsv`, has one line per step with its file and symbol, so it can be searched with any tool or copied into the service's repo. It is generated and committed; `check` warns when it no longer matches.
+**The links** are in `code-map/<platform>/<service>.yaml`, one `<address>: path#symbol` line each, so any tool can search them. See [Source code](architecture-dsl.md#source-code-where-a-step-is-written).
 
 **Which search, when.** An exact name in a small repo: one grep. A step, a stack trace, an error code or a large repo: `where` or `find`. A step with no link, or nothing found: search by hand, then save the answer with `set`, so it is searched for once. What this saves was measured: [2026-12-22-code-lookup-comparison.md](review/2026-12-22-code-lookup-comparison.md).
 

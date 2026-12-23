@@ -50,9 +50,7 @@ function explain(issues: readonly Issue[], data: unknown, prefix: Path = []): { 
     if (issue.code !== "invalid_union" || !issue.errors.length) return [{ issue, path }];
     const value = valueAt(data, path);
     const isGroup = !!value && typeof value === "object" && ("group" in value || "steps" in value);
-    // `string | list`: a list is judged as a list.
-    const asList = Array.isArray(value) && issue.errors.length === 2;
-    return explain(issue.errors[isGroup || asList ? 1 : 0], data, path);
+    return explain(issue.errors[isGroup ? 1 : 0], data, path);
   });
 }
 

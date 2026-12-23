@@ -404,16 +404,25 @@ processes:
 
 #### Source code: where a step is written
 
+The architecture files never mention files or functions. Links live in `code-map/`, next to `architecture/`, one line per address:
+
 ```yaml
-code: src/find/repository.ts#StudentRepository.search      # TypeScript
-code: internal/find/repo.go#(*Repo).Search                 # Go
-code: db/procedures/find_student.sql                       # no symbol: the whole file
-code: [app/find.py#search, app/find.py#row_to_student]     # several
+# code-map/student/student.yaml
+student/student/find@v1: src/find/handler.ts#findStudent                                   # a feature
+student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search    # a step or group
+student/student/fn/get-additional-data: internal/data.go#(*Repo).Additional                # a function
+student/student/find@v1#validate-query: [app/find.py#validate, app/find.py#LIMITS]         # several places
 ```
 
-`code:` is optional on a feature, step, group and function. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups). `repo:` is taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it. Line numbers, absolute paths, `..` and URLs are errors. `check` warns when there is no usable `repo:`. For code that is only on your machine, make up a name with a dot in it, such as `repo: my-pc.local/me/student`, and give the folder with `--repo`: the lookups read local files only. The app then shows the path without a link.
+- **The address** is the one used everywhere else, with `#<step or group id>` for a part. Features and library functions always name their line (`@v1`), so a link stays with it when another line becomes the default. Platforms, services and resources can't be linked: they have `repo:` or no code of their own.
+- **The place** is `path#symbol`. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups), taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it; leave it out for a whole file. Line numbers, absolute paths, `..` and URLs are errors.
+- **Which file** doesn't matter to the loader. `code set` keeps one per service, and one per global library in `code-map/libraries/`.
 
-It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. Don't confuse it with `code:` on a platform or service, which is its catalogue code (`SVC-STU`). It isn't part of the design: adding or moving a link needs no version bump and doesn't change a final function's fingerprint.
+`check` warns about an address that no longer exists (after a rename, say), an address linked twice, and links with no usable `repo:`. A link never changes a diagram, a version or a final function's fingerprint. `npm run versions -- <feature> --major` copies the links to the new line.
+
+For code that is only on your machine, make up a name with a dot in it, such as `repo: my-pc.local/me/student`, and give the folder with `--repo`: the lookups read local files only. The app then shows the path without a link.
+
+It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. `code:` on a platform or service is something else: its catalogue code (`SVC-STU`).
 
 `npm run -s code -- set`, `where`, `find` and `verify` write and use the links; see [Using the registry as context](using-as-context.md#finding-the-code-of-a-step).
 
@@ -664,7 +673,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you, and a called group's steps are numbered under their caller (3.1, 3.2).
 8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both; a process change never needs a new contract line. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
-10. **Link steps to their code** once it is written or planned: name the function that does the step, not the file that calls it.
+10. **Link steps to their code** in `code-map/`, never in the architecture files, once it is written or planned: name the function that does the step, not the file that calls it.
 11. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
 
 ## 7. Versions and explicit loading
@@ -762,7 +771,7 @@ File: `platforms/<platform>/platform.yaml`
 | `kind` | yes | literal | `platform` | Always platform |
 | `code` |  | string |  | Catalogue code, e.g. PLT-SCH-002 |
 | `owner` | yes | string |  | Team that owns it |
-| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: code: paths start there. Text such as Owned elsewhere is fine when there is no repo to link to |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `description` | yes | string |  | What the platform is for, in a sentence or two |
 | `resources` |  | object |  | Every platform resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
 | `libraries` |  | object |  | Every platform library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
@@ -782,7 +791,7 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `facing` | yes | one of | `client`, `internal` | client: client apps may call it; internal: only other services |
 | `owner` | yes | string |  | Team that owns it |
 | `runtime` | yes | string |  | Language, framework or platform it runs on |
-| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: code: paths start there. Text such as Owned elsewhere is fine when there is no repo to link to |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `provides` |  | string |  | What other platforms get from it; labels lines on the home page |
 | `description` | yes | string |  | What the service does |
 | `uses` |  | object[] |  | Everything it depends on: resources, services, events, functions |
@@ -807,7 +816,6 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `kind` | yes | literal | `feature` | Always feature |
 | `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
 | `summary` | yes | string |  | What the feature does, in a sentence |
-| `code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `entry` | yes | object |  | How the feature is started: exactly one of http, grpc, message, schedule, webhook |
 | `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
 | `entry.grpc` |  | string | matches `^(?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*$` | Service.Method of an rpc in a .proto file in the service folder |
@@ -853,12 +861,10 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
-| `processes[].code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
@@ -883,7 +889,6 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `essential` |  | boolean |  | Everyone should know this one: drawn as a special node everywhere it is used |
 | `module` |  | string |  | Import path, if not the library's module |
 | `description` | yes | string |  | What it does and when to use it |
-| `code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `signature` |  | object |  | Inputs, outputs and errors, written here |
 | `signature.input` | yes | object[] |  | Parameters |
 | `signature.input[].name` | yes | string |  | Parameter or result name |
@@ -916,12 +921,10 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
-| `processes[].code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].code` |  | object | one of 2 shapes, listed below | Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers |
 | `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
@@ -948,7 +951,7 @@ File: `libraries/<lib>/library.yaml · platforms/<platform>/libraries/<lib>/libr
 | `kind` | yes | literal | `library` | Always library |
 | `module` | yes | string | matches `^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$` | Package name, e.g. @org/validation |
 | `owner` | yes | string |  | Team that owns it |
-| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]; code: paths of its functions start there. Defaults to its service's or platform's repo |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]; the paths in code-map/ of its functions start there. Defaults to its service's or platform's repo |
 | `description` | yes | string |  | What the library is for |
 
 #### resource

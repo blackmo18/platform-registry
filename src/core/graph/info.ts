@@ -12,7 +12,7 @@ import type { Info, Reach } from "./types";
 /** Details-box content for each kind of entity. One function per kind, all reading only the model. */
 
 export const sourceOf = (e: Entity) => `architecture/${e.source.file}:${e.source.line}`;
-/** `code:` links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
+/** code links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
 export function codeInfo(m: Model, owner: Address, code: CodeRef[] | undefined): Pick<Info, "code"> {
   if (!code?.length) return {};
   const repo = repoOf(m.entities, owner);

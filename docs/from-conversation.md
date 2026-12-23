@@ -64,7 +64,7 @@ How to turn what someone says, a Mermaid diagram or a Markdown document into thi
 | `effect`, publishes | rows in the **Side effects** box, and a **↗** count on the step |
 | `outcome` | the **Outcome** box |
 | `rules` | **Processing rules** in the details |
-| `code` | **Source code** in the details, as a link; also found with ⌘K |
+| a line in `code-map/`, not in the architecture YAML | **Source code** in the details, as a link; also found with ⌘K |
 | `status: draft` | a dashed **DRAFT** tag on the feature's card and page |
 
 ## Example

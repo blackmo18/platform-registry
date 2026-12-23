@@ -71,7 +71,7 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 
 ## Finding the code of a step
 
-`code: path#symbol` links a step, group, feature or function to its source (any language, no line numbers). Use the scripts before your own search; they cost one short command. Run `npm run -s code -- route <service>` when unsure which applies, and follow its answer rather than judging the project's size.
+Links from a step, group, feature or function to its source live in `code-map/`, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`. Use the scripts before your own search; they cost one short command. Run `npm run -s code -- route <service>` when unsure which applies, and follow its answer rather than judging the project's size.
 
 | You have | Run |
 |---|---|
@@ -81,4 +81,4 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 | an exact name in a small repo | one plain grep |
 | a step with no link, or nothing found | your own search, in that service's repo only |
 
-Add `--repo <checkout>` for the current line. Once an answer is confirmed, save it with `code set <feature>#<step> <path#symbol>`; if unsure, ask instead. Never edit `code-map/` by hand: `code index` writes it, and `check` warns when it is old.
+Add `--repo <checkout>` for the current line. Once an answer is confirmed, save it with `code set <feature>#<step> <path#symbol>`; if unsure, ask instead. After renaming a step or feature, correct its address in `code-map/`: `check` warns about one that no longer exists.

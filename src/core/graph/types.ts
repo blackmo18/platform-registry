@@ -19,7 +19,7 @@ export interface Info {
   rules?: string[];
   map?: [string, string][];
   table?: { title: string; head: string[]; rows: string[][] };
-  /** `code:` links: the file and symbol, with a page to open on hosts whose URLs are known. */
+  /** code links: the file and symbol, with a page to open on hosts whose URLs are known. */
   code?: { text: string; href?: string; planned?: boolean }[];
   /** A feature that is designed but not served yet. */
   draft?: boolean;

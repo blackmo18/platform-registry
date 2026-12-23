@@ -1,24 +1,21 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { stringify } from "yaml";
+import { mapFile, mapKey } from "../../src/core/code-map";
 import { codeProblem, codeText, inRepo, parseCode, repoOf, repoText } from "../../src/core/code-ref";
-import { find, findInText, isOwner, mapHeader, mapPath, ownEntries, repoOfScope, routeText, targetOf, where, type Hit } from "../../src/core/code-search";
+import { find, findInText, isOwner, ownEntries, repoOfScope, routeText, targetOf, where, type Hit } from "../../src/core/code-search";
 import { ArchitectureLoader } from "../../src/core/model/load";
-import { closest, slug } from "../../src/core/text";
+import { closest } from "../../src/core/text";
 import { ScaffoldError } from "../scaffold/workspace";
-import { parsed, setKey } from "../scaffold/yaml";
 import { Checkout } from "./checkout";
-import { freshMap, mapDirOf, mappedScopes, readMap, writeMap } from "./map";
+import { setLink } from "./links";
 import { checkLink, verify } from "./verify";
 
 export const USAGE = `Usage: npm run -s code -- <command>
   where <feature>#<step>                          the file and function of a step (also a feature, or a link copied from the app)
   find <text>                                     steps by file, symbol, error code or words
   find -                                          the same for a stack trace or log on stdin
-  set <feature>#<step> <path#symbol>… [--repo <checkout>] [--planned]   write the link into the YAML
+  set <feature>#<step> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
   verify <service> --repo <checkout>              is every linked file and symbol still there
-  index [<service>] [--repo <checkout>]           write the reference file, code-map/<platform>/<service>.tsv
   route <service> [--repo <checkout>]             which search to use for this service
 Options: --repo <root of a local checkout>  --all  --json
 Exit: 0 found · 1 not found, or a broken link · 2 wrong usage`;
@@ -38,7 +35,6 @@ export async function run(argv: string[], io: Io): Promise<number> {
     throw new ScaffoldError(message);
   };
   const { model: m } = await new ArchitectureLoader(io.root).load();
-  const maps = mapDirOf(io.root);
   const { out } = io;
   const say = <T,>(rows: T[], line: (x: T) => string, none: string): number => {
     const shown = values.all ? rows : rows.slice(0, TOP);
@@ -88,7 +84,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       }
       return `${inRepo(repo, c)}${now}${c.symbol ? `  ${c.symbol}` : ""}${h.entry.planned && !now ? "  (planned)" : ""}`;
     });
-    return `${at.length ? at.join(" + ") : "no code: yet"}  <- ${h.entry.address}  [${h.why}${h.line ? `, line ${h.line} in the text` : ""}]`;
+    return `${at.length ? at.join(" + ") : "no link yet"}  <- ${h.entry.address}  [${h.why}${h.line ? `, line ${h.line} in the text` : ""}]`;
   };
 
   switch (command) {
@@ -97,7 +93,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const r = where(m, rest[0]);
       if ("error" in r) return wrong(r.error);
       const scope = scopeFor(r.address.split("#")[0]);
-      return say(r.hits, lineOf, `${r.address} has no code: link, and neither has what it calls, its group or its feature. Next: your own search in the repo of ${scope ?? "its service"}, then npm run -s code -- set ${r.address} <path#symbol>`);
+      return say(r.hits, lineOf, `${r.address} has no code link, and neither has what it calls, its group or its feature. Next: your own search in the repo of ${scope ?? "its service"}, then npm run -s code -- set ${r.address} <path#symbol>`);
     }
     case "find": {
       if (!rest.length) wrong(`find needs text, or - to read a stack trace from stdin.\n${USAGE}`);
@@ -125,13 +121,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
           return 1;
         }
       } else if (!values.planned) checked = " Not checked against the code: give --repo to do that.";
-      const file = path.join(io.root, owner.source.file);
-      const source = readFileSync(file, "utf8");
-      const value = (refs.length === 1 ? stringify(refs[0], { lineWidth: 0 }) : stringify(refs, { collectionStyle: "flow", lineWidth: 0 })).trim();
-      writeFileSync(file, setKey(source, part ? pathOf(source, part.id) : [], "code", value, part ? ("label" in part ? ["label", "does"] : ["group", "id", "description"]) : ["name", owner.kind === "feature" ? "summary" : "description"]));
-      const after = (await new ArchitectureLoader(io.root).load()).model;
-      writeMap(after, maps, scope);
-      out(`${address} -> ${refs.join(", ")}  (architecture/${owner.source.file}).${checked}`);
+      const file = setLink(io.root, mapFile(scope), mapKey(m, owner.address, part?.id), refs);
+      out(`${address} -> ${refs.join(", ")}  (${path.join("architecture", file)}).${checked}`);
       return 0;
     }
     case "verify": {
@@ -150,23 +141,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (rows.length > shown.length) out(`+${rows.length - shown.length} more (--all)`);
       const ok = checks.filter((x) => x.state === "built" || x.state === "unsure").length;
       const next = checks.find((x) => x.state === "planned");
-      out(`${scope}: built ${ok} of ${checks.length} linked${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no code:${values.all ? ` ${unlinked.map((e) => e.address).join(", ")}` : ""}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
+      out(`${scope}: built ${ok} of ${checks.length} linked${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link:${values.all ? ` ${unlinked.map((e) => e.address).join(", ")}` : ""}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
       return bad.length ? 1 : 0;
-    }
-    case "index": {
-      const scopes = rest[0] ? [scopeOf(rest[0])] : mappedScopes(m, maps);
-      if (values.repo && scopes.length !== 1) wrong("--repo goes with one service: npm run -s code -- index <service> --repo <checkout>.");
-      if (!scopes.length) {
-        out("No code: links yet, so there is nothing to index.");
-        return 1;
-      }
-      for (const s of scopes) out(`code-map/${mapPath(s)}  ${writeMap(m, maps, s, values.repo ? checkout(s).sources().length : undefined) ? "written" : "up to date"}`);
-      return 0;
     }
     case "route": {
       const scope = scopeOf(rest[0]);
-      const files = values.repo ? checkout(scope).sources().length : undefined;
-      out(routeText(scope, mapHeader(files === undefined && readMap(maps, scope) ? freshMap(m, maps, scope) : freshMap(m, maps, scope, files))));
+      const steps = ownEntries(m, scope).filter((e) => e.kind === "step");
+      out(routeText(scope, { files: values.repo ? checkout(scope).sources().length : null, linked: steps.filter((e) => e.code.length).length, steps: steps.length }));
       return 0;
     }
     default:
@@ -174,14 +155,3 @@ export async function run(argv: string[], io: Io): Promise<number> {
   }
 }
 const order = (s: string) => ["broken", "unsure", "planned", "built"].indexOf(s);
-
-/** Where a step or group sits in a file's `processes:`. */
-function pathOf(source: string, id: string): (string | number)[] {
-  const items = (parsed(source).processes ?? []) as { id?: string; group?: string; steps?: { id: string }[] }[];
-  for (const [i, x] of items.entries()) {
-    if (x.group ? (x.id ?? slug(x.group)) === id : x.id === id) return ["processes", i];
-    const k = x.steps?.findIndex((s) => s.id === id) ?? -1;
-    if (k >= 0) return ["processes", i, "steps", k];
-  }
-  throw new ScaffoldError(`Step "${id}" is not in the file.`);
-}

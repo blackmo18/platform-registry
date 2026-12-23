@@ -7,7 +7,7 @@ For a service or feature that doesn't exist yet. The YAML is reviewed before the
 | 1. Landscape: platforms, services, who uses whom | the home and platform pages read right to the architect | `npm run -s context` |
 | 2. Contracts: requests, events, errors | `npm run check` says 0 errors, 0 warnings | `npm run new -- feature <p>/<s>/<f> --entry <kind> --draft` |
 | 3. Process: steps, calls, failure paths | every gap in the brief is fixed or explained | `npm run -s context -- <p>/<s>/<f>` |
-| 4. Plan the code: each step names its file and function | every step to be written has a `code:` | `npm run -s code -- set <f>#<step> <path#symbol> --planned` |
+| 4. Plan the code: each step names its file and function | every step to be written has a link in `code-map/` | `npm run -s code -- set <f>#<step> <path#symbol> --planned` |
 | 5. Build one step at a time | `verify` counts the step as built | `npm run -s code -- verify <p>/<s> --repo <checkout>` |
 | 6. Ship | nothing is "not built yet" | `npm run versions -- <p>/<s>/<f>@v<n> --status live --repo <checkout>` |
 

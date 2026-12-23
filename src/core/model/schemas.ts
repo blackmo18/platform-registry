@@ -2,7 +2,6 @@ import { z } from "zod";
 import { ARM_PATTERN } from "./arms";
 import { ID_PATTERN, RESERVED_IDS } from "../address";
 import { BROKERS } from "../brokers";
-import { codeProblem } from "../code-ref";
 import { EntrySchema } from "../entry";
 
 /**
@@ -26,15 +25,6 @@ const header = {
   name: text.describe("Display name shown on boxes and cards"),
 };
 
-const codeLink = z.string().superRefine((v, ctx) => {
-  const problem = codeProblem(v);
-  if (problem) ctx.addIssue({ code: "custom", message: problem });
-});
-/** One link or several. Checked for shape only; `npm run code -- verify` looks in a checkout. */
-const code = z
-  .union([codeLink, z.array(codeLink).min(1, "needs at least one path#symbol")])
-  .describe("Where it is written, as path#symbol: src/find/repository.ts#StudentRepository.search. The path is relative to the folder repo: names; the symbol is optional and written as the language writes it. A list for several. No line numbers");
-
 const use = z.strictObject({ to: ref, how: z.string().optional().describe("What it is used for; shown on the line") });
 
 /**
@@ -57,7 +47,7 @@ export const PlatformSchema = z.strictObject({
   kind: z.literal("platform"),
   code: z.string().optional().describe("Catalogue code, e.g. PLT-SCH-002"),
   owner: text.describe("Team that owns it"),
-  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: code: paths start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   description: text.describe("What the platform is for, in a sentence or two"),
   resources: lines("platform resource").optional(),
   libraries: lines("platform library").optional(),
@@ -70,7 +60,7 @@ export const ServiceSchema = z.strictObject({
   facing: z.enum(["client", "internal"]).describe("client: client apps may call it; internal: only other services"),
   owner: text.describe("Team that owns it"),
   runtime: text.describe("Language, framework or platform it runs on"),
-  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: code: paths start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
   description: text.describe("What the service does"),
   uses: z.array(use).optional().describe("Everything it depends on: resources, services, events, functions"),
@@ -140,14 +130,12 @@ const step = z.strictObject({
   rules: z.array(z.string()).optional().describe("Business rules the step enforces"),
   map: z.array(z.strictObject({ from: text.describe("Source field or expression"), to: text.describe("Target field") })).optional().describe("Field mappings, from → to"),
   calls: z.array(call).optional().describe("Everything the step calls"),
-  code: code.optional(),
 }).describe("A step");
 
 const stepGroup = z.strictObject({
   group: text.describe("The title of the box these steps are drawn in"),
   id: nodeIdText.optional().describe("Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working"),
   description: text.optional().describe("Shown on the box, under its title"),
-  code: code.optional(),
   in: payloads("What the group receives").optional(),
   out: z
     .record(payloadName, z.union([z.literal("in"), nodeIdText]), { error: "a group's out names where each result comes from: write it as a map, out: { StudentRecord: <step id> }, or { ValidRequest: in } for one of its own in passed through" })
@@ -168,7 +156,6 @@ export const FeatureSchema = z.strictObject({
   kind: z.literal("feature"),
   contract: z.string().regex(/^v(?:0|[1-9]\d*)$/, "must name a contract line, such as v2").optional().describe("The contract line the entry is in: contracts/<line>/. May be left out when the service has one line"),
   summary: text.describe("What the feature does, in a sentence"),
-  code: code.optional(),
   entry: EntrySchema,
   outcome: outcome.optional(),
   processes: processList.min(1, "a feature needs at least one step").describe("Steps in order; a step or a named group of steps"),
@@ -190,7 +177,6 @@ export const FunctionSchema = z
     essential: z.boolean().optional().describe("Everyone should know this one: drawn as a special node everywhere it is used"),
     module: z.string().optional().describe("Import path, if not the library's module"),
     description: text.describe("What it does and when to use it"),
-    code: code.optional(),
     signature: z.strictObject({ input: z.array(field).describe("Parameters"), output: z.array(field).describe("Results"), throws: z.array(z.string()).optional().describe("Error codes it can throw") }).optional().describe("Inputs, outputs and errors, written here"),
     contract: z.string().optional().describe("<file>#<name>: a signature in a *.contract.yaml next to service.yaml or library.yaml, e.g. shared.contract.yaml#validateUuid"),
     processes: processList.min(1, "a process needs at least one step").optional().describe("What it does, as steps: the same syntax as a feature's processes. Service functions only"),
@@ -207,7 +193,7 @@ export const LibrarySchema = z.strictObject({
   kind: z.literal("library"),
   module: z.string().regex(/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/, "must be a valid package name such as @org/validation").describe("Package name, e.g. @org/validation"),
   owner: text.describe("Team that owns it"),
-  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]; code: paths of its functions start there. Defaults to its service's or platform's repo"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]; the paths in code-map/ of its functions start there. Defaults to its service's or platform's repo"),
   description: text.describe("What the library is for"),
 });
 
