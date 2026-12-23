@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature } from "@/core/model/types";
+import { USAGE } from "../../scripts/code/run";
 import { append } from "../../scripts/scaffold/yaml";
 import { scaffold } from "../../scripts/scaffold";
 import { parse } from "yaml";
@@ -25,6 +26,21 @@ describe("docs/from-conversation.md", () => {
     });
     const f = m.entities["student/student/transfer"] as Feature;
     expect(f.errors.map(([c]) => c)).toEqual(expect.arrayContaining(["422", "503"]));
+  });
+});
+
+describe("docs/code-mapping.md", () => {
+  const guide = read("docs/code-mapping.md");
+  it("has an example code map that passes check with no errors or warnings", async () => {
+    const example = /```yaml\n([\s\S]*?)```/.exec(guide)![1];
+    const m = await loadVariant(async (d) => writeFileSync(path.join(d, "../code-map/student/student.yaml"), example));
+    expect(m.diagnostics).toEqual([]);
+    expect((m.entities["student/student/find"] as Feature).steps.find((s) => s.id === "validate-query")!.code).toHaveLength(2);
+  });
+  it("names only commands that exist", () => {
+    const used = [...guide.matchAll(/code -- (\w+)/g)].map((x) => x[1]);
+    expect(used.length).toBeGreaterThan(5);
+    for (const c of new Set(used)) expect(USAGE).toContain(`\n  ${c} `);
   });
 });
 

@@ -114,11 +114,7 @@ npm run -s code -- find - < trace.txt
 
 **Limits.** `verify` reads text, not programs. A name that is only mentioned, in a comment say, is `unsure`: listed, not counted as built, and not a failure. A trace from minified or bundled code names no source file, so apply its source map first.
 
-**Keeping links right.** Code moves in the service's repo, where nobody sees `code-map/`. Let that repo's CI run this in a checkout of the registry, after `npm ci`; it fails on a broken link:
-
-```bash
-npm run -s code -- verify student/student --repo /path/to/the/service/checkout
-```
+**Setting it up.** [code-mapping.md](code-mapping.md): map a feature step by step, keep links right, and the blocks to copy into a service's own repo and CI.
 
 ### Writing tests and acceptance criteria
 
