@@ -119,11 +119,14 @@ function unpinCalls(ws: Workspace, calls: MovingCall[], major: number) {
 /** Where a feature line starts, as written: its contract line and its entry. Equal for two lines callers can't tell apart. */
 export function entryOfText(text: string): string {
   const doc = parsed(text);
-  return JSON.stringify({ contract: doc.contract ?? null, entry: doc.entry ?? null });
+  // Next to an endpoint, fn is not part of what the endpoint's callers see.
+  const { fn, ...endpoint } = (doc.entry ?? {}) as Record<string, unknown>;
+  return JSON.stringify({ contract: doc.contract ?? null, entry: Object.keys(endpoint).length ? endpoint : { fn } });
 }
 const entryLabel = (text: string) => {
   const doc = parsed(text);
-  const [proto, ref] = Object.entries((doc.entry ?? {}) as Record<string, unknown>)[0] ?? ["?", "?"];
+  const ways = Object.entries((doc.entry ?? {}) as Record<string, unknown>);
+  const [proto, ref] = ways.find(([k]) => k !== "fn") ?? ways[0] ?? ["?", "?"];
   return `${proto} ${typeof ref === "string" ? ref : JSON.stringify(ref)}${doc.contract ? ` (contract line ${doc.contract})` : ""}`;
 };
 

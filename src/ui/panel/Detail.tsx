@@ -31,6 +31,12 @@ export function Detail({ info }: { info: Info }) {
       {info.description && <p>{info.description}</p>}
       <HowItWorks how={info.how} ladder={info.ladder} />
       {info.ladder && <NextTable l={info.ladder} />}
+      {info.warning && (
+        <div className="warnbox" role="note" data-testid="warning">
+          <p><b>Warning:</b> {info.warning.text}</p>
+          <pre>{info.warning.fix}</pre>
+        </div>
+      )}
       {info.missing && (
         <div className="miss">
           {info.missing.expectedFile && (

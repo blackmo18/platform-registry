@@ -26,6 +26,7 @@ npm run new -- feature fees/payments/refund --entry http:post
 | `queue`, `queue:<broker>` (default `sqs`) | channel in `asyncapi.yaml` | queue, dead-letter queue, service `uses`, `outcome` |
 | `topic`, `topic:<broker>` (default `kafka`) | channel in `asyncapi.yaml` | topic, service `uses`, `outcome` |
 | `webhook` with `--from <sender>` | operation in `api.openapi.yaml` | `outcome` |
+| `fn` | none: the feature has a function and no endpoint | |
 
 | Option | What it does |
 |---|---|
@@ -207,11 +208,11 @@ processes:
         gets: paymentId
 ```
 
-Inputs, outputs and error codes are never written in the feature. They come from the contract `entry` names, so you change them in the contract.
+Inputs, outputs and error codes are never written in the feature. They come from the contract `entry` names, so you change them in the contract. The one exception is a feature whose entry is only `fn`: it has no contract.
 
 #### Entry: how a feature starts
 
-`entry:` holds exactly one key:
+`entry:` holds one of these, and optionally [`fn`](#a-features-function-entry-fn) next to it. `fn` alone is a feature with no endpoint:
 
 | Entry | Written | Looks up | Shows |
 |---|---|---|---|
@@ -220,6 +221,7 @@ Inputs, outputs and error codes are never written in the feature. They come from
 | Message | `message: fees/payments/ev/payment-recorded` | a channel in some service's `asyncapi.yaml` | payload, broker, who publishes it, the queue or topic carrying it |
 | Schedule | `schedule: { cron: "30 3 * * *", timezone: Europe/London }` or `schedule: { every: 15m }` | nothing: the clock starts it | the schedule in words ("Every day at 03:30") |
 | Webhook | `webhook: { operation: providerEvents, from: fees/res/payment-provider, event: payment.succeeded, signature: …, sender-retries: … }` | the receiving operationId in `api.openapi.yaml` | payload, sender, signature, the status we answer |
+| Function | `fn: { name: findStudent, visibility: private }`, plus `input` and `output` when it stands alone | nothing | the function between the endpoint and the feature, and which features and functions call it |
 
 An inbound webhook could also be written as `http:`. Use `webhook:` when another system calls you: the diagram then shows who sends it, how the request is verified, and what the sender does if you fail.
 
@@ -594,7 +596,54 @@ A call to a feature, rather than its service, makes the line land on that exact 
 
 ### Inside a service: in-process calls
 
-An entry (HTTP, gRPC, webhook, message or schedule) is only the way in from outside. Inside the service, features and functions call each other directly, never over the network:
+Code inside a service never calls an endpoint. It runs a feature or a function directly.
+
+#### A feature's function: `entry: fn`
+
+`fn` is optional. It names the function that runs the feature, so the endpoint is one way to reach it and code is another, like the service layer behind a controller in MVC:
+
+```
+endpoint ─► entry ─┐
+                   ├─► findStudent() ─► feature ─► process
+feature / function ┘
+```
+
+The feature's page is drawn the same way: the function sits next to the feature, and each feature or function that calls it has a box leading into it. With no endpoint there is no Entry box, and the parameters and returns hang off the function.
+
+```yaml
+# With an endpoint: the contract says what goes in and out
+entry:
+  http: getStudent
+  fn: { name: findStudent, visibility: private }
+
+# With no endpoint: there is no contract, so it is written here
+entry:
+  fn:
+    name: findStudent
+    visibility: private
+    input:  [{ name: id, type: StudentId }]
+    output: [{ name: student, type: Student }]
+    throws: [STUDENT_NOT_FOUND]        # optional
+```
+
+A step calls the feature by its address, as always: `calls: [{ to: student/student/find-student, sends: StudentId, gets: Student }]`.
+
+| `visibility` | Who may call it directly |
+|---|---|
+| `private` | features and functions of its own service |
+| `internal` | any service of its platform |
+| `public` | any service |
+
+- Visibility is only about the function. The endpoint keeps its own rules, so another service that can't use the function still calls the endpoint.
+- A direct call says `runs`, takes no `effect:`, and its side effects are in the caller's. From another service it still counts as a dependency, so list it under `uses`.
+- Use `internal` or `public` only when both services run in one app or share the code. When they are deployed apart, keep it `private` and call the endpoint.
+- A feature with no endpoint takes no `contract:`. Another service that can't use its function can't reach it (error).
+- An endpoint without `fn` still works, so older files need no change, and code of the same service can still call the feature. Its own page shows a warning with the lines to add; `check` and the other pages do not. An `archived` line gets none. `npm run new` writes an `fn` for you.
+- Use a feature with only `fn` for a use case of its own, with its own page, summary and versions. Use a function (`fn/<id>`) for a piece of logic.
+
+#### Features and functions calling each other
+
+An endpoint (HTTP, gRPC, webhook, message or schedule) is only the way in from outside. Inside the service, features and functions call each other directly, never over the network:
 
 ```
 feature a:  entry → fn/a → dependencies
@@ -696,7 +745,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 ### Conventions (not checked, but follow them)
 
-1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature.
+1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature. What several of them share is a feature whose entry is only `fn`, or a function.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
 3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
 4. **Say what a call to another service or outside system does there.** `effect: create`, `update` or `delete` when it changes something (it is then listed in Side effects), `effect: read` when it only looks, even over a POST, such as a token introspection. Elsewhere write `effect:` only to correct a wrong guess.
@@ -848,7 +897,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `kind` | yes | literal | `feature` | Always feature |
 | `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
 | `summary` | yes | string |  | What the feature does, in a sentence |
-| `entry` | yes | object |  | How the feature is started: exactly one of http, grpc, message, schedule, webhook |
+| `entry` | yes | object |  | How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code calls directly. fn alone is a feature with no endpoint |
 | `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
 | `entry.grpc` |  | string | matches `^(?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*$` | Service.Method of an rpc in a .proto file in the service folder |
 | `entry.message` |  | string |  | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
@@ -862,6 +911,16 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `entry.webhook.event` |  | string |  | The sender's event type, e.g. payment_intent.succeeded |
 | `entry.webhook.signature` |  | string |  | How the request is proven to come from the sender, e.g. Stripe-Signature (HMAC-SHA256) |
 | `entry.webhook.sender-retries` |  | string |  | What the sender does when we do not answer 2xx |
+| `entry.fn` |  | object |  | The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
+| `entry.fn.name` | yes | string | matches `^[A-Za-z_$][\w$.]*$` | The function's name in code |
+| `entry.fn.visibility` | yes | one of | `public`, `internal`, `private` | Who may call it directly: public anyone; internal its platform; private its own service. The endpoint, if any, is not affected |
+| `entry.fn.input` |  | object[] |  | What the caller passes. Only without an endpoint: with one, the contract says it |
+| `entry.fn.input[].name` | yes | string |  | Parameter or result name |
+| `entry.fn.input[].type` | yes | string |  | Its type, as written in code |
+| `entry.fn.input[].description` |  | string |  | A note shown next to it |
+| `entry.fn.output` |  | object[] |  | What the caller gets back. Only without an endpoint |
+| `entry.fn.output[]` |  | object | same keys as `entry.fn.input[]` | { name, type, description? } |
+| `entry.fn.throws` |  | string[] |  | Error codes the caller can get. Only without an endpoint |
 | `outcome` |  | object |  | How a one-way entry (message, webhook, schedule) is acknowledged, retried and dead-lettered |
 | `outcome.ack` |  | string | matches `^(?:on-receive\|on-success\|after [a-z0-9]+(?:[-_][a-z0-9]+)*)$` | When the message is acknowledged: on-receive, on-success, or after <step-or-group-id> (after a group: once its last step is done) |
 | `outcome.retry` |  | object |  | { attempts, backoff? }: how often a failed run is tried again, and how far apart (500ms, 30s, 15m, 2h, 1d) |
@@ -1036,6 +1095,7 @@ File: `clients/<client>.yaml`
 | `message` | `message: student/student/ev/student-registered` | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
 | `schedule` | `schedule: { cron: "0 2 * * *", timezone: UTC }` | Started by the clock: exactly one of cron or every |
 | `webhook` | `webhook: { operation: stripeEvents, from: Stripe, event: payment_intent.succeeded }` | Another system pushes to one of our endpoints |
+| `fn` | `fn: { name: findStudent, visibility: private, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }` | The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
 
 ### Step kinds
 

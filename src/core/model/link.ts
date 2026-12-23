@@ -1,7 +1,7 @@
 import { addr, candidates, ID_PATTERN, listedIn, REGISTRY_FILE, VERSIONED_KINDS, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
 import { BROKER_LABEL, brokerOf } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
-import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
+import { ENTRY_KINDS, entryFn, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
 import { parseArm } from "./arms";
 import { consumedBy, emitsOf, guessEffect, isRemoteFunction, looksLike, needsEffect } from "./effects";
@@ -440,6 +440,21 @@ export function link(files: ParsedFile[]): Model {
     return [...rows].sort(([a], [b]) => OUTCOME_ORDER.indexOf(a) - OUTCOME_ORDER.indexOf(b));
   };
 
+  /** A feature's `entry:`, read from its file: it may not be linked yet. */
+  const entryOf = (a: Address) => (docs.get(a)?.doc as FeatureDoc | undefined)?.entry;
+  /** Whether code of `caller` runs this feature directly: it is in the same service, or its fn is open to it. */
+  const runsDirectly = (to: Address, caller: Address) => {
+    const v = entryOf(to)?.fn?.visibility;
+    return serviceOf(to) === caller || v === "public" || (v === "internal" && platformOf(to) === platformOf(caller));
+  };
+  /** A feature with no endpoint is reached only through its function, as far as that is visible. */
+  const checkReach = (to: Address | null, caller: Address, at: At) => {
+    const entry = to && kindOf(to) === "feature" ? entryOf(to) : undefined;
+    if (!to || !entry?.fn || protocolOf(entry) !== "fn" || runsDirectly(to, caller)) return;
+    const { name, visibility } = entry.fn;
+    report({ ...at, message: `${to} has no endpoint, and its function ${name} is ${visibility} to ${visibility === "private" ? serviceOf(to) : `platform ${platformOf(to)}`}, so ${caller} can't reach it.`, hint: `Set its visibility to ${platformOf(to) === platformOf(caller) ? "internal or public" : "public"}, or give the feature an endpoint.` });
+  };
+
   /**
    * Step numbers follow who runs what, not where a step sits in the file. Steps on the main path (alone, or
    * in a group no step calls) count 1, 2, 3… in file order. A called group's steps go under the step that
@@ -552,14 +567,15 @@ export function link(files: ParsedFile[]): Model {
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
+        checkReach(r.to, service, at);
         // Whether a call changes something in another service or outside system can't be told from the target,
         // so it is written, and the feature's Side effects can list it (review 3.2). An archived line is a record.
         const target = r.to ? entities[r.to] : undefined;
         const live = (f.doc as { status?: string }).status !== "archived";
-        // Inside one service a feature is run like a function: in-process, never through its endpoint.
-        const inProcess = target?.kind === "feature" && target.service === service;
+        // Inside one service, or through its fn, a feature is run like a function: never through its endpoint.
+        const inProcess = !!r.to && r.targetKind === "feature" && runsDirectly(r.to, service);
         if (inProcess && c.effect && live)
-          report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}" of its own service with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
+          report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}"${serviceOf(r.to!) === service ? " of its own service" : " directly"} with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
         if (r.to === service && live)
           report({ ...at, severity: "warning", group: "Consistency", message: `Step "${st.id}" calls its own service, ${service}, as if over the network.`, hint: "Name the function (fn/<id>) or the feature it runs: inside a service, calls are in-process." });
         // A function of another service with no steps says nothing about what it changes either.
@@ -699,25 +715,29 @@ export function link(files: ParsedFile[]): Model {
       const guess = closest(d.contract!, have.map((n) => `v${n}`));
       report({ ...src(f, ["contract"]), message: `contract: ${d.contract} names a line ${service} does not have (contracts/${d.contract}/).`, hint: guess ? `Did you mean "${guess}"? Lines: ${have.map((n) => `v${n}`).join(", ")}.` : `Create it with npm run versions -- ${service} --contract.` });
     }
-    if (named === null && have.length > 1)
+    const protocol = protocolOf(d.entry);
+    const inProcess = protocol === "fn";
+    if (inProcess && d.contract && d.status !== "archived")
+      report({ ...src(f, ["contract"]), severity: "warning", group: "Consistency", message: `${d.name} has no endpoint, so it is in no contract line, but it says contract: ${d.contract}.`, hint: "Remove contract:. What goes in and out is written under entry: fn:." });
+    if (named === null && have.length > 1 && !inProcess)
       report({ ...src(f), message: `${service} has contract lines ${have.map((n) => `v${n}`).join(", ")}, so this feature must say which its entry is in.`, hint: `Add contract: v${have[have.length - 1]} next to entry:.` });
     const line = `v${named ?? have[have.length - 1] ?? 1}`;
     const contract = `${service}@${line}`;
-    const protocol = protocolOf(d.entry);
     const at = src(f, ["entry", protocol]);
     const entry = ENTRY_KINDS[protocol].resolve(d.entry[protocol] as never, {
       feature: f.address, service, file: f.file, at, entities, contracts, report, contract, contractDir: `${f.file.split("/").slice(0, 4).join("/")}/contracts/${line}`,
       resolve: (ref, allowed, what) => resolve(ref, scope, allowed, at, what),
     });
-    if (!entry.missing) usedEntries.add(entry.event ? `${service}#${entry.event}` : `${contract}#${entry.ref}`);
-    if (have.length) {
+    if (d.entry.fn) entry.fn = entryFn(d.entry.fn);
+    if (!entry.missing && !inProcess) usedEntries.add(entry.event ? `${service}#${entry.event}` : `${contract}#${entry.ref}`);
+    if (have.length && !inProcess) {
       entry.line = line;
       lineUsers.set(contract, [...(lineUsers.get(contract) ?? []), d.status]);
     }
     Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
     const proc = linkProcess(f, d.processes, service, scope);
     Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
-    feature.dataflow = proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)]);
+    feature.dataflow = proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.flatMap((x) => (inProcess ? [x.name, x.type] : [x.name]))]);
     // A group with a function of the same id: could it be replaced by a call to it?
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;
@@ -778,6 +798,7 @@ export function link(files: ParsedFile[]): Model {
     (f.doc as ServiceDoc).uses?.forEach((u, i) => {
       const r = resolve(u.to, scope, TARGETS.use, src(f, ["uses", i, "to"]), "uses");
       if (r.to) checkScope(r.to, s.address, src(f, ["uses", i, "to"]), report);
+      checkReach(r.to, s.address, src(f, ["uses", i, "to"]));
       s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
       if (r.to) seen.add(r.to);
     });
@@ -799,7 +820,7 @@ export function link(files: ParsedFile[]): Model {
     }
     for (const holder of holders) {
       for (const st of holder.steps) for (const c of st.calls) {
-        if (!c.to || c.inProcess || seen.has(c.to) || c.to === s.address) continue;
+        if (!c.to || (c.inProcess && serviceOf(c.to) === s.address) || seen.has(c.to) || c.to === s.address) continue;
         seen.add(c.to);
         s.uses.push({ ref: c.ref, to: c.to, origin: "feature" });
       }
@@ -822,7 +843,12 @@ export function link(files: ParsedFile[]): Model {
 
   // ---- 3. Whole-model checks ----
   const modelCtx: ModelContext = { entities, contracts, report };
+  const callers = new Map<Address, Set<string>>();
+  for (const e of Object.values(entities))
+    if (e.kind === "feature" || e.kind === "function")
+      for (const st of e.steps) for (const c of st.calls) if (c.to && c.inProcess) callers.set(c.to, (callers.get(c.to) ?? new Set()).add(e.name));
   for (const fa of Object.values(entities).filter((e): e is Feature => e.kind === "feature")) {
+    fa.entry.fn?.rows.push(["Called by", [...(callers.get(fa.address) ?? [])].join(", ") || "nothing yet"]);
     const complete = ENTRY_KINDS[fa.entry.protocol].complete;
     if (complete) fa.entry = complete(fa.entry, fa.address, modelCtx);
   }
@@ -984,7 +1010,7 @@ function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string,
     const served = new Map<string, Feature>();
     for (const f of list) {
       // A draft is not served yet (a fresh --major copy shares its entry until changed); archived no longer is.
-      if (f.status === "archived" || f.status === "draft" || f.entry.missing) continue;
+      if (f.status === "archived" || f.status === "draft" || f.entry.missing || f.entry.inProcess) continue;
       const key = f.entry.event ?? `${f.entry.line ?? ""}#${f.entry.protocol}#${f.entry.ref}`;
       const before = served.get(key);
       if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} are both served and both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}: one operation has one handler.`, hint: `If only the process changed and callers see nothing new, the contract stays as it is: edit v${before.major} in place with a minor bump, or keep v${f.major} as status: draft and, when it ships, run npm run versions -- ${withoutVersion(f.address)}@v${f.major} --replace (makes it the default and archives v${before.major}). Only a change callers see needs its own operation in a new contract line.` });

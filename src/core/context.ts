@@ -269,7 +269,8 @@ export function featureBrief(m: Model, address: Address): Brief {
     address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`, ...codeOf(f.code),
     service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo },
     entry: {
-      label: f.entry.label, badge: f.entry.badge, rows: f.entry.rows,
+      label: f.entry.label, badge: f.entry.badge,
+      rows: [...f.entry.rows, ...(f.entry.fn && !f.entry.inProcess ? [["Function", `${f.entry.fn.name}()`] as [string, string]] : []), ...(f.entry.fn?.rows ?? [])],
       input: f.entry.input.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
       output: f.entry.output.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
       errors: f.entry.errors, outcome,

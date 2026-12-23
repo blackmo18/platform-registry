@@ -54,7 +54,7 @@ examples/student-service/               # sample code and tests for two features
 
 Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.
 
-A feature starts from exactly one `entry`: `http`, `grpc`, `message`, `schedule` or `webhook`. Its inputs and outputs come from the contract the entry names. Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
+A feature starts from exactly one `entry`: `http`, `grpc`, `message`, `schedule` or `webhook`. An optional `fn` next to it names the function that code calls directly, and `fn` alone is a feature with no endpoint. Its inputs and outputs come from the contract the entry names (`fn` alone writes them itself). Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
 
 The samples cover each kind:
 

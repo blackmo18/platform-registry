@@ -31,6 +31,8 @@ export interface FeatureSpec {
   root: { id: string; data: NodeData };
   /** Left of the feature: Entry (with its request, response and errors) and Dependencies. */
   left: Branch[];
+  /** The function that runs the feature (`entry.fn`), next to it: Entry, when it has an endpoint, and the code that calls it. */
+  fn?: { id: string; data: NodeData; entry?: Branch; kids: Kid[] };
   /**
    * Right of the feature: the process, one row per step, and one card per dependency its steps use.
    * Each step lists the cards it uses, with the verb its line shows when lit (read, write, publish, call, runs).
@@ -89,16 +91,34 @@ export interface Branch {
   kids: Kid[];
 }
 
-/** A box under a branch, with the boxes that hang off it: an endpoint's request, response and errors. */
+/** A box under a branch, with the boxes that hang off it: a function's endpoint, an endpoint's request, response and errors. */
 export interface Kid {
   id: string;
   data: NodeData;
   /** Function cards are boxed by the level that may use them. */
   lane?: Reach;
-  kids?: { id: string; data: NodeData }[];
+  kids?: Omit<Kid, "lane">[];
 }
 
 const branch = (label: string, count: number, left: boolean, title: string): NodeData => ({ variant: "branch", label, branch: true, count, left, info: { variant: "branch", title, description: "Click the box to highlight what it connects. Use the round button to fold or unfold it." } });
+
+/** The features and functions whose steps run this feature directly, one box each. */
+function callersOf(m: Model, f: Feature): Kid[] {
+  return Object.values(m.entities).flatMap((e): Kid[] => {
+    if ((e.kind !== "feature" && e.kind !== "function") || (e.kind === "feature" && e.status === "archived")) return [];
+    const steps = e.steps.filter((st) => st.calls.some((c) => c.inProcess && c.to === f.address));
+    if (!steps.length) return [];
+    const service = e.kind === "feature" ? e.service : e.owner;
+    const at = `${steps.length === 1 ? "step" : "steps"} ${steps.map((st) => st.number).join(", ")}`;
+    return [{
+      id: nodeId.caller(e.address),
+      data: {
+        variant: e.kind, label: e.kind === "feature" ? lineName(e) : e.name, sub: [service === f.service ? "" : m.entities[service]?.name ?? service, `calls it at ${at}`].filter(Boolean).join(" · "),
+        info: { ...infoOf(m, e), action: { label: `Open at ${steps[0].number}. ${steps[0].label}`, href: `${urlOf(e.address)}#${nodeId.process(steps[0].id)}` } },
+      },
+    }];
+  });
+}
 
 export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const viewer = { platform: f.platform };
@@ -111,7 +131,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     ? { variant: "missing", label: entry.label, sub: entry.missing.expectedFile, missing: true, info: missingInfo(entry.missing) }
     : {
         variant: entryVariant(entry), label: entry.label, sub: [entry.badge, ...entry.rows.filter(([k]) => k === "Auth" || k === "Streaming" || k === "Runs").map(([, v]) => v)].join(" · "),
-        info: { variant: entryVariant(entry), tag: entry.badge, title: `Entry · ${entry.badge}`, source: entrySrc, rows: entry.rows, action: entry.reference,
+        info: { variant: entryVariant(entry), tag: entry.badge, title: `Entry · ${entry.badge}`, source: entrySrc, rows: entry.inProcess ? entry.fn?.rows : entry.rows, action: entry.reference,
           table: entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
       };
 
@@ -145,7 +165,23 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     f.emits.length ? { id: nodeId.apiEmits, data: emitsBox() } : null,
     entry.errors.length ? { id: nodeId.apiErrors, data: errorsBox() } : null,
   ].filter((k) => k !== null);
-  left.push({ id: nodeId.api, data: branch("Entry", 1 + contract.length, true, "Entry"), kids: [{ id: nodeId.apiEndpoint, data: entryBox, kids: contract }] });
+  // endpoint → Entry → function → feature. The function sits next to the feature, and code that calls it goes
+  // straight to it, past Entry. A feature with no endpoint has no Entry: its parameters hang off the function.
+  const outside = !entry.inProcess;
+  const entryBranch: Branch | null = outside ? { id: nodeId.api, data: branch("Entry", 1 + contract.length, true, "Entry"), kids: [{ id: nodeId.apiEndpoint, data: entryBox, kids: contract }] } : null;
+  const callers: Kid[] = entry.fn ? callersOf(m, f) : [];
+  const fn: FeatureSpec["fn"] = entry.fn && {
+    id: nodeId.apiFn,
+    data: {
+      variant: "function", label: outside ? `${entry.fn.name}()` : entry.label, sub: entry.fn.visibility,
+      info: { variant: "function", title: entry.fn.name, source: entrySrc ?? sourceOf(f), rows: entry.fn.rows,
+        description: outside ? "Runs this feature. The endpoint calls it, and so can the code it is visible to, without going over the network." : "Runs this feature, which has no endpoint: only the code this function is visible to can start it.",
+        table: !outside && entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
+    },
+    entry: entryBranch ?? undefined,
+    kids: [...(outside ? [] : contract), ...callers],
+  };
+  if (entryBranch && !fn) left.push(entryBranch);
 
   // Dependencies: every distinct target, resolved or missing.
   const deps = new Map<string, Kid>();
@@ -172,9 +208,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const focus: Record<string, string[]> = {};
   // The contract side always lights down to the feature. The Entry branch and its endpoint light every
   // contract box; one contract box lights only its own path.
-  const entryPath = [nodeId.feature(lineKey(f)), nodeId.api, nodeId.apiEndpoint];
-  focus[nodeId.api] = focus[nodeId.apiEndpoint] = [...entryPath, ...contract.map((k) => k.id)];
-  for (const k of contract) focus[k.id] = [...entryPath, k.id];
+  const start = [nodeId.feature(lineKey(f)), ...(fn ? [fn.id] : [])];
+  const entryPath = [...start, ...(outside ? [nodeId.api, nodeId.apiEndpoint] : [])];
+  const contractIds = contract.map((k) => k.id);
+  if (outside) focus[nodeId.api] = focus[nodeId.apiEndpoint] = [...entryPath, ...contractIds];
+  for (const id of contractIds) focus[id] = [...entryPath, id];
+  if (fn) focus[fn.id] = [...entryPath, ...contractIds, ...callers.map((k) => k.id)];
+  for (const k of callers) focus[k.id] = [...start, k.id];
   const spine = [nodeId.feature(lineKey(f)), nodeId.group("process"), nodeId.group("deps")];
   // One card per dependency the steps use. Steps calling it draw one line each, labelled with the verb.
   const consumed = consumedBy(entry, m.entities);
@@ -379,7 +419,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
 
   return {
     root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, draft: f.status === "draft" || undefined, info: featureInfo(m, f) } },
-    left,
+    left, ...(fn ? { fn } : {}),
     process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets },
     aliases,
     focus,

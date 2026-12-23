@@ -18,6 +18,8 @@ export interface Step {
   kind: string;
   label: string;
   does: string;
+  in?: string[];
+  out?: string[];
 }
 
 /** What an entry type puts in the feature file. It writes any contract or resource itself. */

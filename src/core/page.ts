@@ -1,3 +1,4 @@
+import { functionNameFor } from "./entry";
 import { isDefaultLine, lineKey, lineName, linesTag, versionText } from "./versions";
 import { addr, kindOf, platformOf, scopeOf, withoutVersion, type Address } from "./address";
 import { nodeId } from "./graph/ids";
@@ -68,6 +69,12 @@ const get = <K extends Entity["kind"]>(m: Model, a: Address, kind: K) => {
   const e = m.entities[a];
   return e?.kind === kind ? (e as Extract<Entity, { kind: K }>) : null;
 };
+
+/** The warning on the page of a feature whose endpoint has no function. An archived line is a record, not to be edited. */
+function noFunction(f: Feature): Info["warning"] {
+  if (f.entry.fn || f.entry.missing || f.status === "archived") return undefined;
+  return { text: "No entry function: the endpoint goes straight to the feature. Name the function that runs it, next to the endpoint.", fix: `entry:\n  fn: { name: ${functionNameFor(f.id)}, visibility: private }` };
+}
 
 function crumbsFor(m: Model, list: (Entity | null)[]) {
   return [{ label: "Platforms", href: "/" }, ...list.filter((e): e is Entity => !!e).map((e) => ({ label: e.name, href: urlOf(e.address) }))];
@@ -145,9 +152,13 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
       const f = get(m, addr.feature(r.platform, r.service, r.feature), "feature");
       if (!f) return null;
       const s = m.entities[f.service] as Service;
+      const tree = featureSpec(m, f);
+      // Only here: an endpoint without fn is allowed, so check, the problems count and the other pages leave it out.
+      const warning = noFunction(f);
+      if (warning) tree.root.data = { ...tree.root.data, info: { ...tree.root.data.info!, warning } };
       return {
-        view: "feature", key: f.address, crumbs: crumbsFor(m, [m.entities[f.platform], s, f]), hint: HINTS.feature, legend: LEGENDS.feature, tree: featureSpec(m, f),
-        overview: { ...featureInfo(m, f), action: undefined },
+        view: "feature", key: f.address, crumbs: crumbsFor(m, [m.entities[f.platform], s, f]), hint: HINTS.feature, legend: LEGENDS.feature, tree,
+        overview: { ...featureInfo(m, f), action: undefined, warning },
         lists: [
           ...(f.versions.length > 1 ? [{ title: `Versions (${f.versions.length})`, cards: versionCards(m, f) }] : []),
           { title: "Other features", cards: s.features.filter((a) => isDefaultLine(a) && a !== withoutVersion(f.address)).map((a) => featureCard(m, m.entities[a] as Feature)) },

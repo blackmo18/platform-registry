@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Writing architecture files
 
-Before writing or changing anything under `architecture/`, read `docs/architecture-dsl.md` and follow its rules and conventions. Run `npm run check` afterwards; it must report 0 errors and 0 warnings. Never write an Emits box or input and output fields into a feature: Emits is worked out from the calls, and fields come from the contract. A call waits unless it says `async: true` (start it and go on; from a group nothing comes back, from anything else `gets:` is only what it answers). `parallel: true` goes only on a group: its steps run side by side and the group waits for all; never use `effect:` on a group call to stop its `out` coming back. Step numbers are worked out (a called group's steps are 3.1, 3.2 under their caller): don't number labels or group names. A branch is `next: { on?: <call id>, when: [<condition> -> <step>, …, else -> <step>] }`: arms are tried top to bottom, `else` (last) is optional, and arms are written with `->` (run `npm run tidy` to rewrite `then`). A `response` step ends the request by itself, and a called group may not contain one.
+Before writing or changing anything under `architecture/`, read `docs/architecture-dsl.md` and follow its rules and conventions. Run `npm run check` afterwards; it must report 0 errors and 0 warnings. Never write an Emits box or input and output fields into a feature: Emits is worked out from the calls, and fields come from the contract (only an entry that is just `fn`, which has no contract, writes its own `input` and `output`). A call waits unless it says `async: true` (start it and go on; from a group nothing comes back, from anything else `gets:` is only what it answers). `parallel: true` goes only on a group: its steps run side by side and the group waits for all; never use `effect:` on a group call to stop its `out` coming back. Step numbers are worked out (a called group's steps are 3.1, 3.2 under their caller): don't number labels or group names. A branch is `next: { on?: <call id>, when: [<condition> -> <step>, …, else -> <step>] }`: arms are tried top to bottom, `else` (last) is optional, and arms are written with `->` (run `npm run tidy` to rewrite `then`). A `response` step ends the request by itself, and a called group may not contain one.
 
 After changing a schema in `src/core/model/schemas.ts` or an entry kind, run `npm run schema` and `npm run docs`.
 
@@ -36,7 +36,7 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`, `visibility`) is the function code calls directly; `fn` alone is a feature with no endpoint. An endpoint without `fn` is allowed and warned about only on that feature's page (`noFunction` in `src/core/page.ts`), never by `check`. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
 
 ## Versions and explicit loading
 
@@ -71,7 +71,7 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 
 ## Finding the code of a step
 
-`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`.
+`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`, except the name of a feature's `entry.fn`: `npm run new` writes one from the feature's id, and for a feature already built ask for the real one.
 
 | You have | Do |
 |---|---|

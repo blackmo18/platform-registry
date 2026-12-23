@@ -15,6 +15,8 @@ export interface Info {
   how?: string;
   /** The same, laid out to scan: in, each step or call, out, and where it goes next. Shown in place of the sentence. */
   ladder?: Ladder;
+  /** Something to improve that is not a problem: shown here only, never in the problems count or by check. */
+  warning?: { text: string; fix: string };
   rows?: [string, string][];
   rules?: string[];
   map?: [string, string][];

@@ -15,7 +15,7 @@ import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 /** A box of process steps, not a box of functions of one level. */
 const isStepBox = (n: Graph["nodes"][number]) => n.type === "lane" && !/^group:(calls|deps)-/.test(n.id);
 
-const TYPES = new Set(["platform", "service", "feature", "client", "library", "fn", "dep", "event", "missing", "group", "process", "uses", "api", "input", "output"]);
+const TYPES = new Set(["platform", "service", "feature", "client", "library", "fn", "dep", "event", "missing", "group", "process", "uses", "api", "caller", "input", "output"]);
 let m: Model;
 beforeAll(async () => {
   m = (await new ArchitectureLoader(SAMPLE).load()).model;
