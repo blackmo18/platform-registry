@@ -24,7 +24,7 @@ export const EntrySchema = z
       ctx.addIssue({ code: "custom", message: `needs exactly one of ${ways}, or \`fn\` alone for a feature with no endpoint (\`fn\` may also sit next to one of them)` });
     if (!e.fn) return;
     for (const k of ["input", "output", "throws"] as const) {
-      if (used.length && e.fn[k]) ctx.addIssue({ code: "custom", path: ["fn", k], message: `is not written next to \`${used[0]}\`: that entry already says what goes in and out` });
+      if (used.length && e.fn[k]) ctx.addIssue({ code: "custom", path: ["fn", k], message: `is not written next to \`${used[0]}\`: the function takes and returns what that entry says. Remove it; to reshape the input, add a step` });
       if (!used.length && k !== "throws" && !e.fn[k]) ctx.addIssue({ code: "custom", path: ["fn"], message: `needs \`${k}\`: with no endpoint there is no contract to read it from` });
     }
   })

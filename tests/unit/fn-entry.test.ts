@@ -215,3 +215,54 @@ describe("an endpoint without fn", () => {
     expect(page(old, "register@v1").overview.warning).toBeUndefined();
   });
 });
+
+describe("sends as a list of inputs", () => {
+  const CALLER = `${SVC}/features/filter/v1/feature.yaml`;
+  /** What check says when filter's first step calls `to` with `sends`. */
+  const said = async (to: string, sends: string, more: (d: string) => Promise<void> = async () => {}) => {
+    const m = await loadVariant(async (d) => {
+      await more(d);
+      await replaceIn(d, CALLER, /^( *)- id: (.*)$/m, `$1- id: $2\n$1  calls: [{ to: ${to}, sends: ${sends} }]`);
+    });
+    return { m, said: m.diagnostics.map((x) => `${x.severity}: ${x.message} ${x.hint}`) };
+  };
+
+  it("passes names the contract has, and keeps them as text on the call", async () => {
+    const r = await said("student/student/find", "[id, lastName]");
+    expect(r.said).toEqual([]);
+    expect(feature(r.m, "student/student/filter").steps[0].calls[0]).toMatchObject({ sends: "id, lastName", inProcess: true });
+    expect((await said("student/student/find", "anything at all")).said).toEqual([]);
+  });
+
+  it("reports a name the contract does not have, at that name", async () => {
+    const r = await said("student/student/find", "[id, lastname]");
+    expect(r.said).toEqual(['error: Step "validate-filters" sends "lastname" to Find student, which has no such input. Did you mean "lastName"?']);
+    expect(r.m.diagnostics[0].file).toContain("filter/v1/feature.yaml");
+  });
+
+  it("checks the input of a feature with only fn", async () => {
+    expect((await said(ADDRESS, "[query]", (d) => addLookup(d))).said).toEqual([]);
+    expect((await said(ADDRESS, "[id]", (d) => addLookup(d))).said).toEqual([expect.stringContaining("Its inputs are: query.")]);
+  });
+
+  it("reports a list sent to a feature a clock starts", async () => {
+    const scheduled = (d: string) => replaceIn(d, FIND, "  http: findStudent\n", "  schedule: { every: 1h }\n");
+    expect((await said("student/student/find", "[id]", scheduled)).said).toContainEqual(expect.stringMatching(/^error: .*takes no input\. Remove sends/));
+  });
+
+  it("reports a list on a call that is not a direct call to a feature", async () => {
+    expect((await said("student-db", "[id]")).said).toContainEqual(expect.stringMatching(/^error: .*lists what it sends to Student DB.*Write it as text: sends: "id"\.$/));
+  });
+});
+
+describe("the contract is the function's input", () => {
+  it("shows it on the function, and rejects a second copy", async () => {
+    const m = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private }\n"));
+    const f = feature(m, "student/student/find");
+    const rows = Object.fromEntries(featureSpec(m, f).fn!.data.info!.rows!);
+    expect(rows.Takes).toBe(`${f.entry.input.map((x) => x.name).join(", ")} · from the contract`);
+    expect(rows.Returns).toBe(`${f.entry.output.map((x) => x.name).join(", ")} · from the contract`);
+    const twice = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private, input: [{ name: id, type: string }] }\n"));
+    expect(twice.diagnostics.map((x) => x.message)).toContainEqual(expect.stringContaining("to reshape the input, add a step"));
+  });
+});

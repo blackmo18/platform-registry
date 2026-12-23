@@ -39,6 +39,7 @@ How to turn what someone says, a Mermaid diagram or a Markdown document into thi
 | `[(db)]`, "store", "table" | a `resource` of `type: database`, called with `INSERT`, `UPDATE`, `SELECT` … |
 | "publishes", "emits", a topic or queue | a call to `ev/<channel>` or the topic resource |
 | a use case or service-layer step with no endpoint, run by controllers | a feature with `entry: { fn: … }`, called by the features that have one |
+| a controller that turns the request into something else first | a `transform` step, `in: [request]`. The function in `fn` takes the contract's input as it is |
 | "every night", "every 15 minutes" | `entry: { schedule: … }` |
 | "retry", "up to 3 times", `loop` | a `rule`, or `outcome: retry` for a one-way entry. The process has no loops |
 | a table of fields | the schema in the contract |

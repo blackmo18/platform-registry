@@ -1,7 +1,7 @@
 import { lineKey, lineName } from "../../versions";
 import { callVerb, consumedBy, emitsOf } from "../../model/effects";
 import { replies } from "@/core/model/flow";
-import type { Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
+import type { Field, Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
 import { numbered } from "../../model/types";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
@@ -170,11 +170,14 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const outside = !entry.inProcess;
   const entryBranch: Branch | null = outside ? { id: nodeId.api, data: branch("Entry", 1 + contract.length, true, "Entry"), kids: [{ id: nodeId.apiEndpoint, data: entryBox, kids: contract }] } : null;
   const callers: Kid[] = entry.fn ? callersOf(m, f) : [];
+  // Next to an endpoint the function has no input of its own: it takes and returns what the entry says.
+  const names = (list: Field[]) => (list.length ? `${list.map((x) => x.name).join(", ")} · from the contract` : "nothing");
+  const takes: [string, string][] = [["Takes", names(entry.input)], ["Returns", names(entry.output)]];
   const fn: FeatureSpec["fn"] = entry.fn && {
     id: nodeId.apiFn,
     data: {
       variant: "function", label: outside ? `${entry.fn.name}()` : entry.label, sub: entry.fn.visibility,
-      info: { variant: "function", title: entry.fn.name, source: entrySrc ?? sourceOf(f), rows: entry.fn.rows,
+      info: { variant: "function", title: entry.fn.name, source: entrySrc ?? sourceOf(f), rows: [...(outside ? takes : []), ...entry.fn.rows],
         description: outside ? "Runs this feature. The endpoint calls it, and so can the code it is visible to, without going over the network." : "Runs this feature, which has no endpoint: only the code this function is visible to can start it.",
         table: !outside && entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
     },

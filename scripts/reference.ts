@@ -32,6 +32,9 @@ const code = (s: unknown) => `\`${String(s)}\``;
 function typeOf(j: Json): { type: string; allowed: string } {
   if (j.const !== undefined) return { type: "literal", allowed: code(j.const) };
   if (j.enum) return { type: "one of", allowed: j.enum.map(code).join(", ") };
+  // Text or a list of names: neither has keys to list below.
+  if (j.anyOf?.every((v) => !v.enum && !v.anyOf && (v.type === "string" || (v.type === "array" && v.items?.type === "string"))))
+    return { type: j.anyOf.map((v) => typeOf(v).type).join(" or "), allowed: "" };
   if (j.anyOf) return { type: "object", allowed: `one of ${j.anyOf.length} shapes, listed below` };
   if (j.type === "array") {
     const inner = j.items ? typeOf(j.items) : { type: "any", allowed: "" };

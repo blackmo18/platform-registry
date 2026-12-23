@@ -477,8 +477,20 @@
                       "description": "What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"
                     },
                     "sends": {
-                      "description": "What goes out: a query, request or message, in a line",
-                      "type": "string"
+                      "description": "What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      ]
                     },
                     "gets": {
                       "description": "What comes back, including failures",
@@ -783,8 +795,20 @@
                             "description": "What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"
                           },
                           "sends": {
-                            "description": "What goes out: a query, request or message, in a line",
-                            "type": "string"
+                            "description": "What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked",
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            ]
                           },
                           "gets": {
                             "description": "What comes back, including failures",
