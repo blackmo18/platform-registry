@@ -3,17 +3,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { browseUrl, codeProblem, parseCode, parseRepo, repoOf } from "@/core/code-ref";
-import { find, findInText, locate, routeText, where } from "@/core/code-search";
+import { find, findInText, locate, where } from "@/core/code-search";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import { featureInfo } from "@/core/graph/info";
 import { featureSpec } from "@/core/graph/views/feature";
 import { ArchitectureLoader } from "@/core/model/load";
-import type { Feature, Model } from "@/core/model/types";
+import type { Feature, FunctionEntity, Model } from "@/core/model/types";
 import { searchIndex } from "@/core/search";
 import { Checkout, hasCtags } from "../../scripts/code/checkout";
 
 import { run } from "../../scripts/code/run";
 import { unbuilt } from "../../scripts/code/ship";
+import { checkLink } from "../../scripts/code/verify";
+import { exportGroup } from "../../scripts/scaffold/export";
 import { version } from "../../scripts/scaffold/version";
 import { FIXTURES, loadVariant, replaceIn, SAMPLE } from "./helpers";
 
@@ -58,6 +60,13 @@ describe("a code link", () => {
     // Without its line, a link would move when another line becomes the default.
     const bare = await loadVariant((d) => replaceIn(d, MAP, "find@v1#validate-query", "find#validate-query"));
     expect(bare.diagnostics.map((d) => d.hint)).toEqual([expect.stringContaining("Did you mean student/student/find@v1#validate-query?")]);
+  });
+
+  it("reports a space before #, which YAML reads as a comment, but takes a real comment", async () => {
+    const m = await loadVariant((d) => replaceIn(d, MAP, "src/find/shape.ts#toStudents", "src/find/shape.ts #toStudents"));
+    expect(m.diagnostics).toEqual([expect.objectContaining({ file: MAP, line: 7, severity: "error", hint: expect.stringContaining("find@v1#shape-response: src/find/shape.ts#toStudents") })]);
+    for (const fine of ["src/find/shape.ts # the whole file", "src/find/shape.ts#toStudents #note"])
+      expect((await loadVariant((d) => replaceIn(d, MAP, "src/find/shape.ts#toStudents", fine))).diagnostics).toEqual([]);
   });
 
   it("has no place in the architecture files", async () => {
@@ -217,6 +226,19 @@ describe("in a checkout", () => {
     expect(r.text).toContain("unsure  student/student/find#shape-response");
   });
 
+  it.each([["a comment", "// TODO: bring back toStudents\n"], ["a log text", 'log("toStudents failed");\n']])("never calls code built when only %s names it", async (_, text) => {
+    write("src/find/shape.ts", text);
+    const r = await call(["verify", "student/student", "--repo", repo]);
+    expect(r.text).toContain("unsure  student/student/find#shape-response");
+    expect(r.text).toContain("built 3 of 4 linked, 1 unsure");
+    const ship = await unbuilt(root, "student/student/find", repo);
+    expect([ship.missing.length, ship.unsure.length]).toEqual([0, 1]);
+  });
+  it.each(PLACES)("calls %s %s built", async (file, symbol) => {
+    const entry = { kind: "step", address: "a/b/c#d", owner: "a/b/c", label: "", code: [], planned: false } as const;
+    expect(checkLink(new Checkout(POLYGLOT, ""), { ...entry, code: [] }, { path: file, symbol }).state).toBe("built");
+  });
+
   it("never reads outside the checkout, and refuses a folder that isn't its root", async () => {
     writeFileSync(path.join(dir, "secret.ts"), "export function findStudent() {}");
     rmSync(path.join(service(), "src/find/handler.ts"));
@@ -260,10 +282,18 @@ describe("in a checkout", () => {
     expect((model.entities["student/student/find@v2"] as Feature).steps.find((s) => s.id === "query-students")!.code).toEqual([{ path: "src/find/repository.ts", symbol: "StudentRepository.search" }]);
   });
 
-  it("route picks the search by size", async () => {
-    expect((await call(["route", "student/student", "--repo", repo])).text).toMatch(/size=small \(4 files\).*exact name: grep the repo/);
-    expect(routeText("a/b", { files: 5000, linked: 1, steps: 2 })).toMatch(/size=large.*exact name: code find.*unlinked step or nothing found: your own search/);
-    expect((await call(["route", "student/student"])).text).toContain("size=unknown");
+  it("an exported group takes its links to the new function", async () => {
+    rmSync(path.join(root, "platforms/student/services/student/functions/get-additional-data.yaml"));
+    await call(["set", "student/student/register#get-additional-data", "src/register/data.ts"]);
+    await call(["set", "student/student/register#build-record", "src/register/data.ts#build", "src/register/row.ts#toRow"]);
+    const changes = await exportGroup({ feature: "student/student/register", group: "get-additional-data", root });
+    expect(changes).toContainEqual({ path: MAP, action: "updated" });
+    const { model } = await new ArchitectureLoader(root).load();
+    expect(model.diagnostics.filter((d) => d.file === MAP)).toEqual([]);
+    const fn = model.entities["student/student/fn/get-additional-data"] as FunctionEntity;
+    expect(fn.code).toEqual([{ path: "src/register/data.ts" }]);
+    expect(fn.steps.find((s) => s.id === "build-record")!.code).toHaveLength(2);
+    expect((model.entities["student/student/register"] as Feature).groups.find((g) => g.id === "get-additional-data")!.code).toHaveLength(1);
   });
 
   it("wrong usage throws, for exit 2", async () => {

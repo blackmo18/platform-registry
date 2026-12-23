@@ -59,8 +59,9 @@ async function main() {
   }
   // A design goes live once its code is there.
   if (values.status === "live" || values.replace) {
-    const { missing, links } = await unbuilt(root, positionals[0], values.repo);
+    const { missing, unsure, links } = await unbuilt(root, positionals[0], values.repo);
     if (missing.length) throw new Error(`${missing.length} of ${links} code link(s) of ${positionals[0]} are not built, so it can't go live:\n${missing.map((x) => `  ${x}`).join("\n")}\nBuild them, or correct the links with npm run -s code -- set.`);
+    if (unsure.length) console.log(`Warning: ${unsure.length} code link(s) may not be built. Look at them before this is served:\n${unsure.map((x) => `  ${x}`).join("\n")}`);
     if (links && !values.repo) console.log(`Not checked: whether its ${links} code link(s) are built. Add --repo <checkout> to check.`);
   }
   const changes = version({ root, address: positionals[0], major: values.major, contract: values.contract, makeDefault: values.default, replace: values.replace, status: values.status, pin, unpin, dryRun: dry });

@@ -71,16 +71,20 @@ const toNode = (n: GraphNode, className = ""): FlowNode => {
     : { id: n.id, type: "box", position: n.position, data: n.data, zIndex: 10, ...inside, ...(n.height ? { style: { height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className} fixed`.trim() } : { className }) };
 };
 
-/** Routed graphs only: a free spot for each line's label, for where the boxes are now (so also during a drag). */
-function labelSpots(g: Graph, nodes: FlowNode[]): Map<string, Point> {
-  if (!g.routed) return new Map();
+/**
+ * Routed graphs only: a free spot for each label on screen, for where the boxes are now (so also during a drag).
+ * It runs on every step of a drag, so labels that aren't shown are never placed.
+ */
+function labelSpots(g: Graph, nodes: FlowNode[], shows: (edge: string) => boolean): Map<string, Point> {
+  const labelled = g.routed ? g.edges.filter((e) => e.label && shows(e.id)) : [];
+  if (!labelled.length) return new Map();
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const rect = (n: FlowNode): Rect => {
     const parent = n.parentId ? byId.get(n.parentId) : undefined;
     const { w, h } = sizeOf(n);
     return { x: n.position.x + (parent?.position.x ?? 0), y: n.position.y + (parent?.position.y ?? 0), width: w || (n.data.big ? BOX.bigW : BOX.w), height: h || (n.data.big ? BOX.bigH : BOX.h) };
   };
-  const drawn = g.edges.filter((e) => e.label && byId.has(e.source) && byId.has(e.target));
+  const drawn = labelled.filter((e) => byId.has(e.source) && byId.has(e.target));
   const curves = drawn.map((e): Curve => ({ source: rect(byId.get(e.source)!), target: rect(byId.get(e.target)!), side: e.sourceHandle === "sr" ? "right" : e.sourceHandle === "sl" ? "left" : "down", label: e.label! }));
   const all = nodes.map(rect);
   const x = Math.min(...all.map((r) => r.x));
@@ -112,7 +116,9 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null,
 export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
-  const spots = useMemo(() => labelSpots(graph, nodes), [graph, nodes]);
+  // With every label on, hovering lights lines but moves no label.
+  const only = showLabels ? null : lit;
+  const spots = useMemo(() => labelSpots(graph, nodes, (id) => showLabels || !!only?.has(id)), [graph, nodes, showLabels, only]);
   const edges = toEdges(graph, showLabels, lit, spots);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
   const shown = useRef({ graph, resetNonce });

@@ -71,14 +71,13 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 
 ## Finding the code of a step
 
-Links from a step, group, feature or function to its source live in `code-map/`, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`. Use the scripts before your own search; they cost one short command. Run `npm run -s code -- route <service>` when unsure which applies, and follow its answer rather than judging the project's size.
+`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`.
 
-| You have | Run |
+| You have | Do |
 |---|---|
-| a step, or a link copied from the app | `npm run -s code -- where <platform>/<service>/<feature>#<step>` |
+| a step | `grep -r "<feature>@v<n>#<step>" code-map/` |
 | a stack trace or log | `npm run -s code -- find - < trace.txt` |
 | an error code, a file, a symbol, words | `npm run -s code -- find <text>` |
-| an exact name in a small repo | one plain grep |
 | a step with no link, or nothing found | your own search, in that service's repo only |
 
-Add `--repo <checkout>` for the current line. Once an answer is confirmed, save it with `code set <feature>#<step> <path#symbol>`; if unsure, ask instead. After renaming a step or feature, correct its address in `code-map/`: `check` warns about one that no longer exists.
+`npm run -s code -- where <feature>#<step> --repo <checkout>` adds the current line, and falls back to the step's group or feature. Once an answer is confirmed, save it with `npm run -s code -- set <feature>#<step> <path#symbol>`; if unsure, ask instead. After renaming a step or feature, correct its address in `code-map/`: `check` warns about one that no longer exists. After moving code, run `npm run -s code -- verify <service> --repo <checkout>`.

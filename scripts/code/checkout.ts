@@ -63,7 +63,7 @@ export class Checkout {
     }).sort());
   }
 
-  /** Files that look like code, tests included: what "how big is it" counts. */
+  /** Files that look like code, tests included. */
   sources(): string[] {
     return this.files().filter((f) => !NOT_SOURCE.test(f));
   }

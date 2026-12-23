@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { VERSIONED_KINDS, expectedFile, isLibraryFunction, kindOf, listedIn, versionOf, withVersion, withoutVersion, type Address } from "../../src/core/address";
 import { FILE_STATUSES } from "../../src/core/model/schemas";
-import { copyLinks } from "../code/links";
+import { copyLinks, underLine } from "../code/links";
 import { listedLine } from "./listing";
 import { parsed, setValue } from "./yaml";
 import { ScaffoldError, Workspace, type Change } from "./workspace";
@@ -209,7 +209,7 @@ export function version(o: VersionOptions): Change[] {
     const next = lines[lines.length - 1].n + 1;
     const own = from.file.split("/").pop();
     copyFolder(ws, `${dir}/v${from.n}`, `${dir}/v${next}`, (name, text) => (name === own ? setStatus(setVersion(text, `${next}.0.0`), "draft") : text));
-    copyLinks(ws, `${bare}@v${from.n}`, `${bare}@v${next}`);
+    copyLinks(ws, underLine(`${bare}@v${from.n}`, `${bare}@v${next}`));
     return ws.commit(!!o.dryRun);
   }
 

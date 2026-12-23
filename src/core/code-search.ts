@@ -317,11 +317,6 @@ export function holds(path: string, text: string, symbol: string | undefined): b
 
 // ---- A service at a time ----
 
-/** Up to this many source files, one grep for an exact name is as cheap as a lookup. */
-export const SMALL = 200;
-export type Size = "small" | "large" | "unknown";
-export const sizeOf = (files: number | null): Size => (files === null ? "unknown" : files <= SMALL ? "small" : "large");
-
 /** The entries whose links start from this scope's own repo: a library inside a service may have its own. */
 export function ownEntries(m: Model, scope: Address): Entry[] {
   const mine = m.entities[scope];
@@ -333,15 +328,4 @@ export function ownEntries(m: Model, scope: Address): Entry[] {
 export function repoOfScope(m: Model, scope: Address) {
   const e = entriesOf(m, scope)[0];
   return repoOf(m.entities, e?.owner ?? `${scope}/x`);
-}
-
-/** Which search to use, in one line: the script measures, so nobody has to judge how big a project is. */
-export function routeText(scope: Address, h: { files: number | null; linked: number; steps: number }): string {
-  const size = sizeOf(h.files);
-  return [
-    `${scope}  size=${size}${h.files === null ? "" : ` (${h.files} files)`}  linked=${h.linked}/${h.steps}`,
-    `exact name: ${size === "small" ? "grep the repo" : "code find, then grep"}`,
-    h.linked ? "step, trace or error code: code where / code find" : "no step is linked yet",
-    `${h.linked < h.steps ? "unlinked step or " : ""}nothing found: your own search, in this repo only, then code set`,
-  ].join(" | ");
 }

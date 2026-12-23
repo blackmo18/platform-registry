@@ -457,6 +457,30 @@ test("the home page names every connection, with no label covering a box or anot
   }
 });
 
+test("home-page labels keep clear of boxes for a selected box, and after a drag", async ({ page }) => {
+  await page.goto("/");
+  const covered = () =>
+    page.evaluate(() => {
+      const rects = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+      const [labels, boxes] = [rects(".fel"), rects(".bx")];
+      const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return labels.filter((a, i) => boxes.some((b) => hit(a, b)) || labels.slice(i + 1).some((b) => hit(a, b))).length;
+    });
+  await node(page, "platform:student").click();
+  await expect(page.locator(".fel.lit").first()).toBeVisible();
+  expect(await page.locator(".fel").count()).toBeLessThan(HOME_LINES);
+  expect(await covered()).toBe(0);
+  const at = (await node(page, "platform:student").boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 70, at.y + 28, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(covered).toBe(0);
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  expect(await covered()).toBe(0);
+});
+
 // AGENTS.md: home-page lines are animated bezier curves (C), also after a drag.
 test("every line on the home page is a bezier curve and stays one when dragging a box", async ({ page }) => {
   await page.goto("/");

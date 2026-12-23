@@ -103,13 +103,22 @@ npm run -s code -- find - < trace.txt
 | `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
 | `set <feature>#<step> <path#symbol>` | writes the link into `code-map/`; the architecture files stay as they are |
 | `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
-| `route <service>` | which search to use, by how much is linked and, with `--repo`, the size of the repo |
 
 `--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
 
 **The links** are in `code-map/<platform>/<service>.yaml`, one `<address>: path#symbol` line each, so any tool can search them. See [Source code](architecture-dsl.md#source-code-where-a-step-is-written).
 
-**Which search, when.** An exact name in a small repo: one grep. A step, a stack trace, an error code or a large repo: `where` or `find`. A step with no link, or nothing found: search by hand, then save the answer with `set`, so it is searched for once. What this saves was measured: [2026-12-22-code-lookup-comparison.md](review/2026-12-22-code-lookup-comparison.md).
+**Which search, when.** A step: grep its address in `code-map/`, or `where` for the current line or a step with no link of its own. A stack trace, an error code or words: `find`. A step with no link, or nothing found: search by hand, then save the answer with `set`, so it is searched for once.
+
+**What this is for.** Knowing which step a piece of code belongs to, and the other way round. It isn't a way to go faster: measured, it saved about 3% of an assistant's tokens and no time ([2026-12-22-code-lookup-comparison.md](review/2026-12-22-code-lookup-comparison.md)).
+
+**Limits.** `verify` reads text, not programs. A name that is only mentioned, in a comment say, is `unsure`: listed, not counted as built, and not a failure. A trace from minified or bundled code names no source file, so apply its source map first.
+
+**Keeping links right.** Code moves in the service's repo, where nobody sees `code-map/`. Let that repo's CI run this in a checkout of the registry, after `npm ci`; it fails on a broken link:
+
+```bash
+npm run -s code -- verify student/student --repo /path/to/the/service/checkout
+```
 
 ### Writing tests and acceptance criteria
 

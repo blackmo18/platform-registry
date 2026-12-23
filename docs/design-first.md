@@ -23,7 +23,7 @@ Stages 1 to 3 follow [from-conversation.md](from-conversation.md).
 
 1. Read the brief. The step's `in` and `out` are the function's parameters and result, its `calls` are what it may touch, its `rules` are its conditions.
 2. Write the function at the planned place, and tests from the brief's **What to check** items for that step.
-3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`; then a count, and the next step to build.
+3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`. `unsure` means the name is there but no declaration was found, so look yourself. Then a count, and the next step to build.
 
 **If building shows that the design is wrong, stop.** Propose the YAML change, agree on it, change the YAML, then go on. If only the place differs, correct the link with `code set`. Never let the code differ quietly.
 

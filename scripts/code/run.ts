@@ -1,9 +1,11 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { libraryOf, serviceOf } from "../../src/core/address";
 import { mapFile, mapKey } from "../../src/core/code-map";
 import { codeProblem, codeText, inRepo, parseCode, repoOf, repoText } from "../../src/core/code-ref";
-import { find, findInText, isOwner, ownEntries, repoOfScope, routeText, targetOf, where, type Hit } from "../../src/core/code-search";
+import { find, findInText, isOwner, ownEntries, repoOfScope, targetOf, where, type Hit } from "../../src/core/code-search";
 import { ArchitectureLoader } from "../../src/core/model/load";
+import type { Library } from "../../src/core/model/types";
 import { closest } from "../../src/core/text";
 import { ScaffoldError } from "../scaffold/workspace";
 import { Checkout } from "./checkout";
@@ -16,7 +18,6 @@ export const USAGE = `Usage: npm run -s code -- <command>
   find -                                          the same for a stack trace or log on stdin
   set <feature>#<step> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
   verify <service> --repo <checkout>              is every linked file and symbol still there
-  route <service> [--repo <checkout>]             which search to use for this service
 Options: --repo <root of a local checkout>  --all  --json
 Exit: 0 found · 1 not found, or a broken link · 2 wrong usage`;
 
@@ -54,7 +55,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
     return wrong(`${text} is not a service or library.${guess ? ` Did you mean ${guess}?` : ""}`);
   };
   /** The service whose checkout holds a feature's or function's code. */
-  const scopeFor = (owner: string) => [...Object.values(m.entities)].filter(isOwner).map((e) => e.address).filter((a) => ownEntries(m, a).some((e) => e.owner === owner)).sort((a, b) => a.length - b.length)[0];
+  const scopeFor = (owner: string): string => {
+    const lib = libraryOf(owner);
+    const service = serviceOf(owner);
+    // A library inside a service is in the service's repo, unless it names its own.
+    return lib && (!service || (m.entities[lib] as Library | undefined)?.repo) ? lib : service!;
+  };
   const checkout = (scope: string) => {
     if (!values.repo) wrong(`${command} needs --repo <root of a local checkout of ${repoOfScope(m, scope) ? repoText({ ...repoOfScope(m, scope)!, folder: "" }) : scope}>.`);
     return new Checkout(path.resolve(values.repo!), repoOfScope(m, scope)?.folder ?? "");
@@ -92,8 +98,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (rest.length !== 1) wrong(`where takes one address: <platform>/<service>/<feature>#<step>.\n${USAGE}`);
       const r = where(m, rest[0]);
       if ("error" in r) return wrong(r.error);
-      const scope = scopeFor(r.address.split("#")[0]);
-      return say(r.hits, lineOf, `${r.address} has no code link, and neither has what it calls, its group or its feature. Next: your own search in the repo of ${scope ?? "its service"}, then npm run -s code -- set ${r.address} <path#symbol>`);
+      return say(r.hits, lineOf, `${r.address} has no code link, and neither has what it calls, its group or its feature. Next: your own search in the repo of ${scopeFor(r.address.split("#")[0])}, then npm run -s code -- set ${r.address} <path#symbol>`);
     }
     case "find": {
       if (!rest.length) wrong(`find needs text, or - to read a stack trace from stdin.\n${USAGE}`);
@@ -115,11 +120,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (values.planned && !entry.planned) wrong(`${owner.address} is served, so its code exists: --planned is for a draft. Give --repo to check the link instead.`);
       let checked = "";
       if (values.repo) {
-        const missing = refs.map((r) => checkLink(checkout(scope), { ...entry, planned: false }, parseCode(r))).filter((x) => x.state === "broken");
+        const checks = refs.map((r) => checkLink(checkout(scope), { ...entry, planned: false }, parseCode(r)));
+        const missing = checks.filter((x) => x.state === "broken");
         if (missing.length && !values.planned) {
           out(`Not written: ${missing.map((x) => `${x.why}${x.found?.length ? ` (found ${x.found.join(", ")})` : ""}`).join("; ")}.${entry.planned ? " Add --planned if it is still to be written." : ""}`);
           return 1;
         }
+        checked = checks.filter((x) => x.state === "unsure").map((x) => ` Make sure: ${x.why}.`).join("");
       } else if (!values.planned) checked = " Not checked against the code: give --repo to do that.";
       const file = setLink(io.root, mapFile(scope), mapKey(m, owner.address, part?.id), refs);
       out(`${address} -> ${refs.join(", ")}  (${path.join("architecture", file)}).${checked}`);
@@ -139,16 +146,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const shown = values.all ? rows : rows.slice(0, 20);
       for (const x of shown) out(`${word[x.state]}  ${x.entry.address}  ${codeText(x.ref)}${x.place && x.state === "built" ? `  line ${x.place.line}` : ""}${x.why ? `  (${x.why}${x.found?.length ? `; now in ${x.found.join(", ")}?` : ""})` : ""}`);
       if (rows.length > shown.length) out(`+${rows.length - shown.length} more (--all)`);
-      const ok = checks.filter((x) => x.state === "built" || x.state === "unsure").length;
+      const ok = checks.filter((x) => x.state === "built").length;
+      const unsure = checks.filter((x) => x.state === "unsure").length;
       const next = checks.find((x) => x.state === "planned");
-      out(`${scope}: built ${ok} of ${checks.length} linked${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link:${values.all ? ` ${unlinked.map((e) => e.address).join(", ")}` : ""}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
+      out(`${scope}: built ${ok} of ${checks.length} linked${unsure ? `, ${unsure} unsure` : ""}${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link:${values.all ? ` ${unlinked.map((e) => e.address).join(", ")}` : ""}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
       return bad.length ? 1 : 0;
-    }
-    case "route": {
-      const scope = scopeOf(rest[0]);
-      const steps = ownEntries(m, scope).filter((e) => e.kind === "step");
-      out(routeText(scope, { files: values.repo ? checkout(scope).sources().length : null, linked: steps.filter((e) => e.code.length).length, steps: steps.length }));
-      return 0;
     }
     default:
       return wrong(command ? `"${command}" is not a command.\n${USAGE}` : USAGE);

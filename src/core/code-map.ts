@@ -61,6 +61,13 @@ export function applyCodeMap(m: Model, files: { file: string; text: string }[]):
         report(nodes[bad]?.range?.[0] ?? at, "error", `The link of ${key} ${codeProblem(values[bad] ?? "")}.`, shape);
         continue;
       }
+      // `src/a.ts #run`: YAML reads " #run" as a comment, which would quietly link the whole file.
+      const end = pair.value ? (pair.value as Node).range![1] : at;
+      const lost = isScalar(pair.value) && !values[0].includes("#") && /^[ \t]+#([^\s#]\S*)/.exec(text.slice(end));
+      if (lost) {
+        report(end, "error", `The link of ${key} has a space before #${lost[1]}, so the symbol is read as a comment.`, `Write ${key}: ${values[0]}#${lost[1]} (or "# ${lost[1]}" if it is a comment).`);
+        continue;
+      }
       const t = targets.get(key);
       if (!t) {
         const [owner, part] = key.split("#");

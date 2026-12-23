@@ -4,7 +4,7 @@ import type { Model } from "../../src/core/model/types";
 import type { Checkout } from "./checkout";
 
 /**
- * built: the file and symbol are there. unsure: the name is there, but only seems to be used. planned: a draft's
+ * built: the file and symbol are there. unsure: the name is there, but no declaration of it. planned: a draft's
  * code that isn't written yet. broken: a served line's code is gone.
  */
 export type State = "built" | "unsure" | "planned" | "broken";
@@ -23,8 +23,8 @@ export function checkLink(c: Checkout, entry: Entry, ref: CodeRef): Check {
   if (text !== null && holds(ref.path, text, ref.symbol)) {
     const place = ref.symbol ? c.place(ref.path, ref.symbol) : null;
     if (!place || place.declared) return { entry, ref, state: "built", place };
-    const found = elsewhere(c, ref);
-    return { entry, ref, state: found.length ? "unsure" : "built", place, ...(found.length ? { why: `${ref.path} only seems to use ${ref.symbol}`, found } : {}) };
+    // A call, a comment or a log text may be all that is left of it, so this never counts as built.
+    return { entry, ref, state: "unsure", place, why: `${ref.path} mentions ${ref.symbol}, but no declaration was found`, found: elsewhere(c, ref) };
   }
   return { entry, ref, state: entry.planned ? "planned" : "broken", place: null, why: text === null ? `no file ${ref.path}` : `no ${ref.symbol} in ${ref.path}`, found: elsewhere(c, ref) };
 }

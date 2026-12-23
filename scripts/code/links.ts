@@ -26,13 +26,17 @@ export function setLink(root: string, file: string, key: string, refs: string[])
   return at ?? file;
 }
 
-/** Gives a new line (`from` and `to` are `<address>@v<n>`) the links of the line it was copied from. */
-export function copyLinks(ws: Workspace, from: string, to: string): void {
+/** Copies links to another address: `to` gives the new key of a link, or null to leave it out. */
+export function copyLinks(ws: Workspace, to: (key: string) => string | null): void {
   for (const f of mapFiles(ws)) {
     const before = ws.read(f);
     let text = before;
-    for (const [key, value] of Object.entries(parsed(before)))
-      if (key === from || key.startsWith(`${from}#`) || key.startsWith(`${from}/`)) text = put(text, to + key.slice(from.length), [value].flat() as string[]);
+    for (const [key, value] of Object.entries(parsed(before))) {
+      const copy = to(key);
+      if (copy) text = put(text, copy, [value].flat() as string[]);
+    }
     if (text !== before) ws.update(f, text);
   }
 }
+/** For a new line, `<address>@v<n>`, of a feature or library: everything linked under the line it was copied from. */
+export const underLine = (from: string, to: string) => (key: string) => (key === from || key.startsWith(`${from}#`) || key.startsWith(`${from}/`) ? to + key.slice(from.length) : null);
