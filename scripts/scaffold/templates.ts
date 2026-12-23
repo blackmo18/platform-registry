@@ -1,6 +1,6 @@
 import path from "node:path";
 import { VERSIONED_KINDS, kindOf, type Address } from "../../src/core/address";
-import { ENTRY_KINDS } from "../../src/core/entry";
+import { ENTRY_KINDS, functionNameFor } from "../../src/core/entry";
 import { API_VERSION } from "../../src/core/model/schemas";
 import { toYaml } from "./yaml";
 
@@ -28,11 +28,11 @@ const lineOfDir = (contractDir: string) => Number(/\/v(\d+)$/.exec(contractDir)?
 export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVersion: API_VERSION, kind, id, version: FIRST_VERSION, ...(VERSIONED_KINDS.includes(kind as never) ? { status: "live" } : {}), name });
 
 /** How the feature starts: one of these, from src/core/entry. */
-const ENTRY_TEMPLATE =
+const entryTemplate = (id: string) =>
   "entry:\n" +
+  `  fn: { name: ${functionNameFor(id)}, visibility: private }   # the function that runs it; or internal, public\n` +
   "  http: TODO-operationId   # an operationId in the service's contracts/v<n>/api.openapi.yaml, or one of:\n" +
   Object.values(ENTRY_KINDS).filter((k) => k.protocol !== "http").map((k) => `  # ${k.example}\n`).join("") +
-  "  # fn: { name, visibility } may also sit next to any of these, for code that calls the feature directly\n" +
   "# For a one-way entry (message, schedule, webhook), say how it is answered:\n" +
   "# outcome:\n" +
   "#   ack: after <step-or-group-id> # or on-receive, on-success\n" +
@@ -77,7 +77,7 @@ export function body(address: Address): string {
     case "platform": return `${head}owner: TODO team\ndescription: What this platform is for.\nresources: {}\nlibraries: {}\n`;
     case "service": return `${head}facing: internal\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\nfeatures: {}\nresources: {}\nlibraries: {}\n`;
     case "feature":
-      return `${head}summary: What this feature does.\n${ENTRY_TEMPLATE}${PROCESS_TEMPLATE}`;
+      return `${head}summary: What this feature does.\n${entryTemplate(id)}${PROCESS_TEMPLATE}`;
     case "function":
       return `${head}type: util\nvisibility: public\nessential: false\ndescription: What this function does.\nsignature:\n  input:\n    - { name: value, type: string }\n  output:\n    - { name: ok, type: boolean }\n`;
     case "library": return `${head}module: "@example/${id}"\nowner: TODO team\ndescription: What this library holds.\n`;

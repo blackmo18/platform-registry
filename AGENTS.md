@@ -36,7 +36,7 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`, `visibility`) is the function code calls directly; `fn` alone is a feature with no endpoint. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`, `visibility`) is the function code calls directly; `fn` alone is a feature with no endpoint. An endpoint without `fn` is allowed and warned about only on that feature's page (`noFunction` in `src/core/page.ts`), never by `check`. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
 
 ## Versions and explicit loading
 
@@ -71,7 +71,7 @@ When someone describes, sketches or pastes a system or process, follow `docs/fro
 
 ## Finding the code of a step
 
-`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`.
+`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`, except the name of a feature's `entry.fn`: `npm run new` writes one from the feature's id, and for a feature already built ask for the real one.
 
 | You have | Do |
 |---|---|

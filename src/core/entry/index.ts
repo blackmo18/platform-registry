@@ -8,7 +8,7 @@ import { schedule } from "./schedule";
 import { webhook } from "./webhook";
 import type { EntryKind } from "./types";
 
-export { entryFn } from "./fn";
+export { entryFn, functionNameFor } from "./fn";
 export type { Contracts, EntryKind, ModelContext, ResolveContext } from "./types";
 
 /** Every way a feature can start. To add one, write a module like ./grpc.ts and list it here. */

@@ -1,4 +1,5 @@
 import { ID_PATTERN, VERSIONED_KINDS, expectedFile, kindOf, libraryOf, scopeOf, withVersion, type Address } from "../../src/core/address";
+import { functionNameFor } from "../../src/core/entry";
 import { assertNew, exists, list, onListedLine } from "./listing";
 import { fn } from "./entries/fn";
 import { grpc } from "./entries/grpc";
@@ -121,7 +122,7 @@ async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOpt
   // A service with several contract lines needs to be told which one the entry is in; a feature with no endpoint is in none.
   const lines = ws.list(`${dir}/contracts`).filter((d) => /^v\d+$/.test(d));
   const contract = lines.length > 1 && !("fn" in entry) ? { contract: ctx.contractDir.split("/").pop() } : {};
-  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }), o.draft);
+  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry: { ...entry, ...("fn" in entry ? {} : { fn: { name: functionNameFor(feature), visibility: "private" } }) }, ...(outcome ? { outcome } : {}), processes }), o.draft);
 }
 
 /** Creates the files for `npm run new`. Writes all of them or, when anything is wrong, none. */

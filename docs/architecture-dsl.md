@@ -603,10 +603,12 @@ Code inside a service never calls an endpoint. It runs a feature or a function d
 `fn` is optional. It names the function that runs the feature, so the endpoint is one way to reach it and code is another, like the service layer behind a controller in MVC:
 
 ```
-http ───────────────┐
-                    ├─► findStudent() ─► feature ─► process
-feature / function ─┘
+endpoint ─► entry ─┐
+                   ├─► findStudent() ─► feature ─► process
+feature / function ┘
 ```
+
+The feature's page is drawn the same way: the function sits next to the feature, and each feature or function that calls it has a box leading into it. With no endpoint there is no Entry box, and the parameters and returns hang off the function.
 
 ```yaml
 # With an endpoint: the contract says what goes in and out
@@ -636,7 +638,7 @@ A step calls the feature by its address, as always: `calls: [{ to: student/stude
 - A direct call says `runs`, takes no `effect:`, and its side effects are in the caller's. From another service it still counts as a dependency, so list it under `uses`.
 - Use `internal` or `public` only when both services run in one app or share the code. When they are deployed apart, keep it `private` and call the endpoint.
 - A feature with no endpoint takes no `contract:`. Another service that can't use its function can't reach it (error).
-- Without `fn`, code of the same service can still call the feature.
+- An endpoint without `fn` still works, so older files need no change, and code of the same service can still call the feature. Its own page shows a warning with the lines to add; `check` and the other pages do not. An `archived` line gets none. `npm run new` writes an `fn` for you.
 - Use a feature with only `fn` for a use case of its own, with its own page, summary and versions. Use a function (`fn/<id>`) for a piece of logic.
 
 #### Features and functions calling each other

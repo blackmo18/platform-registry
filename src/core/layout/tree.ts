@@ -2,7 +2,7 @@ import { edge } from "../graph/build";
 import { nodeId } from "../graph/ids";
 import { REACH_GROUP, REACH_ORDER } from "../graph/info";
 import type { Graph, GraphEdge, GraphNode, NodeData, Reach } from "../graph/types";
-import type { FeatureSpec, Kid, Target } from "../graph/views/feature";
+import type { Branch, FeatureSpec, Kid, Target } from "../graph/views/feature";
 
 /** Sizes shared with the node styles in src/ui/canvas/canvas.css. */
 /** `cardH` is the height a card with a title and one line under it is really drawn at: stack by this. */
@@ -22,7 +22,7 @@ const HEAD = { chars: 28, width: 228 };
 const PILL = { emits: 38, parallel: 98, async: 70, final: 60, changed: 112, swap: 50, ends: 56, gap: 6 };
 
 /** The height a box is drawn at (see .sch in theme.css): title and padding, then one 26px row per field. */
-const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : SIZE.cardH);
+export const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : SIZE.cardH);
 const at = (id: string, data: NodeData, x: number, y: number): GraphNode => ({ id, type: "box", position: { x, y }, data });
 const branchEdge = (from: string, to: string, left: boolean): GraphEdge => edge(from, to, { arrow: false, ...(left ? { sourceHandle: "sl", targetHandle: "tr" } : {}) });
 
@@ -339,7 +339,7 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
   /** Dependency cards that sit in a level box, and that box. */
   const leftBoxOf = new Map<string, string>();
   let y = 0;
-  // A box with boxes of its own (a function and its endpoint, an endpoint and its request, response, errors):
+  // A box with boxes of its own (an endpoint and its request, response, errors):
   // they stack in a further column, and the box sits level with their middle.
   const hang = (k: Omit<Kid, "lane">, x: number) => {
     const top = y;
@@ -352,7 +352,8 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
     left.push(at(k.id, { ...k.data, left: true }, x, ky));
     y = Math.max(y, ky + h + SIZE.row);
   };
-  for (const b of spec.left) {
+  /** A branch and what hangs off it. `shift` moves it left, to make room for the function between it and the feature. */
+  const hangBranch = (b: Branch, parent: string, shift = 0) => {
     const open = !closed.has(b.id);
     const y0 = y;
     if (open)
@@ -375,13 +376,33 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
           y += height + SIZE.row;
           continue;
         }
-        hang(k, kidsX);
+        hang(k, kidsX - shift);
       }
     else y += 60;
-    left.push(at(b.id, { ...b.data, open, count: b.kids.length }, X.leftBranch, (y0 + y - SIZE.row) / 2 - 26));
-    edges.push(branchEdge(rootId, b.id, true));
+    left.push(at(b.id, { ...b.data, open, count: b.kids.length }, X.leftBranch - shift, (y0 + y - SIZE.row) / 2 - 26));
+    edges.push(branchEdge(parent, b.id, true));
     y += 40;
+  };
+  if (spec.fn) {
+    // Next to the feature: Entry and its endpoint, then the callers, all lead into it.
+    const { id, data, entry, kids } = spec.fn;
+    const x = -GAP - SIZE.box;
+    const ends: number[] = [];
+    if (entry) {
+      hangBranch(entry, id, SIZE.box + GAP);
+      ends.push(left[left.length - 1].position.y + 26);
+    }
+    for (const k of kids) {
+      edges.push(branchEdge(id, k.id, true));
+      hang(k, x - GAP - SIZE.box);
+      ends.push(left[left.length - 1].position.y + heightOf(k.data) / 2);
+    }
+    const middle = ends.length ? (ends[0] + ends[ends.length - 1]) / 2 : heightOf(data) / 2;
+    left.push(at(id, { ...data, left: true }, x, middle - heightOf(data) / 2));
+    edges.push(branchEdge(rootId, id, true));
+    y = Math.max(y, middle + heightOf(data) / 2) + (kids.length ? 40 : 0);
   }
+  for (const b of spec.left) hangBranch(b, rootId);
   const midL = (y - 40) / 2;
   // Cards inside a level box sit relative to it, so only what is outside a box moves.
   left.forEach((n) => !n.parentId && (n.position.y -= midL));

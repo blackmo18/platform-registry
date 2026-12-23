@@ -17,6 +17,9 @@ const value = z
 
 export type FnDoc = z.infer<typeof value>;
 
+/** A name to start from: find-student → findStudent. */
+export const functionNameFor = (id: string) => id.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()).replace(/^\d/, "run$&");
+
 export const entryFn = (v: FnDoc): EntryFn => ({ name: v.name, visibility: v.visibility, rows: [["Visibility", v.visibility]] });
 
 /**

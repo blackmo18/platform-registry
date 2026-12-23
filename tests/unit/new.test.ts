@@ -39,6 +39,7 @@ describe("npm run new -- feature … --entry", () => {
     const m = await make(feature("billing/invoices/do-thing", entry, { createParent: true, ...more }));
     expect(problems(m)).toEqual([]);
     expect(protocolOf(m, "billing/invoices/do-thing")).toBe(protocol);
+    expect((m.entities["billing/invoices/do-thing"] as Feature).entry.fn).toMatchObject({ name: "doThing", visibility: "private" });
   });
 
   it("adds every entry type to one service, one after another", async () => {

@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { featureBrief } from "@/core/context";
 import { nodeId } from "@/core/graph/ids";
 import { featureSpec } from "@/core/graph/views/feature";
-import { layoutFeatureTree } from "@/core/layout/tree";
+import type { Graph } from "@/core/graph/types";
+import { heightOf, layoutFeatureTree, SIZE } from "@/core/layout/tree";
+import { pageView } from "@/core/page";
 import type { Feature, Model, Service } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
@@ -45,6 +47,16 @@ processes:
 }
 const findCalls = (d: string, call: string) => replaceIn(d, FIND, "      - to: student-db\n        sends: SELECT WHERE id = :id | full_name ILIKE :lastName%\n        gets: Rows", `      - { ${call} }`);
 
+const tree = (m: Model, a: string, closed: string[] = []) => {
+  const g = layoutFeatureTree(featureSpec(m, feature(m, a)), new Set(closed));
+  return { g, from: (id: string) => g.edges.filter((e) => e.source === id).map((e) => e.target), x: (id: string) => g.nodes.find((n) => n.id === id)!.position.x };
+};
+/** Pairs of top-level boxes covering each other. */
+const overlaps = (g: Graph) => {
+  const all = g.nodes.filter((n) => !n.parentId).map((n) => ({ id: n.id, ...n.position, w: n.width ?? (n.data.branch ? 170 : n.data.big ? 300 : SIZE.box), h: n.height ?? heightOf(n.data) }));
+  return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => `${a.id} ${b.id}`));
+};
+
 describe("entry: fn alone, a feature with no endpoint", () => {
   it("is run by a feature that has one, and its side effects show there", async () => {
     const m = await loadVariant(async (d) => {
@@ -58,11 +70,20 @@ describe("entry: fn alone, a feature with no endpoint", () => {
     expect(Object.fromEntries(feature(m).entry.fn!.rows)["Called by"]).toBe(feature(m, "student/student/find").name);
   });
 
-  it("draws its parameters, returns and errors, and has a brief", async () => {
-    const m = await loadVariant((d) => addLookup(d));
-    const ids = featureSpec(m, feature(m)).left.flatMap((b) => b.kids.flatMap((k) => [k.id, ...(k.kids ?? []).map((x) => x.id)]));
-    expect(ids).toEqual(expect.arrayContaining([nodeId.apiEndpoint, nodeId.inputFields, nodeId.outputFields, nodeId.apiErrors]));
-    expect(ids).not.toContain(nodeId.apiOutcome);
+  it("draws function, feature: no Entry, and its parameters, returns, errors and callers on the function", async () => {
+    const m = await loadVariant(async (d) => {
+      await addLookup(d);
+      await findCalls(d, `to: ${ADDRESS}, sends: Query, gets: Rows`);
+    });
+    const { g, from } = tree(m, ADDRESS);
+    expect(g.nodes.map((n) => n.id)).not.toContain(nodeId.api);
+    expect(g.nodes.map((n) => n.id)).not.toContain(nodeId.apiEndpoint);
+    expect(from(g.root!)).toContain(nodeId.apiFn);
+    const caller = nodeId.caller("student/student/find");
+    expect(from(nodeId.apiFn)).toEqual([nodeId.inputFields, nodeId.outputFields, nodeId.apiEmits, nodeId.apiErrors, caller]);
+    expect(g.nodes.find((n) => n.id === caller)!.data).toMatchObject({ variant: "feature", sub: "calls it at step 3", info: { action: { href: expect.stringMatching(/feature\/find#/) } } });
+    expect(overlaps(g)).toEqual([]);
+    expect(g.focus![caller]).toEqual([g.root, nodeId.apiFn, caller]);
     expect(featureBrief(m, ADDRESS).entry).toMatchObject({ badge: "Function", input: ["query: Query"], output: ["rows: Rows"] });
   });
 
@@ -105,15 +126,26 @@ describe("entry: fn next to an endpoint", () => {
     expect({ ...entry, source: null }).toEqual({ ...feature(without, FIND_AT).entry, source: null });
   });
 
-  it("draws endpoint, function, feature in a row, with nothing overlapping", async () => {
-    const m = await loadVariant((d) => withFn(d, "name: findStudent, visibility: private"));
-    const g = layoutFeatureTree(featureSpec(m, feature(m, FIND_AT)), new Set());
-    const x = (id: string) => g.nodes.find((n) => n.id === id)!.position.x;
-    expect(x(nodeId.inputFields)).toBeLessThan(x(nodeId.apiEndpoint));
-    expect(x(nodeId.apiEndpoint)).toBeLessThan(x(nodeId.apiFn));
-    expect(x(nodeId.apiFn)).toBeLessThan(x(nodeId.api));
-    const links = g.edges.map((e) => [e.source, e.target].sort().join(" "));
-    for (const pair of [[nodeId.api, nodeId.apiFn], [nodeId.apiFn, nodeId.apiEndpoint], [nodeId.apiEndpoint, nodeId.inputFields]]) expect(links).toContain([...pair].sort().join(" "));
+  it("draws endpoint, Entry, function, feature, with callers straight into the function", async () => {
+    const m = await loadVariant(async (d) => {
+      await withFn(d, "name: findStudent, visibility: public");
+      await ledgerCalls(d);
+    });
+    const { g, from, x } = tree(m, FIND_AT);
+    const caller = nodeId.caller("fees/ledger/list-balances");
+    expect(from(g.root!)).toContain(nodeId.apiFn);
+    expect(from(g.root!)).not.toContain(nodeId.api);
+    expect(from(nodeId.apiFn)).toEqual([nodeId.api, caller]);
+    expect(from(nodeId.api)).toEqual([nodeId.apiEndpoint]);
+    const row = [nodeId.inputFields, nodeId.apiEndpoint, nodeId.api, nodeId.apiFn, g.root!].map(x);
+    expect(row).toEqual([...row].sort((a, b) => a - b));
+    expect(g.nodes.find((n) => n.id === caller)!.data.sub).toMatch(/^Ledger Service · calls it at step/);
+    expect(overlaps(g)).toEqual([]);
+    // Folding Entry hides the endpoint; the function and its callers stay.
+    const folded = tree(m, FIND_AT, [nodeId.api]).g;
+    expect(folded.nodes.map((n) => n.id)).toEqual(expect.arrayContaining([nodeId.api, nodeId.apiFn, caller]));
+    expect(folded.nodes.map((n) => n.id)).not.toContain(nodeId.apiEndpoint);
+    expect(overlaps(folded)).toEqual([]);
   });
 
   it("private: another service still calls the endpoint, and says what it does there", async () => {
@@ -154,5 +186,32 @@ describe("entry: fn next to an endpoint", () => {
     const entry = (d: string, text: string) => replaceIn(d, FIND, "entry:\n  http: findStudent\n", `${text}\n`);
     expect(about(await loadVariant((d) => entry(d, "entry: { fn: { name: x, visibility: private } }")), "needs `input`")).not.toHaveLength(0);
     expect(about(await loadVariant((d) => entry(d, "entry: {}")), "exactly one of `http`")).toHaveLength(1);
+  });
+});
+
+describe("an endpoint without fn", () => {
+  const page = (m: Model, name: string) => pageView(m, { view: "feature", platform: "student", service: "student", feature: name })!;
+  it("is warned about on the feature's own page, and nowhere else", async () => {
+    const m = await loadVariant(async () => {});
+    const find = page(m, "find");
+    expect(find.overview.warning).toEqual({ text: expect.stringContaining("No entry function"), fix: "entry:\n  fn: { name: find, visibility: private }" });
+    expect(find.tree!.root.data.info!.warning).toEqual(find.overview.warning);
+    expect(JSON.stringify(find.lists)).not.toContain("No entry function");
+    expect(m.diagnostics).toEqual([]);
+    const others = [pageView(m, { view: "home" }), pageView(m, { view: "platform", platform: "student" }), pageView(m, { view: "service", platform: "student", service: "student" })];
+    expect(JSON.stringify(others)).not.toContain("No entry function");
+  });
+
+  it("is not warned about once it has one, with fn alone, or on an archived line", async () => {
+    const m = await loadVariant(async (d) => {
+      await addLookup(d);
+      await replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private }\n");
+    });
+    expect(page(m, "find").overview.warning).toBeUndefined();
+    expect(page(m, "lookup").overview.warning).toBeUndefined();
+    const V1 = `${SVC}/features/register/v1/feature.yaml`;
+    const old = await loadVariant((d) => replaceIn(d, V1, /^status: .*$/m, "status: archived"));
+    expect(page(m, "register@v1").overview.warning).toBeDefined();
+    expect(page(old, "register@v1").overview.warning).toBeUndefined();
   });
 });
