@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../../../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: notifications-topic
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: student-changed
+type: topic
+broker: sns
+detail: fan-out to subscribed queues
+owner: Platform team
+events:
+  - student/student/ev/student-changed

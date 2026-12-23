@@ -235,3 +235,19 @@ test("the layout panel keeps the state and every button on one row", async ({ pa
   for (const b of boxes.slice(1)) expect(Math.abs(mid(b) - mid(boxes[0]))).toBeLessThan(3);
   expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
 });
+
+test("a box dropped on another pushes it clear, and both are kept there", async ({ page }) => {
+  await page.goto("/");
+  await drag(page, "platform:school", 160, 40);
+  await expect.poll(() => stored(page, "home")).not.toBeNull();
+  const covering = () => page.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".react-flow__node-box")].map((e) => e.getBoundingClientRect());
+    return boxes.filter((a, i) => boxes.slice(i + 1).some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length;
+  });
+  await expect.poll(covering).toBe(0);
+  const at = await settled(page, "platform:school");
+  await page.reload();
+  const again = await settled(page, "platform:school");
+  expect(Math.abs(again.x - at.x)).toBeLessThan(2);
+  expect(Math.abs(again.y - at.y)).toBeLessThan(2);
+});

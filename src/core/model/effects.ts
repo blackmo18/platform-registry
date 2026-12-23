@@ -1,6 +1,6 @@
-import type { Address } from "../address";
+import { libraryOf, type Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
-import type { Call, Effect, Emit, Entity, EntryPoint, FunctionEntity, Resource, Step } from "./types";
+import type { Call, Effect, Emit, Entity, EntryPoint, Feature, FunctionEntity, Resource, Step } from "./types";
 
 /** A lookup on another service: an HTTP GET or HEAD, or a gRPC method like Ledger.ListBalances. It changes nothing there. */
 const READS = /^\s*(?:(?:GET|HEAD)\s|(?:\w+\.)?(?:Get|List|Find|Search|Lookup|Read|Fetch|Check|Verify|Validate|Describe|Count|Introspect)(?=[A-Z\s{(]|$))/;
@@ -18,6 +18,10 @@ export const EFFECTS = ["create", "update", "delete", "publish", "read"] as cons
 export function needsEffect(target: Entity): boolean {
   return target.kind === "service" || target.kind === "feature" || (target.kind === "resource" && target.type === "external");
 }
+
+/** True for a function another service owns. A library's functions belong to no service: they run in the caller. */
+export const isRemoteFunction = (target: Entity, service: Address): target is FunctionEntity =>
+  target.kind === "function" && !libraryOf(target.address) && target.owner !== service;
 
 /** What `sends` looks like, for the hint when `effect:` is missing on a call that needs it. */
 export function looksLike(call: Call): "read" | "create" | "update" | "delete" {
@@ -51,9 +55,12 @@ export function guessEffect(call: Call, step: Step, target: Entity, consumed: Re
 
 /**
  * The word on a call's line in the diagram: what the call does to what it reaches. `call` is shown only where a
- * call to a service, feature or external system does not say its effect yet (check warns about it).
+ * call to a service, feature or external system does not say its effect yet (check warns about it). A function,
+ * or a feature of the same service, `runs`: its own steps say what changes.
  */
-export function callVerb(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | "receive" | "call" {
+export function callVerb(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | "receive" | "call" | "runs" {
+  if (call.inProcess) return "runs";
+  if (target.kind === "function") return target.steps?.length ? "runs" : (call.effect ?? "runs");
   if (call.effect) return call.effect;
   if (consumed.has(target.address)) return "receive";
   const effect = guessEffect(call, step, target, consumed);
@@ -87,7 +94,8 @@ export function consumedBy(entry: EntryPoint, entities: Readonly<Record<Address,
 /** Everything a feature publishes, creates, updates or deletes, in step order, one row per target and effect. */
 export function emitsOf(steps: Step[], entry: EntryPoint, entities: Readonly<Record<Address, Entity>>, all?: Step[]): Emit[] {
   const rows = new Map<string, Emit>();
-  // A call into a function with a process takes on what that function's steps do, credited to the calling step.
+  // A call into a function with a process, or a feature of the same service, takes on what its steps do, credited
+  // to the calling step. A function without a process has only what the call's effect: says.
   const walk = (list: Step[], consumed: ReadonlySet<Address>, at: { step: string; call: string } | undefined, seen: Set<Address>) => {
     for (const st of list)
       for (const c of st.calls) {
@@ -101,7 +109,14 @@ export function emitsOf(steps: Step[], entry: EntryPoint, entities: Readonly<Rec
         const here = at ?? { step: st.id, call: c.id };
         if (t.kind === "function") {
           const fn = t as FunctionEntity;
-          if (fn.steps?.length && !seen.has(fn.address)) walk(fn.steps, new Set(), here, new Set([...seen, fn.address]));
+          if (fn.steps?.length) {
+            if (!seen.has(fn.address)) walk(fn.steps, new Set(), here, new Set([...seen, fn.address]));
+            continue;
+          }
+        }
+        if (c.inProcess) {
+          const f = t as Feature;
+          if (f.steps?.length && !seen.has(f.address)) walk(f.steps, consumedBy(f.entry, entities), here, new Set([...seen, f.address]));
           continue;
         }
         const effect = c.effect ?? guessEffect(c, st, t, consumed);

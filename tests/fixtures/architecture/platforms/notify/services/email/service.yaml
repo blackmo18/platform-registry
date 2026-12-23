@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: email
+version: 1.0.1
+name: Email Worker
+code: SVC-NOT-EML
+facing: internal
+owner: Platform team
+runtime: Node.js 22 · AWS Lambda
+repo: github.com/example-org/notify/email
+description: Sends email notices through the email provider.
+uses:
+  - to: res/email-jobs
+    how: consume
+  - to: email-provider
+    how: send email
+  - to: notify-db
+    how: update status
+features:
+  send-email: v1

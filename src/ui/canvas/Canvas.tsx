@@ -2,9 +2,13 @@
 import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
 
 type Padding = NonNullable<FitViewOptions["padding"]>;
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
+import { pushApart } from "@/core/layout/collide";
+import { placeLabels, type Side } from "@/core/layout/labels";
 import type { Pins } from "@/core/layout/pins";
+import type { Point, Rect } from "@/core/layout/route";
+import { BOX, LANE_PADDING } from "@/core/layout/sizes";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -61,6 +65,15 @@ function samePlaces(current: FlowNode[], graph: Graph) {
   });
 }
 
+/** Where the boxes beside a dropped one (same lane, or the top level) end up once none covers another; only those that move. */
+function clearAround(node: FlowNode, nodes: FlowNode[], began: Point | null): Map<string, Point> {
+  const rect = (n: FlowNode): Rect => ({ ...n.position, width: sizeOf(n).w || BOX.w, height: sizeOf(n).h || BOX.h });
+  const lane = node.parentId ? nodes.find((n) => n.id === node.parentId) : undefined;
+  const pad = lane?.parentId ? LANE_PADDING.nested : LANE_PADDING.lane;
+  const area = lane && { x: pad.side, y: pad.top, width: sizeOf(lane).w - pad.side * 2, height: sizeOf(lane).h - pad.top - pad.side };
+  return pushApart(new Map(nodes.filter((n) => n.parentId === node.parentId).map((n) => [n.id, rect(n)])), node.id, area, began);
+}
+
 const toNode = (n: GraphNode, className = ""): FlowNode => {
   const inside = n.parentId ? { parentId: n.parentId, extent: "parent" as const, expandParent: true } : {};
   return n.type === "lane"
@@ -68,7 +81,7 @@ const toNode = (n: GraphNode, className = ""): FlowNode => {
     : { id: n.id, type: "box", position: n.position, data: n.data, zIndex: 10, ...inside, ...(n.height ? { style: { height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className} fixed`.trim() } : { className }) };
 };
 
-function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {
+function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null, labelAt: ReadonlyMap<string, Point> | null): FlowEdge[] {
   const down = g.direction === "DOWN";
   return g.edges.map((e) => ({
     id: e.id,
@@ -79,8 +92,33 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
     type: "flow",
     animated: e.animated,
     zIndex: lit?.has(e.id) ? 1000 : 5,
-    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow },
+    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow, labelAt: labelAt?.get(e.id) },
   }));
+}
+
+const SIDES: Record<string, Side> = { t: "top", r: "right", b: "bottom", l: "left" };
+/** A lane's heading, which labels keep off when they can. */
+const LANE_TITLE = { x: 14, y: 12, width: 340, height: 46 };
+
+/** Routed graphs only: where each line's label sits, clear of the boxes where they are now. */
+function labelSpots(g: Graph, nodes: FlowNode[]): Map<string, Point> {
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const rects = new Map<string, Rect>();
+  const titles: Rect[] = [];
+  for (const n of nodes) {
+    const p = (n.parentId && at.get(n.parentId)?.position) || { x: 0, y: 0 };
+    const place = { x: p.x + n.position.x, y: p.y + n.position.y };
+    if (n.type === "lane") titles.push({ ...LANE_TITLE, x: place.x + LANE_TITLE.x, y: place.y + LANE_TITLE.y });
+    else rects.set(n.id, { ...place, width: n.measured?.width ?? BOX.w, height: n.measured?.height ?? BOX.h });
+  }
+  const lines = g.edges.flatMap((e) => {
+    const source = rects.get(e.source);
+    const target = rects.get(e.target);
+    return e.label && source && target ? [{ id: e.id, label: e.label, source, target, from: SIDES[e.sourceHandle?.[1] ?? "b"], to: SIDES[e.targetHandle?.[1] ?? "t"] }] : [];
+  });
+  const lanes = nodes.filter((n) => n.type === "lane");
+  const within = lanes.length ? { left: Math.min(...lanes.map((n) => n.position.x)), right: Math.max(...lanes.map((n) => n.position.x + sizeOf(n).w)) } : undefined;
+  return placeLabels(lines, { boxes: [...rects.values()], titles, within });
 }
 
 /**
@@ -90,11 +128,28 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
 export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
-  const edges = toEdges(graph, showLabels, lit);
+  // Worked out while drawing, from where the boxes are: nothing is stored, also during a drag.
+  const labelAt = useMemo(() => (graph.routed && (showLabels || lit) ? labelSpots(graph, nodes) : null), [graph, nodes, showLabels, lit]);
+  const edges = toEdges(graph, showLabels, lit, labelAt);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
   const shown = useRef({ graph, resetNonce });
   const wrapper = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
+  const began = useRef<Point | null>(null);
+  const glide = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(glide.current), []);
+
+  const drop = (dropped: FlowNode) => {
+    const now = rf.current?.getNodes() ?? [];
+    const places = clearAround(now.find((n) => n.id === dropped.id) ?? dropped, now, began.current);
+    if (!places.size) return onMoved?.(snapshotOf(now));
+    const cleared = now.map((n) => (places.has(n.id) ? { ...n, position: places.get(n.id)! } : n));
+    setMoving(true);
+    clearTimeout(glide.current);
+    glide.current = setTimeout(() => setMoving(false), 420);
+    setNodes(cleared);
+    onMoved?.(snapshotOf(cleared));
+  };
 
   useEffect(() => {
     const before = shown.current;
@@ -143,7 +198,10 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
           const g = graph.nodes.find((x) => x.id === n.id);
           if (g && (g.type !== "lane" || g.data.selectable)) onNode(g, !!(event.target as Element).closest(".cnt"));
         }}
-        onNodeDragStop={() => onMoved?.(snapshotOf(rf.current?.getNodes() ?? []))}
+        onNodeDragStart={(_, n) => {
+          began.current = { ...n.position };
+        }}
+        onNodeDragStop={(_, n) => drop(n)}
         onPaneClick={onPane}
         proOptions={{ hideAttribution: false }}
       >

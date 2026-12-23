@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=../../../schema/platform.schema.json
+apiVersion: registry/v1
+kind: platform
+id: school
+version: 1.0.0
+name: School Directory Platform
+code: PLT-SCH-002
+owner: School data team
+repo: Owned elsewhere · api.schools.example
+description: Source of truth for schools, their admins and their student rosters. Offers school search to other platforms.
+resources:
+  admin-db: v1
+  roster-db: v1
+  roster-dlq: v1
+  roster-inbox: v1
+  school-db: v1

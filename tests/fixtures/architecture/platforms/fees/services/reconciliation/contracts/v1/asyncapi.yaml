@@ -1,0 +1,45 @@
+# Message contracts of the reconciliation job (AsyncAPI 3).
+asyncapi: 3.0.0
+info:
+  title: Reconciliation events
+  version: 1.0.0
+servers:
+  kafka:
+    host: kafka.internal:9092
+    protocol: kafka
+channels:
+  reconcile-mismatch:
+    address: fees.reconcile.mismatch
+    title: reconcile-mismatch
+    description: The ledger and the provider's settlement disagree about a payment.
+    messages:
+      mismatch:
+        $ref: "#/components/messages/ReconcileMismatch"
+    bindings:
+      kafka:
+        topic: fees.reconcile.mismatch
+operations:
+  publishMismatch:
+    action: send
+    channel:
+      $ref: "#/channels/reconcile-mismatch"
+components:
+  messages:
+    ReconcileMismatch:
+      name: ReconcileMismatch
+      payload:
+        type: object
+        required: [paymentId, ledger, provider, day]
+        properties:
+          paymentId:
+            type: string
+            format: uuid
+          ledger:
+            type: integer
+            description: amount in the ledger, minor units
+          provider:
+            type: integer
+            description: amount the provider settled, minor units
+          day:
+            type: string
+            format: date

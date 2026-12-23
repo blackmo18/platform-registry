@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: reporting
+version: 1.0.0
+name: Student Reporting
+code: SVC-RPT
+facing: internal
+owner: Platform team
+runtime: Python 3.12 · worker
+repo: github.com/example-org/student-platform/services/reporting
+description: Consumes registration events and keeps daily enrollment counts per school.
+uses:
+  - to: student-events
+    how: consume student.registered
+  - to: reporting-db
+    how: upsert counts
+features:
+  nightly-summary: v1
+  rollup: v1

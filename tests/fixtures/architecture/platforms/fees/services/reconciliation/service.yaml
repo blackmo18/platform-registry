@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: reconciliation
+version: 1.0.0
+name: Reconciliation Job
+code: SVC-FEE-REC
+facing: internal
+owner: Finance team
+runtime: Python 3.12 · Kubernetes CronJob
+repo: github.com/example-org/fees/reconciliation
+description: Compares the ledger with the provider's settlement report every night and reports mismatches.
+uses:
+  - to: ledger
+    how: gRPC · stream balances
+  - to: payment-provider
+    how: download settlement report
+  - to: finance-alerts
+    how: publish reconcile-mismatch
+features:
+  nightly-reconcile: v1

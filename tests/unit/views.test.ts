@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { libraryOf } from "@/core/address";
 import type { Graph, NodeData } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
+import { labelSize, placeLabels } from "@/core/layout/labels";
 import { routeLines, type Point, type Rect } from "@/core/layout/route";
 import { BOX, rectOf } from "@/core/layout/sizes";
 import { layoutFeatureTree, pillRows, SIZE, stepHeight, titleLines } from "@/core/layout/tree";
@@ -563,6 +564,32 @@ describe("views", () => {
         ["sr", "tl"],
         ["sl", "tr"],
       ]).toContainEqual([e.sourceHandle, e.targetHandle]);
+    }
+  });
+
+  it("keeps every home-page label clear of boxes and other labels, also after a box is dragged", async () => {
+    const g = await layoutGraph(graphOf({ view: "home" }));
+    const byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const sides = { t: "top", r: "right", b: "bottom", l: "left" } as const;
+    const side = (h?: string) => sides[h![1] as keyof typeof sides];
+    for (const [dx, dy] of [[0, 0], [160, 40], [-60, 20], [250, 60], [0, 60]]) {
+      const rects = new Map(g.nodes.filter((n) => n.type === "box").map((n) => {
+        const p = byId.get(n.parentId!)!.position;
+        const moved = n.id === "platform:school" ? { x: dx, y: dy } : { x: 0, y: 0 };
+        return [n.id, rectOf({ x: p.x + n.position.x + moved.x, y: p.y + n.position.y + moved.y }, n.data.big)] as const;
+      }));
+      const lines = g.edges.map((e) => ({ id: e.id, label: e.label!, source: rects.get(e.source)!, target: rects.get(e.target)!, from: side(e.sourceHandle), to: side(e.targetHandle) }));
+      const spots = placeLabels(lines, { boxes: [...rects.values()], within: { left: 0, right: byId.get("group:platforms")!.width! } });
+      const labels = lines.map((l) => {
+        const { width, height } = labelSize(l.label);
+        const at = spots.get(l.id)!;
+        return { id: l.id, x: at.x - width / 2, y: at.y - height / 2, width, height };
+      });
+      for (const [i, a] of labels.entries()) {
+        expect(a.x >= 0 && a.x + a.width <= byId.get("group:platforms")!.width!, `${dx},${dy}: ${a.id} sticks out of the bands`).toBe(true);
+        for (const [id, r] of rects) expect(hits(a, r), `${dx},${dy}: ${a.id} covers ${id}`).toBe(false);
+        for (const b of labels.slice(i + 1)) expect(hits(a, b), `${dx},${dy}: ${a.id} covers ${b.id}`).toBe(false);
+      }
     }
   });
 

@@ -180,6 +180,8 @@ export interface Call {
   effect?: Effect;
   /** On a call to a group: start it and go on without waiting. Nothing comes back. */
   async?: boolean;
+  /** On a call to a feature of the same service: its process runs in-process, not through its endpoint. */
+  inProcess?: boolean;
   missing?: Missing;
   line: number;
 }

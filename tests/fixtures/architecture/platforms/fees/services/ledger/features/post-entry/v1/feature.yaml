@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: post-entry
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Post ledger entry
+summary: Appends a credit or debit to a student's fee account and returns the new balance.
+entry:
+  grpc: Ledger.PostEntry
+processes:
+  - id: check-duplicate
+    kind: validation
+    label: Check duplicate
+    does: Returns the earlier entry if this payment was already posted.
+    in: [request]
+    out: [EntryCheck]
+    calls:
+      - to: ledger-db
+        sends: SELECT entries WHERE payment_id = :payment_id
+        gets: entry | none
+  - id: append
+    kind: persistence
+    label: Append entry
+    does: Inserts the entry and updates the running balance in one transaction.
+    in: [request, EntryCheck]
+    out: [EntryAndBalance]
+    calls:
+      - to: ledger-db
+        sends: INSERT entries; UPDATE balances SET balance += :amount
+        gets: "{ entryId, balance }"
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns the entry id and the new balance.
+    in: [EntryAndBalance]
+    out: PostEntryResponse

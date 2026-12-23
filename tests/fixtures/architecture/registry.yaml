@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../schema/registry.schema.json
+apiVersion: registry/v1
+kind: registry
+clients:
+  parent-portal: v1
+  school-portal: v1
+  web: v1
+libraries:
+  shared: v2

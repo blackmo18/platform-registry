@@ -1,0 +1,35 @@
+// gRPC contract of the Ledger Service. Internal callers only.
+syntax = "proto3";
+
+package fees.ledger.v1;
+
+service Ledger {
+  // Appends one credit or debit. Idempotent by payment_id.
+  rpc PostEntry (PostEntryRequest) returns (PostEntryResponse);
+  // Streams every student's balance, for reconciliation.
+  rpc ListBalances (ListBalancesRequest) returns (stream Balance);
+}
+
+message PostEntryRequest {
+  string payment_id = 1;
+  string student_id = 2;
+  // Minor units; positive is a credit.
+  int64 amount = 3;
+  string currency = 4;
+}
+
+message PostEntryResponse {
+  string entry_id = 1;
+  int64 balance = 2;
+}
+
+message ListBalancesRequest {
+  // Balances as at the end of this day, YYYY-MM-DD.
+  string as_of = 1;
+}
+
+message Balance {
+  string student_id = 1;
+  int64 balance = 2;
+  string currency = 3;
+}

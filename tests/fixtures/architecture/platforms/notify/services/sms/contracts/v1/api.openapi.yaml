@@ -1,0 +1,52 @@
+openapi: 3.1.0
+info:
+  title: SMS receipts API
+  version: 1.0.0
+paths:
+  /webhooks/sms-receipts:
+    post:
+      operationId: smsReceipts
+      summary: The SMS gateway reports whether a text was delivered
+      x-auth: Basic auth + allow-listed gateway IPs
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [MessageSid, MessageStatus]
+              properties:
+                MessageSid:
+                  type: string
+                MessageStatus:
+                  type: string
+                  description: delivered · failed · undelivered
+                ErrorCode:
+                  type: string
+      responses:
+        "204":
+          description: Received
+        "401":
+          description: Not the gateway
+webhooks:
+  notice-delivered:
+    post:
+      summary: Tells subscribed partner systems a notice reached its recipient.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [noticeId, channel, deliveredAt]
+              properties:
+                noticeId:
+                  type: string
+                  format: uuid
+                channel:
+                  type: string
+                deliveredAt:
+                  type: string
+                  format: date-time
+      responses:
+        "200":
+          description: Subscriber received it

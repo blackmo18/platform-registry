@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: add
+version: 1.0.2
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Add school admin
+summary: Adds an admin to a school after checking the caller and the school.
+entry:
+  http: addAdmins
+processes:
+  - id: verify-caller
+    kind: integration
+    label: Verify caller
+    does: Checks the caller's token and role.
+    in: [request]
+    rules:
+      - active false → 401
+      - Needs school-data role
+    calls:
+      - to: identity/auth
+        sends: POST /introspect · { token }
+        gets: "{ active, sub, roles }"
+        effect: read
+  - id: validate-input
+    kind: validation
+    label: Validate input
+    does: Checks email format and role value.
+    in: [request]
+    out: [ValidRequest]
+    rules:
+      - email is a valid address
+      - role is owner or editor
+    calls:
+      - to: lib/shared/normalize-email
+        sends: "{ email }"
+        gets: lower-cased email | INVALID_EMAIL
+  - id: check-school
+    kind: integration
+    label: Check school
+    does: Confirms the school exists.
+    in: [ValidRequest]
+    out: [School]
+    calls:
+      - to: schools
+        sends: "GET /schools/{id} · { id: schoolId }"
+        gets: School | 404
+        effect: read
+  - id: build-admin
+    kind: transform
+    label: Build admin
+    does: Maps the request onto the admin record.
+    in: [ValidRequest, School]
+    out: [Admin]
+    map:
+      - from: path.id
+        to: admin.schoolId
+      - from: request.email
+        to: admin.email (lower-cased)
+      - from: request.fullName
+        to: admin.fullName
+      - from: request.role
+        to: admin.role
+      - from: uuid()
+        to: admin.adminId
+  - id: save-admin
+    kind: persistence
+    label: Save admin
+    does: Inserts; unique (schoolId, email) guards duplicates.
+    in: [Admin]
+    out: [SavedAdmin]
+    calls:
+      - to: admin-db
+        sends: INSERT school_admins { adminId, schoolId, email, role }
+        gets: adminId · createdAt | 409
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns 201 with the admin.
+    in: [SavedAdmin]
+    out: Admin

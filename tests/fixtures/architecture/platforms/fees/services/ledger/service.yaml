@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: ledger
+version: 1.0.0
+name: Ledger Service
+code: SVC-FEE-LED
+facing: internal
+owner: Finance team
+runtime: Go 1.23 · gRPC
+repo: github.com/example-org/fees/ledger
+provides: student fee balances over gRPC
+description: Append-only ledger of what each student owes and has paid. Only reachable over gRPC inside the network.
+uses:
+  - to: ledger-db
+    how: append / read
+features:
+  list-balances: v1
+  post-entry: v1

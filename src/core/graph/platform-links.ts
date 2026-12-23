@@ -32,7 +32,7 @@ export function platformLinks(m: Model): PlatformLinks {
       }
       const tp = platformOf(u.to);
       if (!tp || tp === s.platform) continue;
-      const svcName = m.entities[target?.kind === "feature" ? target.service : u.to]?.name ?? u.to;
+      const svcName = m.entities[target?.kind === "feature" ? target.service : target?.kind === "function" ? target.owner : u.to]?.name ?? u.to;
       const provides = target?.kind === "service" ? (target as Service).provides : undefined;
       links.crossLinks.push({ from: s.platform, to: tp, label: `${svcName}: ${provides ?? u.how ?? "uses"}` });
       add(links.uses, s.platform, `${svcName} (${m.entities[tp]?.name ?? tp})`);

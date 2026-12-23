@@ -1,0 +1,38 @@
+asyncapi: 3.0.0
+info:
+  title: SMS jobs
+  version: 1.0.0
+servers:
+  sqs:
+    host: sqs.eu-west-1.amazonaws.com
+    protocol: sqs
+channels:
+  sms-jobs:
+    address: sms-jobs
+    title: sms-jobs
+    description: Text notices routed here by the EventBridge rule channel = sms.
+    messages:
+      notice:
+        $ref: "#/components/messages/SmsNotice"
+operations:
+  takeSms:
+    action: receive
+    channel:
+      $ref: "#/channels/sms-jobs"
+components:
+  messages:
+    SmsNotice:
+      name: SmsNotice
+      payload:
+        type: object
+        required: [noticeId, to, body]
+        properties:
+          noticeId:
+            type: string
+            format: uuid
+          to:
+            type: string
+            description: E.164 phone number
+          body:
+            type: string
+            description: up to 160 characters

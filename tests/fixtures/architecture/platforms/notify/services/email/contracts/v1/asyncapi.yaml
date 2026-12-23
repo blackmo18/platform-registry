@@ -1,0 +1,47 @@
+asyncapi: 3.0.0
+info:
+  title: Email jobs
+  version: 1.0.0
+servers:
+  sqs:
+    host: sqs.eu-west-1.amazonaws.com
+    protocol: sqs
+channels:
+  email-jobs:
+    address: email-jobs
+    title: email-jobs
+    description: Email notices routed here by the EventBridge rule channel = email.
+    messages:
+      notice:
+        $ref: "#/components/messages/EmailNotice"
+    bindings:
+      sqs:
+        queue:
+          name: email-jobs
+          redrivePolicy:
+            deadLetterQueue:
+              name: notify-dlq
+            maxReceiveCount: 4
+operations:
+  takeEmail:
+    action: receive
+    channel:
+      $ref: "#/channels/email-jobs"
+components:
+  messages:
+    EmailNotice:
+      name: EmailNotice
+      payload:
+        type: object
+        required: [noticeId, to, subject, body]
+        properties:
+          noticeId:
+            type: string
+            format: uuid
+          to:
+            type: string
+            format: email
+          subject:
+            type: string
+          body:
+            type: string

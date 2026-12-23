@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: nightly-summary
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Nightly enrollment summary
+summary: Every night, totals the day's registrations per school and stores the summary.
+entry:
+  schedule:
+    cron: "0 2 * * *"
+    timezone: Europe/London
+outcome:
+  retry: { attempts: 2, backoff: 10m }
+  overlap: skip
+processes:
+  - id: load-counts
+    kind: persistence
+    label: Load counts
+    does: Reads yesterday's counts for every school.
+    out: [CountsRows]
+    calls:
+      - to: reporting-db
+        sends: SELECT * FROM counts WHERE day = :yesterday
+        gets: counts rows
+  - id: total
+    kind: transform
+    label: Total per school
+    does: Sums registrations and ranks schools.
+    in: [CountsRows]
+    out: [Summary]
+    map:
+      - from: sum(rows.registrations)
+        to: summary.total
+  - id: save-summary
+    kind: persistence
+    label: Save summary
+    does: Stores the summary for the dashboard.
+    in: [Summary]
+    out: summary row
+    calls:
+      - to: reporting-db
+        sends: INSERT summaries { day, total, bySchool }
+        gets: summary row
