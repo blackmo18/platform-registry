@@ -4,7 +4,7 @@ import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
 import { parseArm } from "./arms";
-import { emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
+import { consumedBy, emitsOf, guessEffect, isRemoteFunction, looksLike, needsEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
@@ -551,7 +551,16 @@ export function link(files: ParsedFile[]): Model {
         // Whether a call changes something in another service or outside system can't be told from the target,
         // so it is written, and the feature's Side effects can list it (review 3.2). An archived line is a record.
         const target = r.to ? entities[r.to] : undefined;
-        if (target && !c.effect && needsEffect(target) && (f.doc as { status?: string }).status !== "archived") {
+        const live = (f.doc as { status?: string }).status !== "archived";
+        // Inside one service a feature is run like a function: in-process, never through its endpoint.
+        const inProcess = target?.kind === "feature" && target.service === service;
+        if (inProcess && c.effect && live)
+          report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}" of its own service with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
+        if (r.to === service && live)
+          report({ ...at, severity: "warning", group: "Consistency", message: `Step "${st.id}" calls its own service, ${service}, as if over the network.`, hint: "Name the function (fn/<id>) or the feature it runs: inside a service, calls are in-process." });
+        // A function of another service with no steps says nothing about what it changes either.
+        const opaque = !!target && isRemoteFunction(target, service) && !(docs.get(target.address)?.doc as FunctionDoc | undefined)?.processes;
+        if (target && !c.effect && !inProcess && r.to !== service && (needsEffect(target) || opaque) && live) {
           const guess = looksLike({ sends: c.sends } as Call);
           report({
             ...at, severity: "warning", group: "Consistency",
@@ -559,7 +568,7 @@ export function link(files: ParsedFile[]): Model {
             hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${c.sends ? ` "${c.sends}" looks like ${guess}.` : ""}`,
           });
         }
-        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: c.effect, async: c.async || undefined, missing: r.missing, line: at.line };
+        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: inProcess ? undefined : c.effect, async: c.async || undefined, ...(inProcess ? { inProcess } : {}), missing: r.missing, line: at.line };
       });
       const on = st.next && !Array.isArray(st.next) && st.next !== "end" ? st.next.on : undefined;
       if (on && !callIds.has(on)) {
@@ -600,20 +609,21 @@ export function link(files: ParsedFile[]): Model {
     return { groups, steps, flow, groupSteps, check };
   };
 
-  /** What a call to a function ends up publishing: through its own steps, and the functions they call. */
+  /** What a call to a function ends up publishing: through its own steps, and the functions and own features they call. */
   const published = new Map<Address, Set<Address>>();
   function fnPublishes(fn: Address, seen = new Set<Address>()): Set<Address> {
     if (published.has(fn)) return published.get(fn)!;
     const out = new Set<Address>();
-    const e = entities[fn] as FunctionEntity;
+    const e = entities[fn] as FunctionEntity | Feature;
     if (seen.has(fn) || !e?.steps) return out;
     seen.add(fn);
+    const consumed = e.kind === "feature" ? consumedBy(e.entry, entities) : new Set<Address>();
     for (const st of e.steps)
       for (const c of st.calls) {
         const t = c.to ? entities[c.to] : undefined;
         if (!t) continue;
-        if (t.kind === "function") fnPublishes(t.address, seen).forEach((p) => out.add(p));
-        else if ((c.effect ?? guessEffect(c, st, t, new Set())) === "publish") out.add(t.address);
+        if (t.kind === "function" || c.inProcess) fnPublishes(t.address, seen).forEach((p) => out.add(p));
+        else if ((c.effect ?? guessEffect(c, st, t, consumed)) === "publish") out.add(t.address);
       }
     if (!seen.size || [...seen][0] === fn) published.set(fn, out);
     return out;
@@ -627,6 +637,10 @@ export function link(files: ParsedFile[]): Model {
     if (stableStringify(g.out.names ?? []) !== stableStringify(fn.signature.output.map((x) => x.type))) differs.push("out differs from its output");
     return { fn: fn.address, same: !differs.length, differs };
   };
+
+  // Every feature is known before any call is resolved, so a call to a feature that is linked later is found.
+  for (const f of of("feature"))
+    entities[f.address] = { address: f.address, kind: "feature", platform: platformOf(f.address)!, service: serviceOf(f.address)! } as Feature;
 
   // Service functions with a process: linked like a feature's, then checked once all are linked.
   const fnChecks: (() => void)[] = [];
@@ -659,38 +673,11 @@ export function link(files: ParsedFile[]): Model {
     });
     for (const st of fn.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: fn.address, step: st.id });
   }
-  // A function may not lead back to itself through the functions its steps call.
-  {
-    const state = new Map<Address, "open" | "done">();
-    const stack: Address[] = [];
-    const visit = (a: Address) => {
-      state.set(a, "open");
-      stack.push(a);
-      const fn = entities[a] as FunctionEntity;
-      for (const st of fn.steps)
-        for (const c of st.calls) {
-          if (!c.to || entities[c.to]?.kind !== "function") continue;
-          if (state.get(c.to) === "open") {
-            const loop = [...stack.slice(stack.indexOf(c.to)), c.to].map((x) => (entities[x] as FunctionEntity).id);
-            const at = docs.get(a)!;
-            report({ ...src(at, [...pathOfStep(at.doc as FunctionDoc, st.id), "calls", st.calls.indexOf(c), "to"]), message: `Functions call each other in a loop: ${loop.join(" → ")}.`, hint: "A function may not lead back to itself. Move the shared part into a function both call." });
-          } else if (!state.has(c.to)) visit(c.to);
-        }
-      stack.pop();
-      state.set(a, "done");
-    };
-    for (const fn of Object.values(entities)) if (fn.kind === "function" && !state.has(fn.address)) visit(fn.address);
-  }
-  // What a function publishes is worked out from its calls, so a group of a feature can be compared to it.
-  for (const fn of Object.values(entities)) if (fn.kind === "function" && fn.steps.length) fn.emits = [...fnPublishes(fn.address)];
   fnChecks.forEach((run) => run());
 
   // Features: entry point, steps and calls.
   const usedEntries = new Set<string>();
   const lineUsers = new Map<string, Status[]>(); // contract line → the status of each feature version in it
-  // Every feature is known before any call is resolved, so a call to a feature that is linked later is found.
-  for (const f of of("feature"))
-    entities[f.address] = { address: f.address, kind: "feature", platform: platformOf(f.address)!, service: serviceOf(f.address)! } as Feature;
   for (const f of of("feature")) {
     const d = f.doc as FeatureDoc;
     const service = serviceOf(f.address)!;
@@ -741,7 +728,6 @@ export function link(files: ParsedFile[]): Model {
           hint: `Undo the change, make the same change to ${expectedFile(fnAddr)} (then npm run freeze -- ${fnAddr}), or swap the group for a call to fn/${g.id}.`,
         });
     }
-    feature.emits = emitsOf(feature.steps, feature.entry, entities);
     feature.outcome = linkOutcome(d.outcome, feature, f, scope);
     entities[f.address] = feature;
     // An archived version is a record: it stays out of the service's diagrams.
@@ -749,7 +735,37 @@ export function link(files: ParsedFile[]): Model {
     for (const st of feature.steps) for (const c of st.calls) if (c.to && c.targetKind === "function") (entities[c.to] as FunctionEntity).usedBy.push({ from: f.address, step: st.id });
   }
 
-  // Service uses: declared ones, plus whatever its features call.
+  // Nothing may lead back to itself in-process: through functions, or features of the same service.
+  {
+    const state = new Map<Address, "open" | "done">();
+    const stack: Address[] = [];
+    const visit = (a: Address) => {
+      state.set(a, "open");
+      stack.push(a);
+      const e = entities[a] as FunctionEntity | Feature;
+      for (const st of e.steps)
+        for (const c of st.calls) {
+          if (!c.to || !(c.inProcess || entities[c.to]?.kind === "function")) continue;
+          if (state.get(c.to) === "open") {
+            const loop = [...stack.slice(stack.indexOf(c.to)), c.to].map((x) => entities[x] as FunctionEntity | Feature);
+            const mixed = loop.some((x) => x.kind === "feature");
+            const at = docs.get(a)!;
+            report({ ...src(at, [...pathOfStep(at.doc as FunctionDoc, st.id), "calls", st.calls.indexOf(c), "to"]), message: `${mixed ? "Features and functions" : "Functions"} call each other in a loop: ${loop.map((x) => x.id).join(" → ")}.`, hint: `A ${mixed ? "feature or function" : "function"} may not lead back to itself. Move the shared part into a function both call.` });
+          } else if (!state.has(c.to)) visit(c.to);
+        }
+      stack.pop();
+      state.set(a, "done");
+    };
+    const holders = Object.values(entities).filter((e) => e.kind === "function" || e.kind === "feature");
+    for (const e of holders) if (!state.has(e.address)) visit(e.address);
+  }
+  // Worked out once every step is linked, since a call may run a function or feature of any file.
+  for (const e of Object.values(entities)) {
+    if (e.kind === "feature") e.emits = emitsOf(e.steps, e.entry, entities);
+    if (e.kind === "function" && e.steps.length) e.emits = [...fnPublishes(e.address)];
+  }
+
+  // Service uses: declared ones, plus whatever its features and functions call.
   for (const f of of("service")) {
     const s = entities[f.address] as Service;
     const scope = { platform: s.platform, service: s.id };
@@ -760,25 +776,25 @@ export function link(files: ParsedFile[]): Model {
       s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
       if (r.to) seen.add(r.to);
     });
-    // A feature that calls a resource or another service the service does not declare: the service page
+    const holders = [...s.features, ...s.functions].map((a) => entities[a] as Feature | FunctionEntity);
+    // A feature or function that calls a resource or another service the service does not declare: the service page
     // and the home page then show a dependency nobody wrote down, with no `how`. Warn once per target.
     const undeclared = new Set<Address>();
-    for (const fa of s.features) {
-      const feature = entities[fa] as Feature;
-      for (const st of feature.steps) for (const c of st.calls) {
+    for (const holder of holders) {
+      for (const st of holder.steps) for (const c of st.calls) {
         const dep = c.to ? dependencyOf(c.to, entities) : null;
-        if (!dep || dep === s.address || seen.has(dep) || undeclared.has(dep)) continue;
+        if (!dep || dep === s.address || seen.has(dep) || seen.has(c.to!) || undeclared.has(dep)) continue;
         undeclared.add(dep);
         report({
-          severity: "warning", file: feature.source.file, line: c.line, col: 1,
+          severity: "warning", file: holder.source.file, line: c.line, col: 1,
           message: `Step "${st.id}" calls ${c.to}, but ${s.address} does not list ${dep} under uses.`,
           hint: `Add it to ${s.source.file}: uses: - { to: ${dep}, how: <what for> }`,
         });
       }
     }
-    for (const fa of s.features) {
-      for (const st of (entities[fa] as Feature).steps) for (const c of st.calls) {
-        if (!c.to || seen.has(c.to) || c.to === s.address) continue;
+    for (const holder of holders) {
+      for (const st of holder.steps) for (const c of st.calls) {
+        if (!c.to || c.inProcess || seen.has(c.to) || c.to === s.address) continue;
         seen.add(c.to);
         s.uses.push({ ref: c.ref, to: c.to, origin: "feature" });
       }
@@ -861,7 +877,11 @@ function checkVisibility(fn: FunctionEntity, callerService: Address, at: At, rep
 /** Simple cycles between services through their uses. */
 function serviceCycles(entities: Record<Address, Entity>): Address[][] {
   const services = Object.values(entities).filter((e): e is Service => e.kind === "service");
-  const next = (a: Address) => (entities[a] as Service).uses.map((u) => u.to).filter((t): t is Address => !!t && entities[t]?.kind === "service");
+  const next = (a: Address) => (entities[a] as Service).uses.flatMap((u) => {
+    // Through one of its features or functions counts too; an event does not: nobody waits for it.
+    const t = u.to && ["service", "feature", "function"].includes(entities[u.to]?.kind) ? dependencyOf(u.to, entities) : null;
+    return t && t !== a ? [t] : [];
+  });
   const cycles: Address[][] = [];
   const seen = new Set<string>();
   const visit = (a: Address, path: Address[]) => {
@@ -927,6 +947,7 @@ export function dependencyOf(to: Address, entities: Readonly<Record<Address, Ent
   if (!t) return null;
   if (t.kind === "resource" || t.kind === "service") return to;
   if (t.kind === "feature" || t.kind === "event") return serviceOf(to);
+  if (t.kind === "function" && !libraryOf(to)) return t.owner;
   return null;
 }
 

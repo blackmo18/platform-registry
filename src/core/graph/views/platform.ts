@@ -58,7 +58,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
   for (const other of Object.values(m.entities).filter((e): e is Service => e.kind === "service" && e.platform !== p.address)) {
     for (const u of other.uses) {
       const target = u.to ? m.entities[u.to] : null;
-      const into = target?.kind === "feature" ? target.service : u.to;
+      const into = target?.kind === "feature" ? target.service : target?.kind === "function" ? target.owner : u.to;
       if (!into || platformOf(into) !== p.address || m.entities[into]?.kind !== "service") continue;
       const id = put(lanes.callers, dependencyNode(m, other.address, undefined, viewer, `${m.entities[other.platform]?.name} · calls in`));
       edges.add(edge(id, nodeId.service(into), { label: u.how ?? "uses", quiet: true }));
