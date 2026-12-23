@@ -7,7 +7,7 @@ import { LABEL } from "@/core/layout/sizes";
 import { cx } from "../cx";
 import { useEdgeState } from "../state/highlight";
 
-export type FlowEdgeData = { label?: string; quiet?: boolean; variant?: Variant; arrow?: boolean; route?: Route; labelAt?: Point; flow?: boolean };
+export type FlowEdgeData = { label?: string; quiet?: boolean; variant?: Variant; arrow?: boolean; route?: Route; flow?: boolean; labelAt?: Point };
 export type FlowEdge = Edge<FlowEdgeData, "flow">;
 
 /** One edge type for every diagram. It lights or dims itself from the highlight store. */

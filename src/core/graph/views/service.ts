@@ -14,7 +14,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
   const edges = edgeSet();
   const center = nodes.add(box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), big: true, info: serviceInfo(m, s, viewer) }));
 
-  // Callers: clients and other services (directly, or through one of our features).
+  // Callers: clients and other services (directly, or through one of our features or functions).
   const callers: string[] = [];
   for (const ca of m.clients) {
     const c = m.entities[ca] as Client;
@@ -27,9 +27,10 @@ export function serviceGraph(m: Model, s: Service): Graph {
   for (const other of Object.values(m.entities).filter((e): e is Service => e.kind === "service" && e.address !== s.address)) {
     for (const u of other.uses) {
       const t = u.to ? m.entities[u.to] : null;
-      if (u.to !== s.address && !(t?.kind === "feature" && t.service === s.address)) continue;
+      const part = (t?.kind === "feature" && t.service === s.address) || (t?.kind === "function" && t.owner === s.address);
+      if (u.to !== s.address && !part) continue;
       const id = nodes.add(box(nodeId.service(other.address), { variant: other.platform === s.platform ? "service" : "external", label: other.name, sub: `${m.entities[other.platform]?.name} · calls in`, info: serviceInfo(m, other, viewer) }));
-      edges.add(edge(id, center, { label: u.how ?? (t?.kind === "feature" ? t.name : "uses") }));
+      edges.add(edge(id, center, { label: u.how ?? (part ? t!.name : "uses") }));
       callers.push(id);
     }
   }

@@ -592,6 +592,36 @@ webhooks:
 
 A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called.
 
+### Inside a service: in-process calls
+
+An entry (HTTP, gRPC, webhook, message or schedule) is only the way in from outside. Inside the service, features and functions call each other directly, never over the network:
+
+```
+feature a:  entry → fn/a → dependencies
+feature b:  entry → fn/b → feature a | fn/a
+```
+
+```yaml
+# functions/b.yaml: what feature b's entry runs
+processes:
+  - id: run-a
+    kind: processing
+    label: Run a
+    in: [Request]
+    out: [Result]
+    calls:
+      - to: fn/a                  # the function
+      # - to: <p>/<s>/a           # or the whole feature: its steps run, its endpoint is not called
+```
+
+- **To share logic, call the function.** Call the feature when you want everything it does, such as its validation.
+- A call to a feature of the same service takes no `effect:`. Like a call to a function, its line says `runs`, and what its steps publish or change is in the caller's **Side effects**.
+- Keep a function used this way `private`, unless another service calls it too.
+- `check` warns when a step calls its own service by the service's address, since that reads as a network call.
+- What a function calls counts as the service's dependency, so it belongs in `uses` like a feature's calls.
+
+A function of another service (`<p>/<s>/fn/<id>`, `internal` or `public`) can be called too, and counts as a dependency on that service. When it has no `processes:`, say what it changes with `effect:`.
+
 ## 6. Rules
 
 ### Enforced by `npm run check`
@@ -644,7 +674,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - Only service functions may have `processes:` (error).
 - A function's process gets the same flow checks as a feature's, starting from its parameters.
 - Each `signature.output` type should be put out by one of its steps (warning).
-- Functions may not call each other in a loop (error).
+- Functions, and features of the same service, may not call each other in a loop (error).
 - A function with `final:` that changed since its fingerprint (warning, at `final:`).
 - A `final` group that no longer matches the frozen function it was exported to (warning, at the group).
 - `outcome.dead-letter` must be a queue or topic.
@@ -655,8 +685,10 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A queue or topic whose `broker` disagrees with its channel's binding.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
-- A feature that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to functions and libraries don't count.
-- A call to another service, a feature or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
+- A feature or function that calls a resource, or another service (or its feature, function or event), that its service does not list under `uses`. Calls to libraries and to the service's own functions and features don't count.
+- A step that calls its own service by the service's address: inside a service, name the function or feature.
+- `effect:` on a call to a feature of the same service, which doesn't use it.
+- A call to another service, its feature, its function without `processes:`, or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
 - A platform with no services, or a library with no functions.
 - A function that is both `private` and `essential`.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
@@ -859,7 +891,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
@@ -919,7 +951,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, a feature or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group: say async: true there instead. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
@@ -1011,9 +1043,9 @@ File: `clients/<client>.yaml`
 
 ### Call effects
 
-Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Side effects: an event, queue or topic is `publish`; a database or cache is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A service, a feature and a function are none: they are not counted in Side effects. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.
+Write `effect:` on a call only to list something the guess leaves out, or to correct it. Left out, it is guessed from the target, and only two things are counted in Side effects: an event, queue or topic is `publish`; a database or cache is `write` when `sends` starts with INSERT, UPDATE, UPSERT, DELETE, SET, PUT, MERGE, REPLACE, HSET, LPUSH or INCR (or the step is `persistence` with no `sends`), otherwise `read`. A service or a feature of another service is none: it is not counted in Side effects. A function with steps, or a feature of the same service, runs in-process, so what its steps do is counted. A call to a group of the process is never counted; the group's own calls are. On a call to a group, `publish` or `write` means nothing comes back: the group's `out` is not added to what the calling step has.
 
-**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Side effects counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.
+**Line labels.** The effect is also the word on a step's line to the card it uses, shown when the line is lit. The label names more than Side effects counts: the declared `effect:` if there is one; `receive` for the channel the feature is consumed from, or the queue carrying it; otherwise the guess above. Where the guess is none, a service or feature is `read` when `sends` is a lookup (starts with GET or HEAD, or a gRPC method such as `Ledger.ListBalances` whose name starts with Get, List, Find, Search, Lookup, Read, Fetch, Check, Verify, Validate, Describe, Count or Introspect), otherwise `call`; a function, or a feature of the same service, is `runs`. A step that reaches one card with two calls draws one line with both words, such as `read · write`.
 
 | Effect | Meaning |
 |---|---|

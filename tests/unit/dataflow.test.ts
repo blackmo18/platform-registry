@@ -1,11 +1,9 @@
-import { cp } from "node:fs/promises";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ArchitectureLoader } from "@/core/model/load";
 import { featureSpec } from "@/core/graph/views/feature";
 import { briefMarkdown, featureBrief } from "@/core/context";
 import type { Feature } from "@/core/model/types";
-import { FIXTURES, loadVariant, replaceIn, SAMPLE } from "./helpers";
+import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
 const REGISTER = "platforms/student/services/student/features/register/v2/feature.yaml";
 const PAY = "platforms/fees/services/payments/features/create-payment/v1/feature.yaml";
@@ -110,7 +108,14 @@ describe("data flow", () => {
     });
 
     it("marks an async, parallel group: each step's own mode, and nothing comes back", async () => {
-      const m = await loadVariant((d) => cp(path.join(FIXTURES, "register-notify-all.yaml"), path.join(d, "platforms/student/services/student/features/register/v2/feature.yaml")));
+      // register, with its three publishes moved into a parallel group it starts without waiting.
+      const topics = "            to: student-events\n            sends: student.registered { studentId, schoolId, occurredAt }\n            gets: ack { partition, offset }\n          - async: true\n            to: notifications-topic\n            sends: \"student-changed { studentId, schoolId, change: registered }\"\n            gets: MessageId\n          - async: true\n            to: ev/registration-notice\n            sends: \"POST registration-notice { studentId, schoolId }\"\n            gets: 2xx from each subscriber\n";
+      const publish = (id: string, call: string) => `      - id: ${id}\n        kind: messaging\n        label: ${id}\n        calls:\n          - ${call}\n`;
+      const m = await loadVariant(async (d) => {
+        await replaceIn(d, REGISTER, topics, "            to: notify-all\n            sends: SavedStudent\n");
+        await replaceIn(d, REGISTER, "  - id: reject-duplicate\n", `  - id: notify-all\n    group: Notify all\n    in: [SavedStudent]\n    parallel: true\n    steps:\n${publish("notify-events", "{ to: student-events, async: true }")}${publish("notify-topic", "{ to: notifications-topic }")}${publish("notify-webhook", "{ to: ev/registration-notice, async: true }")}  - id: reject-duplicate\n`);
+      });
+      expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
       const s = featureSpec(m, m.entities["student/student/register"] as Feature);
       const l = group(s, "notify-all").ladder!;
       expect(l.parallel).toBe(true);

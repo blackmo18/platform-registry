@@ -1,7 +1,7 @@
 import type { Address } from "./address";
 import { codeText, inRepo, repoOf, type CodeRef } from "./code-ref";
 import { isDefaultLine, loadedBy } from "./versions";
-import { callVerb, consumedBy, needsEffect } from "./model/effects";
+import { callVerb, consumedBy, isRemoteFunction, needsEffect } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
 import { numbered } from "./model/types";
 
@@ -112,7 +112,7 @@ export function featureBrief(m: Model, address: Address): Brief {
     calls: st.calls.map((c) => {
       const target = c.group ? `group ${c.group}` : name(c.to, c.ref);
       const t = c.to ? m.entities[c.to] : undefined;
-      const verb = c.group || t?.kind === "function" ? "runs" : t ? callVerb(c, st, t as Entity, consumed) : "calls";
+      const verb = c.group ? "runs" : t ? callVerb(c, st, t as Entity, consumed) : "calls";
       return [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
     }),
   }));
@@ -159,7 +159,7 @@ export function featureBrief(m: Model, address: Address): Brief {
       const t = m.entities[c.to];
       if (c.gets && ALTERNATIVES.test(c.gets)) scenarios.push({ kind: "call-outcome", text: `${t?.name ?? c.ref} answers each of: ${c.gets}.`, at: st.id });
       // Something outside this service that can fail: is it said what happens then?
-      const remote = t && (t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
+      const remote = t && !c.inProcess && (isRemoteFunction(t, f.service) || t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
       if (remote && !FAILURE_WORDS.test(`${c.gets ?? ""}\n${st.rules.join("\n")}\n${st.does ?? ""}`))
         gaps.push({ kind: "unhandled-failure", text: `Step "${st.id}" calls ${t.name}, but neither the call's gets nor the step's rules say what happens when it fails or times out.`, at: `#process:${st.id}` });
     }
@@ -168,7 +168,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   // A change made in another service or outside system can't be rolled back with the feature's own data.
   for (const e of f.emits) {
     const t = m.entities[e.to] as Entity | undefined;
-    if (!t || !needsEffect(t) || e.effect === "publish") continue;
+    if (!t || !(needsEffect(t) || isRemoteFunction(t, f.service)) || e.effect === "publish") continue;
     const at = [...new Set(e.calls.map((c) => c.step))];
     scenarios.push({ kind: "remote-change", text: `It ${e.label} at ${at.join(", ")}: check that a timeout or retry of that call doesn't ${e.effect} twice there, and say whether the change is undone when a later step fails.`, at: at[0] });
   }
@@ -246,8 +246,8 @@ export function featureBrief(m: Model, address: Address): Brief {
     gaps.push({ kind: "unchecked-payload", text: `${loose.length} step(s) or group(s) write in or out as free text (${loose.join(", ")}), so check cannot tell whether each step gets what it needs. Write them as lists, e.g. in: [ValidRequest].` });
 
   const callersOf = (target: Address) => Object.values(m.entities).flatMap((e) => {
-    if (e.kind === "feature")
-      return (e as Feature).steps.flatMap((st) =>
+    if (e.kind === "feature" || e.kind === "function")
+      return e.steps.flatMap((st) =>
         st.calls.some((c) => c.to === target) ? [`${e.name} (${e.address}), step ${st.id}`]
         : st.calls.some((c) => c.to === f.service) ? [`${e.name} (${e.address}), step ${st.id}: calls the service without naming the feature, so it may not be this one`]
         : []);
@@ -256,7 +256,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   });
   const callers = callersOf(address);
   // Only calls that name this line count: a call to the service could reach any line.
-  const named = (a: Address) => Object.values(m.entities).filter((e) => e.kind === "feature" && (e as Feature).steps.some((st) => st.calls.some((c) => c.to === a))).length;
+  const named = (a: Address) => Object.values(m.entities).filter((e) => (e.kind === "feature" || e.kind === "function") && e.steps.some((st) => st.calls.some((c) => c.to === a))).length;
   const versions = (f.versions ?? []).map((v) => ({ address: v.address, version: v.version, status: v.status, sunset: v.sunset, callers: named(v.address) }));
   if (f.versions?.length > 1 && f.status === "live" && !f.sunset)
     gaps.push({ kind: "no-sunset", text: `This line is live next to ${f.versions.filter((v) => v.address !== address).map((v) => `v${v.major} (${v.status})`).join(", ")}, with no sunset date. Say when it stops, or that both lines stay.` });

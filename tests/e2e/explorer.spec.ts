@@ -149,7 +149,8 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
   // Left and down: to the right, the details box that opens on selecting would cover it.
   await page.mouse.move(initial.x - 40, initial.y + 100, { steps: 8 });
   await page.mouse.up();
-  const dragged = (await box.boundingBox())!;
+  // Dropped on another box, it first slides clear.
+  const dragged = await settled(box);
   expect(Math.abs(dragged.y - initial.y)).toBeGreaterThan(20);
 
   // Highlighting the node must keep it where it was dragged.
@@ -177,7 +178,8 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
   await page.mouse.down();
   await page.mouse.move(lit.x + lit.width / 2, lit.y + lit.height / 2 + 70, { steps: 8 });
   await page.mouse.up();
-  const draggedWhileLit = (await box.boundingBox())!;
+  // Dropped on another box, it first slides clear.
+  const draggedWhileLit = await settled(box);
   expect(Math.abs(draggedWhileLit.y - lit.y)).toBeGreaterThan(20);
   await clickEmptyCanvas(page);
   await expect(selected(page)).toHaveCount(0);

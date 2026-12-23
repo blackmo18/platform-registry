@@ -4,11 +4,13 @@ import path from "node:path";
 import { ArchitectureLoader } from "@/core/model/load";
 
 /**
- * The tests' own copy of the sample, so a change to architecture/ never breaks a test that expects a certain
- * step or version. Change it only together with the tests; loader.test.ts still checks the real folder.
+ * The architecture the tests read: a frozen copy, so editing the real `architecture/` never breaks them.
+ * Tests name its lines, steps and line numbers; change it only together with the tests that need it.
  */
 export const FIXTURES = path.resolve(__dirname, "../fixtures");
 export const SAMPLE = path.join(FIXTURES, "architecture");
+/** The real one, which only has to be clean: see architecture.test.ts. */
+export const REAL = path.resolve(__dirname, "../../architecture");
 
 /** A throwaway copy of the sample architecture, changed by `edit`, then loaded. */
 export async function loadVariant(edit: (dir: string) => Promise<void>) {

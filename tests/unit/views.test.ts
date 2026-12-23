@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { libraryOf } from "@/core/address";
 import type { Graph, NodeData } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
-import { headingRect, labelSize, placeLabels, type Curve } from "@/core/layout/labels";
+import { labelSize, placeLabels } from "@/core/layout/labels";
 import { routeLines, type Point, type Rect } from "@/core/layout/route";
 import { BOX, rectOf } from "@/core/layout/sizes";
 import { layoutFeatureTree, pillRows, SIZE, stepHeight, titleLines } from "@/core/layout/tree";
@@ -567,27 +567,29 @@ describe("views", () => {
     }
   });
 
-  it("finds every home-page label a spot off the boxes and off each other, also after a drag", async () => {
+  it("keeps every home-page label clear of boxes and other labels, also after a box is dragged", async () => {
     const g = await layoutGraph(graphOf({ view: "home" }));
     const byId = new Map(g.nodes.map((n) => [n.id, n]));
-    const boxes = g.nodes.filter((n) => n.type === "box");
-    const headings = g.nodes.filter((n) => n.type === "lane").map((n) => headingRect(n.position, n.data.label, n.data.sub));
-    for (const [dx, dy] of [[0, 0], [60, 30], [-80, 70]]) {
-      const rects = new Map(boxes.map((n) => {
-        const p = byId.get(n.parentId!)!;
-        const move = n.id === "platform:school" ? [dx, dy] : [0, 0];
-        return [n.id, rectOf({ x: n.position.x + p.position.x + move[0], y: n.position.y + p.position.y + move[1] }, n.data.big)];
+    const sides = { t: "top", r: "right", b: "bottom", l: "left" } as const;
+    const side = (h?: string) => sides[h![1] as keyof typeof sides];
+    for (const [dx, dy] of [[0, 0], [160, 40], [-60, 20], [250, 60], [0, 60]]) {
+      const rects = new Map(g.nodes.filter((n) => n.type === "box").map((n) => {
+        const p = byId.get(n.parentId!)!.position;
+        const moved = n.id === "platform:school" ? { x: dx, y: dy } : { x: 0, y: 0 };
+        return [n.id, rectOf({ x: p.x + n.position.x + moved.x, y: p.y + n.position.y + moved.y }, n.data.big)] as const;
       }));
-      const curves = g.edges.map((e): Curve => ({ source: rects.get(e.source)!, target: rects.get(e.target)!, side: e.sourceHandle === "sr" ? "right" : e.sourceHandle === "sl" ? "left" : "down", label: e.label! }));
-      const labels = placeLabels(curves, [...rects.values(), ...headings], g.bounds!).map((at, i) => {
-        const s = labelSize(curves[i].label);
-        return { x: at.x - s.width / 2, y: at.y - s.height / 2, ...s };
+      const lines = g.edges.map((e) => ({ id: e.id, label: e.label!, source: rects.get(e.source)!, target: rects.get(e.target)!, from: side(e.sourceHandle), to: side(e.targetHandle) }));
+      const spots = placeLabels(lines, { boxes: [...rects.values()], within: { left: 0, right: byId.get("group:platforms")!.width! } });
+      const labels = lines.map((l) => {
+        const { width, height } = labelSize(l.label);
+        const at = spots.get(l.id)!;
+        return { id: l.id, x: at.x - width / 2, y: at.y - height / 2, width, height };
       });
-      labels.forEach((l, i) => {
-        for (const [id, r] of rects) expect(hits(l, r), `${curves[i].label} covers ${id}`).toBe(false);
-        for (const h of headings) expect(hits(l, h), `${curves[i].label} covers a heading`).toBe(false);
-        for (const o of labels.slice(i + 1)) expect(hits(l, o), curves[i].label).toBe(false);
-      });
+      for (const [i, a] of labels.entries()) {
+        expect(a.x >= 0 && a.x + a.width <= byId.get("group:platforms")!.width!, `${dx},${dy}: ${a.id} sticks out of the bands`).toBe(true);
+        for (const [id, r] of rects) expect(hits(a, r), `${dx},${dy}: ${a.id} covers ${id}`).toBe(false);
+        for (const b of labels.slice(i + 1)) expect(hits(a, b), `${dx},${dy}: ${a.id} covers ${b.id}`).toBe(false);
+      }
     }
   });
 

@@ -17,10 +17,11 @@ import { depId } from "./shared";
  */
 /**
  * Which column a step's call sits in, by distance from the service: 1 is code inside it (its own and its
- * libraries' functions), 2 the data stores it reads and writes, 3 everything beyond it.
+ * libraries' functions, its other features), 2 the data stores it reads and writes, 3 everything beyond it.
  */
 export type Tier = 1 | 2 | 3;
-export function tierOf(t: Entity | null | undefined): Tier {
+export function tierOf(t: Entity | null | undefined, service?: string): Tier {
+  if (t?.kind === "feature" && t.service === service) return 1;
   if (t?.kind === "function") return reachOf(t) === "service" || reachOf(t) === "library" ? 1 : 3;
   if (t?.kind === "resource" && ((t as Resource).type === "database" || (t as Resource).type === "cache")) return 2;
   return 3;
@@ -179,7 +180,6 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const consumed = consumedBy(entry, m.entities);
   const verbOf = (st: Step, c: Call, t: Entity | null): string => {
     if (!t) return "call";
-    if (t.kind === "function") return "runs";
     return callVerb(c, st, t, consumed);
   };
   /** What a call gets back; for an async call, what it answers while nobody waits. */
@@ -201,7 +201,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     return {
       id,
       lane: t?.kind === "function" ? reachOf(t) : undefined,
-      tier: tierOf(t),
+      tier: tierOf(t, f.service),
       data: {
         variant: t ? variantOf(t, viewer) : "missing",
         label: t?.name ?? `Missing: ${c.ref}`,
