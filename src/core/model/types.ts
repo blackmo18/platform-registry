@@ -107,7 +107,15 @@ export interface Operation {
 }
 
 /** How a feature is started. One module per protocol in src/core/entry. */
-export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook" | "call";
+export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook" | "fn";
+
+/** The function that runs a feature, for code that calls it directly. */
+export interface EntryFn {
+  name: string;
+  visibility: "public" | "internal" | "private";
+  /** Its visibility, and which features and functions call it. */
+  rows: [string, string][];
+}
 
 /**
  * What starts a feature, in a shape every protocol shares, so views never branch on the protocol.
@@ -146,7 +154,9 @@ export interface EntryPoint {
   deprecated?: boolean;
   /** The contract line it was looked up in, e.g. "v2". */
   line?: string;
-  /** No way in from outside: only code of the same service starts it, so it has no contract line. */
+  /** Set when the feature can be called directly: `entry.fn`. */
+  fn?: EntryFn;
+  /** No endpoint: only a direct call to `fn` starts it, so it has no contract line. */
   inProcess?: true;
 }
 
@@ -183,7 +193,7 @@ export interface Call {
   effect?: Effect;
   /** On a call to a group: start it and go on without waiting. Nothing comes back. */
   async?: boolean;
-  /** On a call to a feature of the same service: its process runs in-process, not through its endpoint. */
+  /** On a call to a feature of the same service, or one whose `entry.fn` the caller may use: its process runs directly, not through its endpoint. */
   inProcess?: boolean;
   missing?: Missing;
   line: number;

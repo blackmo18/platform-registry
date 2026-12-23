@@ -23,6 +23,8 @@ export const nodeId = {
   input: "input",
   output: "output",
   apiEndpoint: "api:endpoint",
+  /** The function that runs the feature, between its endpoint and the feature. */
+  apiFn: "api:fn",
   apiErrors: "api:errors",
   apiOutcome: "api:outcome",
   apiEmits: "api:emits",

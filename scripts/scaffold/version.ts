@@ -123,7 +123,8 @@ export function entryOfText(text: string): string {
 }
 const entryLabel = (text: string) => {
   const doc = parsed(text);
-  const [proto, ref] = Object.entries((doc.entry ?? {}) as Record<string, unknown>)[0] ?? ["?", "?"];
+  const ways = Object.entries((doc.entry ?? {}) as Record<string, unknown>);
+  const [proto, ref] = ways.find(([k]) => k !== "fn") ?? ways[0] ?? ["?", "?"];
   return `${proto} ${typeof ref === "string" ? ref : JSON.stringify(ref)}${doc.contract ? ` (contract line ${doc.contract})` : ""}`;
 };
 

@@ -1,6 +1,6 @@
 import { ID_PATTERN, VERSIONED_KINDS, expectedFile, kindOf, libraryOf, scopeOf, withVersion, type Address } from "../../src/core/address";
 import { assertNew, exists, list, onListedLine } from "./listing";
-import { call } from "./entries/call";
+import { fn } from "./entries/fn";
 import { grpc } from "./entries/grpc";
 import { http, webhook } from "./entries/http";
 import { queue, topic } from "./entries/message";
@@ -32,8 +32,8 @@ export interface NewOptions {
 }
 
 /** --entry values, by the word before the colon. */
-const ENTRIES: Record<string, (detail: string | undefined, ctx: EntryContext) => EntryPlan | Promise<EntryPlan>> = { http, grpc, cron, every, queue, topic, webhook, call };
-export const ENTRY_USAGE = "http:<method>, grpc, cron[:\"<expression>\"], every:<interval>, queue[:<broker>], topic[:<broker>], webhook, call";
+const ENTRIES: Record<string, (detail: string | undefined, ctx: EntryContext) => EntryPlan | Promise<EntryPlan>> = { http, grpc, cron, every, queue, topic, webhook, fn };
+export const ENTRY_USAGE = "http:<method>, grpc, cron[:\"<expression>\"], every:<interval>, queue[:<broker>], topic[:<broker>], webhook, fn";
 
 function normalise(kind: string, a: string): Address {
   const p = a.split("/");
@@ -118,9 +118,9 @@ async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOpt
   const ctx: EntryContext = { ws, platform, service, feature, dir, contractDir: contractDirOf(ws, dir), path: o.path, from: o.from };
   const plan = await make(rest.join(":") || undefined, ctx);
   const { entry, outcome, processes } = plan;
-  // A service with several contract lines needs to be told which one the entry is in; a call entry is in none.
+  // A service with several contract lines needs to be told which one the entry is in; a feature with no endpoint is in none.
   const lines = ws.list(`${dir}/contracts`).filter((d) => /^v\d+$/.test(d));
-  const contract = lines.length > 1 && !("call" in entry) ? { contract: ctx.contractDir.split("/").pop() } : {};
+  const contract = lines.length > 1 && !("fn" in entry) ? { contract: ctx.contractDir.split("/").pop() } : {};
   createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }), o.draft);
 }
 

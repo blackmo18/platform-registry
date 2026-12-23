@@ -32,6 +32,7 @@ const ENTRY_TEMPLATE =
   "entry:\n" +
   "  http: TODO-operationId   # an operationId in the service's contracts/v<n>/api.openapi.yaml, or one of:\n" +
   Object.values(ENTRY_KINDS).filter((k) => k.protocol !== "http").map((k) => `  # ${k.example}\n`).join("") +
+  "  # fn: { name, visibility } may also sit next to any of these, for code that calls the feature directly\n" +
   "# For a one-way entry (message, schedule, webhook), say how it is answered:\n" +
   "# outcome:\n" +
   "#   ack: after <step-or-group-id> # or on-receive, on-success\n" +

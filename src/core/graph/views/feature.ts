@@ -89,13 +89,13 @@ export interface Branch {
   kids: Kid[];
 }
 
-/** A box under a branch, with the boxes that hang off it: an endpoint's request, response and errors. */
+/** A box under a branch, with the boxes that hang off it: a function's endpoint, an endpoint's request, response and errors. */
 export interface Kid {
   id: string;
   data: NodeData;
   /** Function cards are boxed by the level that may use them. */
   lane?: Reach;
-  kids?: { id: string; data: NodeData }[];
+  kids?: Omit<Kid, "lane">[];
 }
 
 const branch = (label: string, count: number, left: boolean, title: string): NodeData => ({ variant: "branch", label, branch: true, count, left, info: { variant: "branch", title, description: "Click the box to highlight what it connects. Use the round button to fold or unfold it." } });
@@ -111,7 +111,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     ? { variant: "missing", label: entry.label, sub: entry.missing.expectedFile, missing: true, info: missingInfo(entry.missing) }
     : {
         variant: entryVariant(entry), label: entry.label, sub: [entry.badge, ...entry.rows.filter(([k]) => k === "Auth" || k === "Streaming" || k === "Runs").map(([, v]) => v)].join(" · "),
-        info: { variant: entryVariant(entry), tag: entry.badge, title: `Entry · ${entry.badge}`, source: entrySrc, rows: entry.rows, action: entry.reference,
+        info: { variant: entryVariant(entry), tag: entry.badge, title: `Entry · ${entry.badge}`, source: entrySrc, rows: entry.inProcess ? entry.fn?.rows : entry.rows, action: entry.reference,
           table: entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
       };
 
@@ -145,7 +145,14 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     f.emits.length ? { id: nodeId.apiEmits, data: emitsBox() } : null,
     entry.errors.length ? { id: nodeId.apiErrors, data: errorsBox() } : null,
   ].filter((k) => k !== null);
-  left.push({ id: nodeId.api, data: branch("Entry", 1 + contract.length, true, "Entry"), kids: [{ id: nodeId.apiEndpoint, data: entryBox, kids: contract }] });
+  // endpoint → function → feature. With no endpoint the entry box is the function already.
+  const endpoint: Kid = { id: nodeId.apiEndpoint, data: entryBox, kids: contract };
+  const fn = entry.inProcess ? undefined : entry.fn;
+  const fnBox = (x: NonNullable<typeof fn>): NodeData => ({
+    variant: "function", label: `${x.name}()`, sub: x.visibility,
+    info: { variant: "function", title: x.name, source: sourceOf(f), rows: x.rows, description: "Runs this feature. The endpoint calls it, and so can the code it is visible to, without going over the network." },
+  });
+  left.push({ id: nodeId.api, data: branch("Entry", 1 + (fn ? 1 : 0) + contract.length, true, "Entry"), kids: [fn ? { id: nodeId.apiFn, data: fnBox(fn), kids: [endpoint] } : endpoint] });
 
   // Dependencies: every distinct target, resolved or missing.
   const deps = new Map<string, Kid>();
@@ -172,7 +179,8 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const focus: Record<string, string[]> = {};
   // The contract side always lights down to the feature. The Entry branch and its endpoint light every
   // contract box; one contract box lights only its own path.
-  const entryPath = [nodeId.feature(lineKey(f)), nodeId.api, nodeId.apiEndpoint];
+  const entryPath = [nodeId.feature(lineKey(f)), nodeId.api, ...(fn ? [nodeId.apiFn] : []), nodeId.apiEndpoint];
+  if (fn) focus[nodeId.apiFn] = [...entryPath, ...contract.map((k) => k.id)];
   focus[nodeId.api] = focus[nodeId.apiEndpoint] = [...entryPath, ...contract.map((k) => k.id)];
   for (const k of contract) focus[k.id] = [...entryPath, k.id];
   const spine = [nodeId.feature(lineKey(f)), nodeId.group("process"), nodeId.group("deps")];

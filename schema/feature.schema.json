@@ -126,10 +126,25 @@
           "additionalProperties": false,
           "description": "Another system pushes to one of our endpoints"
         },
-        "call": {
+        "fn": {
           "type": "object",
           "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z_$][\\w$.]*$",
+              "description": "The function's name in code"
+            },
+            "visibility": {
+              "type": "string",
+              "enum": [
+                "public",
+                "internal",
+                "private"
+              ],
+              "description": "Who may call it directly: public anyone; internal its platform; private its own service. The endpoint, if any, is not affected"
+            },
             "input": {
+              "description": "What the caller passes. Only without an endpoint: with one, the contract says it",
               "type": "array",
               "items": {
                 "type": "object",
@@ -155,10 +170,10 @@
                 ],
                 "additionalProperties": false,
                 "description": "{ name, type, description? }"
-              },
-              "description": "What the caller passes"
+              }
             },
             "output": {
+              "description": "What the caller gets back. Only without an endpoint",
               "type": "array",
               "items": {
                 "type": "object",
@@ -184,11 +199,10 @@
                 ],
                 "additionalProperties": false,
                 "description": "{ name, type, description? }"
-              },
-              "description": "What the caller gets back"
+              }
             },
             "throws": {
-              "description": "Error codes the caller can get",
+              "description": "Error codes the caller can get. Only without an endpoint",
               "type": "array",
               "items": {
                 "type": "string",
@@ -197,15 +211,15 @@
             }
           },
           "required": [
-            "input",
-            "output"
+            "name",
+            "visibility"
           ],
           "additionalProperties": false,
-          "description": "Started by a call from a feature or function of its own service, with no endpoint. It has no contract file, so what goes in and out is written here"
+          "description": "The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint"
         }
       },
       "additionalProperties": false,
-      "description": "How the feature is started: exactly one of http, grpc, message, schedule, webhook, or call for a feature with no endpoint"
+      "description": "How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code calls directly. fn alone is a feature with no endpoint"
     },
     "outcome": {
       "type": "object",

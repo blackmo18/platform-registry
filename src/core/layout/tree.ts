@@ -2,7 +2,7 @@ import { edge } from "../graph/build";
 import { nodeId } from "../graph/ids";
 import { REACH_GROUP, REACH_ORDER } from "../graph/info";
 import type { Graph, GraphEdge, GraphNode, NodeData, Reach } from "../graph/types";
-import type { FeatureSpec, Target } from "../graph/views/feature";
+import type { FeatureSpec, Kid, Target } from "../graph/views/feature";
 
 /** Sizes shared with the node styles in src/ui/canvas/canvas.css. */
 /** `cardH` is the height a card with a title and one line under it is really drawn at: stack by this. */
@@ -339,6 +339,19 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
   /** Dependency cards that sit in a level box, and that box. */
   const leftBoxOf = new Map<string, string>();
   let y = 0;
+  // A box with boxes of its own (a function and its endpoint, an endpoint and its request, response, errors):
+  // they stack in a further column, and the box sits level with their middle.
+  const hang = (k: Omit<Kid, "lane">, x: number) => {
+    const top = y;
+    for (const g of k.kids ?? []) {
+      edges.push(branchEdge(k.id, g.id, true));
+      hang(g, x === kidsX ? grandX : x - GAP - SIZE.box);
+    }
+    const h = heightOf(k.data);
+    const ky = k.kids?.length ? Math.max(top, (top + y - SIZE.row) / 2 - h / 2) : y;
+    left.push(at(k.id, { ...k.data, left: true }, x, ky));
+    y = Math.max(y, ky + h + SIZE.row);
+  };
   for (const b of spec.left) {
     const open = !closed.has(b.id);
     const y0 = y;
@@ -362,23 +375,7 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
           y += height + SIZE.row;
           continue;
         }
-        if (!k.kids?.length) {
-          left.push(at(k.id, { ...k.data, left: true }, kidsX, y));
-          y += heightOf(k.data) + SIZE.row;
-          continue;
-        }
-        // A box with boxes of its own (an endpoint and its request, response, errors): they stack in a
-        // further column, and the box sits level with their middle.
-        const top = y;
-        for (const g of k.kids) {
-          left.push(at(g.id, { ...g.data, left: true }, grandX, y));
-          edges.push(branchEdge(k.id, g.id, true));
-          y += heightOf(g.data) + SIZE.row;
-        }
-        const h = heightOf(k.data);
-        const ky = Math.max(top, (top + y - SIZE.row) / 2 - h / 2);
-        left.push(at(k.id, { ...k.data, left: true }, kidsX, ky));
-        y = Math.max(y, ky + h + SIZE.row);
+        hang(k, kidsX);
       }
     else y += 60;
     left.push(at(b.id, { ...b.data, open, count: b.kids.length }, X.leftBranch, (y0 + y - SIZE.row) / 2 - 26));

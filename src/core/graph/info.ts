@@ -106,7 +106,7 @@ export function featureInfo(m: Model, f: Feature): Info {
   const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
     variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f), ...codeInfo(m, f.address, f.code), draft: f.status === "draft" || undefined,
-    rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs" || k === "Called by"), ["Service", m.entities[f.service]?.name ?? f.service],
+    rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ...(f.entry.fn ? [...(f.entry.inProcess ? [] : [["Function", `${f.entry.fn.name}()`] as [string, string]]), ...f.entry.fn.rows] : []), ["Service", m.entities[f.service]?.name ?? f.service],
       ...lineRows(f), ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
       ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
     action: { label: "Open feature tree", href: urlOf(f.address) },
@@ -152,12 +152,12 @@ export function eventInfo(ev: EventEntity): Info {
   };
 }
 
-/** "HTTP · POST /students", "gRPC · rpc SchoolLookup.GetSchool", "Kafka · consume student.registered". */
-export const entryLine = (e: EntryPoint) => (e.missing ? e.label : `${e.badge} · ${e.label}`);
+/** "HTTP · POST /students · registerStudent()", "gRPC · rpc SchoolLookup.GetSchool", "Kafka · consume student.registered". */
+export const entryLine = (e: EntryPoint) => (e.missing ? e.label : `${e.badge} · ${e.label}${e.fn && !e.inProcess ? ` · ${e.fn.name}()` : ""}`);
 
 /** The colour/icon variant of an entry box. */
 export const entryVariant = (e: EntryPoint): Variant =>
-  e.missing ? "missing" : ({ http: "endpoint", grpc: "grpc", message: "event", schedule: "schedule", webhook: "webhook", call: "function" } as const)[e.protocol];
+  e.missing ? "missing" : ({ http: "endpoint", grpc: "grpc", message: "event", schedule: "schedule", webhook: "webhook", fn: "function" } as const)[e.protocol];
 
 export function clientInfo(m: Model, c: Client): Info {
   return { variant: "client", title: c.name, description: c.detail, source: sourceOf(c), rows: [...lineRows(c), ["Uses", names(m, c.uses.map((u) => u.to))]] };
