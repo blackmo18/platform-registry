@@ -487,6 +487,8 @@ export function link(files: ParsedFile[]): Model {
    * A process: steps in order, alone or in groups, with their calls, links and payloads. The body of a
    * feature or of a service function; `what` names the holder in messages.
    */
+  /** Direct calls that list the inputs they pass, checked once every feature has its entry. */
+  const passed: { to: Address; names: string[]; step: string; at: (i: number) => { file: string; line: number; col: number } }[] = [];
   const linkProcess = (f: EntityFile, processes: NonNullable<FunctionDoc["processes"]>, service: Address, scope: RefScope, what = "feature") => {
     // `processes` lists steps, alone or in named groups. Flatten them, remembering where each one is in the file.
     const paths = new Map<string, (string | number)[]>();
@@ -554,15 +556,20 @@ export function link(files: ParsedFile[]): Model {
       const callIds = new Set<string>();
       const calls = (st.calls ?? []).map((c, j): Call => {
         const at = src(f, [...path, "calls", j, "to"]);
+        const sends = Array.isArray(c.sends) ? c.sends.join(", ") : c.sends;
         const id = c.id ?? c.to.split("/").pop()!;
         if (callIds.has(id)) report({ ...src(f, [...path, "calls", j]), message: `Call id "${id}" is used twice in step "${st.id}".`, hint: "Give one of them an explicit `id`." });
         callIds.add(id);
+        const notInputs = (what: string) => {
+          if (Array.isArray(c.sends)) report({ ...src(f, [...path, "calls", j, "sends"]), message: `Step "${st.id}" lists what it sends to ${what}, but a list names the inputs of a feature that is run directly.`, hint: `Write it as text: sends: "${sends}".` });
+        };
         // A group of this process is called like a function: it runs, then the step goes on.
         if (groupIds.has(c.to)) {
+          notInputs(`group "${c.to}"`);
           // Sync waits for the group's out; async starts it and goes on, so nothing comes back.
           if (c.async && c.gets) report({ ...src(f, [...path, "calls", j, "gets"]), message: `Step "${st.id}" starts group "${c.to}" with async: true, so nothing comes back, but the call says gets: "${c.gets}".`, hint: "Remove gets:, or drop async: true to wait for the group's out." });
           if (c.effect) report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls group "${c.to}" with effect: ${c.effect}, which a call to a group doesn't use.`, hint: "Remove effect:. To start the group without waiting for it, write async: true." });
-          return { id, ref: c.to, to: null, group: c.to, sends: c.sends, gets: c.gets, async: c.async || undefined, line: at.line };
+          return { id, ref: c.to, to: null, group: c.to, sends, gets: c.gets, async: c.async || undefined, line: at.line };
         }
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
@@ -574,6 +581,8 @@ export function link(files: ParsedFile[]): Model {
         const live = (f.doc as { status?: string }).status !== "archived";
         // Inside one service, or through its fn, a feature is run like a function: never through its endpoint.
         const inProcess = !!r.to && r.targetKind === "feature" && runsDirectly(r.to, service);
+        if (inProcess && Array.isArray(c.sends) && live) passed.push({ to: r.to!, names: c.sends, step: st.id, at: (i) => src(f, [...path, "calls", j, "sends", i]) });
+        else if (r.to && !inProcess) notInputs(target && "name" in target ? target.name : r.to);
         if (inProcess && c.effect && live)
           report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}"${serviceOf(r.to!) === service ? " of its own service" : " directly"} with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
         if (r.to === service && live)
@@ -581,14 +590,14 @@ export function link(files: ParsedFile[]): Model {
         // A function of another service with no steps says nothing about what it changes either.
         const opaque = !!target && isRemoteFunction(target, service) && !(docs.get(target.address)?.doc as FunctionDoc | undefined)?.processes;
         if (target && !c.effect && !inProcess && r.to !== service && (needsEffect(target) || opaque) && live) {
-          const guess = looksLike({ sends: c.sends } as Call);
+          const guess = looksLike({ sends } as Call);
           report({
             ...at, severity: "warning", group: "Consistency",
             message: `Step "${st.id}" calls ${"name" in target ? target.name : r.to} without saying what it does there, so Side effects can't tell whether it changes anything.`,
-            hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${c.sends ? ` "${c.sends}" looks like ${guess}.` : ""}`,
+            hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${sends ? ` "${sends}" looks like ${guess}.` : ""}`,
           });
         }
-        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends: c.sends, gets: c.gets, effect: inProcess ? undefined : c.effect, async: c.async || undefined, ...(inProcess ? { inProcess } : {}), missing: r.missing, line: at.line };
+        return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends, gets: c.gets, effect: inProcess ? undefined : c.effect, async: c.async || undefined, ...(inProcess ? { inProcess } : {}), missing: r.missing, line: at.line };
       });
       const on = st.next && !Array.isArray(st.next) && st.next !== "end" ? st.next.on : undefined;
       if (on && !callIds.has(on)) {
@@ -847,6 +856,16 @@ export function link(files: ParsedFile[]): Model {
   for (const e of Object.values(entities))
     if (e.kind === "feature" || e.kind === "function")
       for (const st of e.steps) for (const c of st.calls) if (c.to && c.inProcess) callers.set(c.to, (callers.get(c.to) ?? new Set()).add(e.name));
+  for (const p of passed) {
+    const { name, entry } = entities[p.to] as Feature;
+    if (entry.missing) continue; // reported where the entry is written
+    const inputs = entry.input.map((x) => x.name);
+    p.names.forEach((n, i) => {
+      if (inputs.includes(n)) return;
+      const guess = closest(n, inputs);
+      report({ ...p.at(i), message: `Step "${p.step}" sends "${n}" to ${name}, which ${inputs.length ? "has no such input" : "takes no input"}.`, hint: guess ? `Did you mean "${guess}"?` : inputs.length ? `Its inputs are: ${inputs.join(", ")}.` : "Remove sends:." });
+    });
+  }
   for (const fa of Object.values(entities).filter((e): e is Feature => e.kind === "feature")) {
     fa.entry.fn?.rows.push(["Called by", [...(callers.get(fa.address) ?? [])].join(", ") || "nothing yet"]);
     const complete = ENTRY_KINDS[fa.entry.protocol].complete;

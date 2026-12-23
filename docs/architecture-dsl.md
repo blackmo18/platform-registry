@@ -208,7 +208,7 @@ processes:
         gets: paymentId
 ```
 
-Inputs, outputs and error codes are never written in the feature. They come from the contract `entry` names, so you change them in the contract. The one exception is a feature whose entry is only `fn`: it has no contract.
+Inputs, outputs and error codes are never written in the feature. They come from the contract `entry` names, so you change them in the contract. That covers the function in `fn` too. The one exception is a feature whose entry is only `fn`: it has no contract, so it writes them itself.
 
 #### Entry: how a feature starts
 
@@ -626,7 +626,35 @@ entry:
     throws: [STUDENT_NOT_FOUND]        # optional
 ```
 
-A step calls the feature by its address, as always: `calls: [{ to: student/student/find-student, sends: StudentId, gets: Student }]`.
+**The contract is the function's input.** The function belongs to the entry, so it takes and returns what the entry says. There is one place to change it, and nothing to keep in step:
+
+| Entry | The function's input and output |
+|---|---|
+| an endpoint, with `fn` | the contract. `input`, `output` or `throws` under `fn` is an error |
+| `fn` only | `input` and `output` under `fn` |
+| `schedule`, with `fn` | no input: a clock sends nothing |
+
+When the code reshapes the request, that is a step, not another input:
+
+```yaml
+processes:
+  - id: build-query
+    kind: transform
+    label: Build query
+    in: [request]             # the contract's input
+    out: [StudentQuery]
+```
+
+When other code needs to pass something else, put the logic in a feature with only `fn` and call it from the one with the endpoint.
+
+A step calls the feature by its address, as always. List the inputs it passes, and `check` compares them with the contract, or with the `input` of a feature that has only `fn`:
+
+```yaml
+calls:
+  - to: student/student/find-student
+    sends: [id]               # text, such as "StudentId", is allowed too, but not checked
+    gets: Student
+```
 
 | `visibility` | Who may call it directly |
 |---|---|
@@ -713,8 +741,9 @@ Errors stop the build. Warnings are listed but do not stop it.
 - No loops: a step or group may not lead back to itself, directly or through others (error). It is reported once, at the link that goes back, as `a → b → a`. Describe a retry in a step's `rules` or in `outcome:` instead.
 
 **Entries and contracts**
-- `entry` has exactly one key. The operationId, rpc or channel must exist, and a mistyped name gets a "did you mean".
+- `entry` has exactly one of `http`, `grpc`, `message`, `schedule` and `webhook`, with or without `fn`, or `fn` alone (error). `input`, `output` or `throws` under `fn` next to one of them is an error: the contract says it. The operationId, rpc or channel must exist, and a mistyped name gets a "did you mean".
 - A schedule has exactly one of `cron` or `every`. The cron and time zone must be valid.
+- `sends:` written as a list on a direct call to a feature: each name must be one of its inputs, with a "did you mean" (error). A list on any other call is an error. A required input left out is not noticed.
 - Contracts must parse and be valid OpenAPI, proto3 or AsyncAPI 3. AsyncAPI `$ref`s may not leave the file.
 - Outbound webhook names are kebab-case and may not clash with a channel id.
 - `outcome.ack: after <id>` must name a step or a group of the feature.
@@ -935,8 +964,8 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].in` |  | string or string[] |  | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].out` |  | string or string[] |  | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
 | `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
 | `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
@@ -948,7 +977,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls` |  | object[] |  | Everything the step calls |
 | `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
-| `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
+| `processes[].calls[].sends` |  | string or string[] |  | What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
@@ -956,7 +985,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].in` |  | string or string[] |  | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
@@ -995,8 +1024,8 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].kind` | yes | one of | `validation`, `transform`, `processing`, `integration`, `persistence`, `messaging`, `response` | Sets the step's colour and icon |
 | `processes[].label` | yes | string |  | Short verb phrase, e.g. Check school |
 | `processes[].does` |  | string |  | One sentence on what happens |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
-| `processes[].out` |  | object | one of 2 shapes, listed below | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].in` |  | string or string[] |  | What the step receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].out` |  | string or string[] |  | What the step hands on: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].next` |  | object | one of 3 shapes, listed below | Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself |
 | `processes[].next` |  | object |  | **A branch, like Kotlin's when**, with these keys: |
 | `processes[].next.on` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | The id of a call of this step whose answer the arms match, e.g. on: lookup with arms 1 row -> …, 0 rows -> … |
@@ -1008,7 +1037,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls` |  | object[] |  | Everything the step calls |
 | `processes[].calls[].id` |  | string | matches `^[a-z0-9]+(?:-[a-z0-9]+)*$` | Defaults to the last segment of `to` |
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
-| `processes[].calls[].sends` |  | string |  | What goes out: a query, request or message, in a line |
+| `processes[].calls[].sends` |  | string or string[] |  | What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
@@ -1016,7 +1045,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
 | `processes[].description` |  | string |  | Shown on the box, under its title |
-| `processes[].in` |  | object | one of 2 shapes, listed below | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
+| `processes[].in` |  | string or string[] |  | What the group receives: a list of payload names such as [ValidRequest, School], checked against the flow. Text is not checked and gets a warning, except as the reply of a last step |
 | `processes[].out` |  | object |  | What the group returns, and where each result comes from: { Name: <id of the step in this group that puts it out> }, or { Name: in } for one of the group's own in passed through unchanged |
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
