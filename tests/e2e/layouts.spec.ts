@@ -236,7 +236,7 @@ test("the layout panel keeps the state and every button on one row", async ({ pa
   expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
 });
 
-test("a box dropped on another slides clear of it, and is kept there", async ({ page }) => {
+test("a box dropped on another pushes it clear, and both are kept there", async ({ page }) => {
   await page.goto("/");
   await drag(page, "platform:school", 160, 40);
   await expect.poll(() => stored(page, "home")).not.toBeNull();
