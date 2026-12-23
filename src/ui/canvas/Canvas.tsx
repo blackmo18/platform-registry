@@ -2,9 +2,12 @@
 import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
 
 type Padding = NonNullable<FitViewOptions["padding"]>;
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
+import { placeLabels, type Side } from "@/core/layout/labels";
 import type { Pins } from "@/core/layout/pins";
+import type { Point, Rect } from "@/core/layout/route";
+import { BOX } from "@/core/layout/sizes";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -68,7 +71,7 @@ const toNode = (n: GraphNode, className = ""): FlowNode => {
     : { id: n.id, type: "box", position: n.position, data: n.data, zIndex: 10, ...inside, ...(n.height ? { style: { height: n.height, ...(n.data.titleLines ? { "--title-lines": n.data.titleLines } : {}) } as CSSProperties, className: `${className} fixed`.trim() } : { className }) };
 };
 
-function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null): FlowEdge[] {
+function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null, labelAt: ReadonlyMap<string, Point> | null): FlowEdge[] {
   const down = g.direction === "DOWN";
   return g.edges.map((e) => ({
     id: e.id,
@@ -79,8 +82,33 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
     type: "flow",
     animated: e.animated,
     zIndex: lit?.has(e.id) ? 1000 : 5,
-    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow },
+    data: { label: e.label, quiet: g.routed ? !showLabels : e.quiet, variant: e.variant, arrow: e.arrow, route: e.route, flow: e.flow, labelAt: labelAt?.get(e.id) },
   }));
+}
+
+const SIDES: Record<string, Side> = { t: "top", r: "right", b: "bottom", l: "left" };
+/** A lane's heading, which labels keep off when they can. */
+const LANE_TITLE = { x: 14, y: 12, width: 340, height: 46 };
+
+/** Routed graphs only: where each line's label sits, clear of the boxes where they are now. */
+function labelSpots(g: Graph, nodes: FlowNode[]): Map<string, Point> {
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const rects = new Map<string, Rect>();
+  const titles: Rect[] = [];
+  for (const n of nodes) {
+    const p = (n.parentId && at.get(n.parentId)?.position) || { x: 0, y: 0 };
+    const place = { x: p.x + n.position.x, y: p.y + n.position.y };
+    if (n.type === "lane") titles.push({ ...LANE_TITLE, x: place.x + LANE_TITLE.x, y: place.y + LANE_TITLE.y });
+    else rects.set(n.id, { ...place, width: n.measured?.width ?? BOX.w, height: n.measured?.height ?? BOX.h });
+  }
+  const lines = g.edges.flatMap((e) => {
+    const source = rects.get(e.source);
+    const target = rects.get(e.target);
+    return e.label && source && target ? [{ id: e.id, label: e.label, source, target, from: SIDES[e.sourceHandle?.[1] ?? "b"], to: SIDES[e.targetHandle?.[1] ?? "t"] }] : [];
+  });
+  const lanes = nodes.filter((n) => n.type === "lane");
+  const within = lanes.length ? { left: Math.min(...lanes.map((n) => n.position.x)), right: Math.max(...lanes.map((n) => n.position.x + sizeOf(n).w)) } : undefined;
+  return placeLabels(lines, { boxes: [...rects.values()], titles, within });
 }
 
 /**
@@ -90,7 +118,9 @@ function toEdges(g: Graph, showLabels: boolean, lit: ReadonlySet<string> | null)
 export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
-  const edges = toEdges(graph, showLabels, lit);
+  // Worked out while drawing, from where the boxes are: nothing is stored, also during a drag.
+  const labelAt = useMemo(() => (graph.routed && (showLabels || lit) ? labelSpots(graph, nodes) : null), [graph, nodes, showLabels, lit]);
+  const edges = toEdges(graph, showLabels, lit, labelAt);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
   const shown = useRef({ graph, resetNonce });
   const wrapper = useRef<HTMLDivElement>(null);

@@ -2,21 +2,22 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
 import type { CSSProperties } from "react";
 import { KINDS, type Variant } from "@/core/kinds";
-import { orthogonalPath, type Route } from "@/core/layout/route";
+import { orthogonalPath, type Point, type Route } from "@/core/layout/route";
 import { LABEL } from "@/core/layout/sizes";
 import { cx } from "../cx";
 import { useEdgeState } from "../state/highlight";
 
-export type FlowEdgeData = { label?: string; quiet?: boolean; variant?: Variant; arrow?: boolean; route?: Route; flow?: boolean };
+export type FlowEdgeData = { label?: string; quiet?: boolean; variant?: Variant; arrow?: boolean; route?: Route; flow?: boolean; labelAt?: Point };
 export type FlowEdge = Edge<FlowEdgeData, "flow">;
 
 /** One edge type for every diagram. It lights or dims itself from the highlight store. */
 export function Flow({ id, data, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition }: EdgeProps<FlowEdge>) {
   const state = useEdgeState(id);
   const route = data?.route;
-  const [path, labelX, labelY] = route
+  const [path, midX, midY] = route
     ? [orthogonalPath({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, route.points), route.label.x, route.label.y]
     : getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const { x: labelX, y: labelY } = data?.labelAt ?? { x: midX, y: midY };
   const colored = !!data?.variant;
   const style = (colored ? { "--e": `var(${KINDS[data!.variant!].color})` } : undefined) as CSSProperties | undefined;
   const markerEnd = data?.arrow === false

@@ -32,7 +32,7 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 - Dragging a box updates the bezier curves automatically.
 - Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
 
-Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
+Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `src/core/layout/labels.ts` (where labels sit, clear of boxes and each other; it never moves a box or a line), `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
 
 ## Feature entries: one module per protocol
 
