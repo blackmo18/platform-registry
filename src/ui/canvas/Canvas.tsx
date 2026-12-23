@@ -4,10 +4,11 @@ import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, t
 type Padding = NonNullable<FitViewOptions["padding"]>;
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Graph, GraphNode, NodeData } from "@/core/graph/types";
+import { freeSpot } from "@/core/layout/collide";
 import { placeLabels, type Side } from "@/core/layout/labels";
 import type { Pins } from "@/core/layout/pins";
 import type { Point, Rect } from "@/core/layout/route";
-import { BOX } from "@/core/layout/sizes";
+import { BOX, LANE_PADDING } from "@/core/layout/sizes";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -62,6 +63,20 @@ function samePlaces(current: FlowNode[], graph: Graph) {
     const { w, h } = sizeOf(n);
     return Math.abs(w - (g.width ?? w)) <= 1 && Math.abs(h - (g.height ?? h)) <= 1;
   });
+}
+
+/**
+ * A dropped box that covers one beside it (same lane, or the top level) slides to the nearest free place in its
+ * lane; with none, it goes back to where the drag began. Returns null when it can stay where it is.
+ */
+function clearOf(node: FlowNode, nodes: FlowNode[], began: Point | null): Point | null {
+  const rect = (n: FlowNode): Rect => ({ ...n.position, width: sizeOf(n).w || BOX.w, height: sizeOf(n).h || BOX.h });
+  const siblings = nodes.filter((n) => n.id !== node.id && n.parentId === node.parentId).map(rect);
+  const lane = node.parentId ? nodes.find((n) => n.id === node.parentId) : undefined;
+  const pad = lane?.parentId ? LANE_PADDING.nested : LANE_PADDING.lane;
+  const area = lane && { x: pad.side, y: pad.top, width: sizeOf(lane).w - pad.side * 2, height: sizeOf(lane).h - pad.top - pad.side };
+  const spot = freeSpot(rect(node), siblings, area) ?? began;
+  return !spot || (spot.x === node.position.x && spot.y === node.position.y) ? null : spot;
 }
 
 const toNode = (n: GraphNode, className = ""): FlowNode => {
@@ -125,6 +140,21 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
   const shown = useRef({ graph, resetNonce });
   const wrapper = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
+  const began = useRef<Point | null>(null);
+  const glide = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(glide.current), []);
+
+  const drop = (dropped: FlowNode) => {
+    const now = rf.current?.getNodes() ?? [];
+    const spot = clearOf(now.find((n) => n.id === dropped.id) ?? dropped, now, began.current);
+    if (!spot) return onMoved?.(snapshotOf(now));
+    const cleared = now.map((n) => (n.id === dropped.id ? { ...n, position: spot } : n));
+    setMoving(true);
+    clearTimeout(glide.current);
+    glide.current = setTimeout(() => setMoving(false), 420);
+    setNodes(cleared);
+    onMoved?.(snapshotOf(cleared));
+  };
 
   useEffect(() => {
     const before = shown.current;
@@ -173,7 +203,10 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
           const g = graph.nodes.find((x) => x.id === n.id);
           if (g && (g.type !== "lane" || g.data.selectable)) onNode(g, !!(event.target as Element).closest(".cnt"));
         }}
-        onNodeDragStop={() => onMoved?.(snapshotOf(rf.current?.getNodes() ?? []))}
+        onNodeDragStart={(_, n) => {
+          began.current = { ...n.position };
+        }}
+        onNodeDragStop={(_, n) => drop(n)}
         onPaneClick={onPane}
         proOptions={{ hideAttribution: false }}
       >
