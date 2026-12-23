@@ -14,7 +14,7 @@ import { Checkout, hasCtags } from "../../scripts/code/checkout";
 
 import { run } from "../../scripts/code/run";
 import { unbuilt } from "../../scripts/code/ship";
-import { checkLink } from "../../scripts/code/verify";
+import { checkLink, verify } from "../../scripts/code/verify";
 import { exportGroup } from "../../scripts/scaffold/export";
 import { version } from "../../scripts/scaffold/version";
 import { FIXTURES, loadVariant, replaceIn, SAMPLE } from "./helpers";
@@ -324,4 +324,13 @@ describe("in a checkout", () => {
       expect((await call(["where", "student/student/find#pick-lookup"])).text).toContain("(planned)");
     });
   });
+});
+
+it("the sample service in examples/ has the code of every link, and of every step of register and find", async () => {
+  const { model } = await new ArchitectureLoader(path.resolve(__dirname, "../../architecture")).load();
+  const { checks } = verify(model, "student/student", new Checkout(path.resolve(__dirname, "../.."), "examples/student-service"));
+  expect(checks.filter((c) => c.state !== "built")).toEqual([]);
+  const steps = (feature: string) => (model.entities[feature] as Feature).steps;
+  expect(steps("student/student/register").filter((s) => !s.code?.length)).toEqual([]);
+  expect(steps("student/student/find").filter((s) => !s.code?.length).map((s) => s.id)).toEqual(["pick-lookup", "respond"]);
 });
