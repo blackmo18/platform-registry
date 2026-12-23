@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: auth
+version: 1.0.0
+name: Auth Service
+code: SVC-AUTH
+facing: client
+owner: Security team
+runtime: Keycloak 25
+repo: github.com/example-org/identity/auth
+provides: staff sign-in and token checks
+description: Issues and verifies tokens and holds staff roles.
+uses:
+  - to: user-db
+    how: read users and roles
+features:
+  verify: v1

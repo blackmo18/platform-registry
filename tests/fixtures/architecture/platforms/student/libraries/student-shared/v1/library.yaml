@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../../../schema/library.schema.json
+apiVersion: registry/v1
+kind: library
+id: student-shared
+version: 1.0.0
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Student shared
+module: "@student/shared"
+owner: Platform team
+description: Helpers the Student Platform's services share. Declared under the platform, so only this platform's services may use it.

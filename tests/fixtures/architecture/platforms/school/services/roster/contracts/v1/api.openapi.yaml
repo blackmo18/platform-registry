@@ -1,0 +1,85 @@
+openapi: 3.1.0
+info:
+  title: Students Service API
+  version: 1.0.0
+paths:
+  /schools/{schoolId}/students:
+    post:
+      operationId: enrollRoster
+      summary: Enroll student in school
+      description: Adds a student to a school's roster.
+      x-auth: School-data role
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: path · must exist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - studentId
+                - grade
+              properties:
+                studentId:
+                  type: string
+                  description: required
+                grade:
+                  type: integer
+                  description: required · 1–12
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enrollmentId:
+                    type: string
+                    format: uuid
+                    description: generated
+                  schoolId:
+                    type: string
+                  studentId:
+                    type: string
+                  grade:
+                    type: integer
+        "404":
+          description: School not found
+        "409":
+          description: Student already enrolled here
+    get:
+      operationId: listRoster
+      summary: List students of a school
+      description: Lists a school's enrolled students, by grade.
+      x-auth: School-data role
+      parameters:
+        - name: schoolId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: path
+        - name: grade
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: optional
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: object
+                    x-type: Enrollment[]

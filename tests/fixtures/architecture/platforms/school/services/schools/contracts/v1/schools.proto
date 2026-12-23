@@ -1,0 +1,27 @@
+// gRPC contract of the Schools Service, for internal callers that need low latency.
+syntax = "proto3";
+
+package school.v1;
+
+service SchoolLookup {
+  // Returns one school by id.
+  rpc GetSchool (GetSchoolRequest) returns (GetSchoolResponse);
+}
+
+message GetSchoolRequest {
+  // School id, e.g. SCH-001.
+  string id = 1;
+  // Also return the school's address.
+  optional bool with_address = 2;
+}
+
+message GetSchoolResponse {
+  School school = 1;
+}
+
+message School {
+  string id = 1;
+  string name = 2;
+  string address = 3;
+  repeated string grades = 4;
+}

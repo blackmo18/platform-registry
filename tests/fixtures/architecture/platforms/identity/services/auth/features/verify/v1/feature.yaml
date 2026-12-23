@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: verify
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Verify token
+summary: Says whether a token is valid and which roles it carries.
+entry:
+  http: verifyAuth
+processes:
+  - id: check-signature
+    kind: validation
+    label: Check signature
+    does: Verifies signature and expiry.
+    in: [request]
+    out: [Claims]
+    rules:
+      - "Expired → active: false"
+  - id: load-roles
+    kind: persistence
+    label: Load roles
+    does: Reads the user's roles.
+    in: [Claims]
+    out: [Roles]
+    calls:
+      - to: user-db
+        sends: SELECT roles WHERE user_id = :sub
+        gets: roles[]
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns the introspection result.
+    in: [Claims, Roles]
+    out: "{ active, sub, roles }"

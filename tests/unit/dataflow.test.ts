@@ -108,7 +108,15 @@ describe("data flow", () => {
     });
 
     it("marks an async, parallel group: each step's own mode, and nothing comes back", async () => {
-      const s = await spec();
+      // register, with its three publishes moved into a parallel group it starts without waiting.
+      const topics = "            to: student-events\n            sends: student.registered { studentId, schoolId, occurredAt }\n            gets: ack { partition, offset }\n          - async: true\n            to: notifications-topic\n            sends: \"student-changed { studentId, schoolId, change: registered }\"\n            gets: MessageId\n          - async: true\n            to: ev/registration-notice\n            sends: \"POST registration-notice { studentId, schoolId }\"\n            gets: 2xx from each subscriber\n";
+      const publish = (id: string, call: string) => `      - id: ${id}\n        kind: messaging\n        label: ${id}\n        calls:\n          - ${call}\n`;
+      const m = await loadVariant(async (d) => {
+        await replaceIn(d, REGISTER, topics, "            to: notify-all\n            sends: SavedStudent\n");
+        await replaceIn(d, REGISTER, "  - id: reject-duplicate\n", `  - id: notify-all\n    group: Notify all\n    in: [SavedStudent]\n    parallel: true\n    steps:\n${publish("notify-events", "{ to: student-events, async: true }")}${publish("notify-topic", "{ to: notifications-topic }")}${publish("notify-webhook", "{ to: ev/registration-notice, async: true }")}  - id: reject-duplicate\n`);
+      });
+      expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      const s = featureSpec(m, m.entities["student/student/register"] as Feature);
       const l = group(s, "notify-all").ladder!;
       expect(l.parallel).toBe(true);
       expect(l.steps!.map((x) => x.mode)).toEqual(["async", "sync", "async"]);

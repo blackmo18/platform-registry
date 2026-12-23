@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: by-name
+version: 1.0.1
+status: live          # draft · live · deprecated · archived; the default line is named by the parent file
+name: Search school by name
+summary: Returns up to 20 schools.
+entry:
+  http: byNameSchools
+processes:
+  - id: look-up
+    kind: persistence
+    label: Look up
+    does: Search by name.
+    in: [request]
+    out: [Schools]
+    calls:
+      - to: school-db
+        sends: SELECT WHERE name = :name
+        gets: School[]
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns JSON.
+    in: [Schools]
+    out: JSON
