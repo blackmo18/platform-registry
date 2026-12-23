@@ -459,6 +459,30 @@ test("the home page names every connection, with no label covering a box or anot
   }
 });
 
+test("home-page labels keep clear of boxes for a selected box, and after a drag", async ({ page }) => {
+  await page.goto("/");
+  const covered = () =>
+    page.evaluate(() => {
+      const rects = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.getBoundingClientRect());
+      const [labels, boxes] = [rects(".fel"), rects(".bx")];
+      const hit = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return labels.filter((a, i) => boxes.some((b) => hit(a, b)) || labels.slice(i + 1).some((b) => hit(a, b))).length;
+    });
+  await node(page, "platform:student").click();
+  await expect(page.locator(".fel.lit").first()).toBeVisible();
+  expect(await page.locator(".fel").count()).toBeLessThan(HOME_LINES);
+  expect(await covered()).toBe(0);
+  const at = (await node(page, "platform:student").boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 70, at.y + 28, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(covered).toBe(0);
+  await labelToggle(page).check();
+  await expect(page.locator(".fel")).toHaveCount(HOME_LINES);
+  expect(await covered()).toBe(0);
+});
+
 // AGENTS.md: home-page lines are animated bezier curves (C), also after a drag.
 test("every line on the home page is a bezier curve and stays one when dragging a box", async ({ page }) => {
   await page.goto("/");
@@ -652,9 +676,12 @@ test.describe("libraries and resources at each level", () => {
   test("library function pages at each level load with breadcrumbs that follow the folders", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto("/platform/student/service/student/library/student-rules/function/check-age");
+    // As above: the loading view's header can still be there next to the real one.
+    await expect(page.locator(".loading")).toHaveCount(0);
     await expect(page.locator(".top")).toContainText("Student rules");
     await expect(page.locator(".top")).toContainText("Student Service");
     await page.goto("/platform/student/library/student-shared/function/school-day");
+    await expect(page.locator(".loading")).toHaveCount(0);
     await expect(page.locator(".top")).toContainText("Student shared");
     expect(errors).toEqual([]);
   });
@@ -732,4 +759,22 @@ test("the service page lists each feature once, for the line its service loads",
   const features = page.locator("section").filter({ has: page.getByRole("heading", { name: "Features (3)" }) });
   await expect(features.locator(".xm strong", { hasText: /^Register student/ })).toHaveText(["Register student"]);
   await expect(features.locator(".xm", { hasText: "Register student" }).locator(".mono")).toHaveText("HTTP · POST /students · v2 · 2 versions");
+});
+
+test("a step shows its source code, and a file name finds the step", async ({ page }) => {
+  await page.goto("/platform/student/service/student/feature/find#process:query-students");
+  const code = page.locator(".dock").getByTestId("source-code");
+  await expect(code.getByRole("heading")).toHaveText("Source code");
+  await expect(code.getByRole("link")).toHaveText("services/student/src/find/repository.ts#StudentRepository.search");
+  await expect(code.getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\/example-org\/student-platform\/blob\/HEAD\/services\/student\/src\/find\/repository\.ts$/);
+  await page.goto("/");
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.locator(".palette input")).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.locator(".palette input").fill("repository.ts");
+  await expect(page.locator("#search-results li")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/feature\/find#process:query-students$/);
 });

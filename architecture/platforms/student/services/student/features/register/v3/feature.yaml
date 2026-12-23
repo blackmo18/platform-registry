@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 3.0.0
+version: 3.0.2
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -38,9 +38,12 @@ processes:
         does: Rejects an idNumber that is already registered.
         in: [ValidRequest]
         out: [ValidRequest]
+        rules:
+          - If registering fails after this, in any step, the lock is released at once, but only while it still holds this request's token
+          - After a success the lock is left to expire
         calls:
           - to: res/registration-locks
-            sends: SET NX lock:{idNumber} EX 30
+            sends: "SET NX lock:{idNumber} {token} EX 30"
             gets: acquired | held → 409
           - to: student-db
             id: lookup
@@ -100,8 +103,8 @@ processes:
             to: student.fullName
           - from: request.idNumber
             to: student.idNumber
-          - from: request.age
-            to: student.age
+          - from: request.dateOfBirth
+            to: student.dateOfBirth
           - from: school.id
             to: student.school.id
           - from: school.name
@@ -131,7 +134,7 @@ processes:
         out: [SavedStudent]
         calls:
           - to: student-db
-            sends: INSERT Student { studentId, fullName, idNumber, school, age }
+            sends: INSERT Student { studentId, fullName, idNumber, school, dateOfBirth }
             gets: studentId · createdAt
       - id: publish-event
         kind: messaging

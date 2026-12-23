@@ -6,6 +6,7 @@ import { queue, topic } from "./entries/message";
 import { cron, every } from "./entries/schedule";
 import type { EntryContext, EntryPlan } from "./entries/types";
 import { asyncApiSkeleton, body, headerOf, protoSkeleton, withHeader } from "./templates";
+import { setStatus } from "./version";
 import { ScaffoldError, Workspace, type Change } from "./workspace";
 import { toYaml } from "./yaml";
 
@@ -24,6 +25,8 @@ export interface NewOptions {
   path?: string;
   /** webhook: who sends. queue and topic: the channel to consume. */
   from?: string;
+  /** Features only: a design that isn't built yet, so status: draft. */
+  draft?: boolean;
   dryRun?: boolean;
 }
 
@@ -87,9 +90,9 @@ function fileFor(ws: Workspace, address: Address): string {
 }
 
 /** Writes the entity's file and, for a versioned kind, lists line 0 in its parent's map in the same run. */
-function createEntity(ws: Workspace, address: Address, content = body(address)) {
+function createEntity(ws: Workspace, address: Address, content = body(address), draft = false) {
   const rel = fileFor(ws, address);
-  ws.create(rel, withHeader(ws.root, rel, kindOf(address)!, content));
+  ws.create(rel, withHeader(ws.root, rel, kindOf(address)!, draft ? setStatus(content, "draft") : content));
   if (versioned(address)) list(ws, address, 0);
 }
 
@@ -117,13 +120,14 @@ async function createFeatureWithEntry(ws: Workspace, address: Address, o: NewOpt
   // A service with several contract lines needs to be told which one the entry is in.
   const lines = ws.list(`${dir}/contracts`).filter((d) => /^v\d+$/.test(d));
   const contract = lines.length > 1 ? { contract: ctx.contractDir.split("/").pop() } : {};
-  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }));
+  createEntity(ws, address, toYaml({ ...headerOf("feature", feature), summary: "What this feature does.", ...contract, entry, ...(outcome ? { outcome } : {}), processes }), o.draft);
 }
 
 /** Creates the files for `npm run new`. Writes all of them or, when anything is wrong, none. */
 export async function scaffold(o: NewOptions): Promise<Change[]> {
   const ws = new Workspace(o.root);
   if (o.entry && o.kind !== "feature") throw new ScaffoldError("Only a feature takes --entry.");
+  if (o.draft && o.kind !== "feature") throw new ScaffoldError("Only a feature takes --draft: it is what gets designed before it is built.");
   if (o.kind === "asyncapi" || o.kind === "proto") {
     createContract(ws, o.kind, o.address);
     return ws.commit(!!o.dryRun);
@@ -140,6 +144,6 @@ export async function scaffold(o: NewOptions): Promise<Change[]> {
     else if (o.entry) throw new ScaffoldError(`${parent} does not exist. Create it: npm run new -- ${kindOf(parent)} ${parent}\nOr add --create-parent to this command.`);
   }
   if (o.entry) await createFeatureWithEntry(ws, address, o);
-  else createEntity(ws, address);
+  else createEntity(ws, address, undefined, o.draft);
   return ws.commit(!!o.dryRun);
 }

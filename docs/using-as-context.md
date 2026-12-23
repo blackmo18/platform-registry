@@ -30,6 +30,18 @@ It prints one feature as a single document, built from the same model the app dr
 
 `npm run check` can pass while the brief still lists gaps. Check proves that the files are well formed and connected. The gaps are about whether the design is complete, which only a person can decide.
 
+### Above one feature
+
+```bash
+npm run -s context
+```
+
+```bash
+npm run -s context -- student/student
+```
+
+With no address: every platform, service and client, and each dependency from one platform to another. With a platform or service: its features and entries, resources, who calls it (and at which step), and who is on each end of its events. Start here to see how platforms talk to each other without opening a codebase.
+
 ### What each gap means
 
 | Gap | Means | Usually fixed by |
@@ -38,7 +50,7 @@ It prints one feature as a single document, built from the same model the app dr
 | `no-errors` | The entry replies, but neither the contract nor any step says how it can fail. | Error responses in the contract, or a rule in the step (a `.proto` cannot declare them). |
 | `error-not-produced` | The contract lists an error that no step says it answers. | A rule such as `404 → stop with 422`, or removing the error from the contract. |
 | `error-not-in-contract` | A step answers a status the contract does not list, so clients are never told about it. | Adding the response to the contract. A downstream answer such as `School \| 404` is not counted; only what follows the last `→`. |
-| `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule that says it expires, is rolled back, or is meant to stay. |
+| `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule on the step that writes, saying it is released, undone or rolled back, expires, or is meant to stay. |
 | `dual-write` | A database write and a publish happen in separate steps and nothing names an outbox, CDC or a shared transaction. | Naming the mechanism in the step, or accepting the risk in review. |
 | `unhandled-failure` | A call to another service or an outside system says nothing about failure or timeout. | `gets: … \| 503`, or a rule such as `Timeout 2 s → stop with 503`. |
 | `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
@@ -59,6 +71,8 @@ The gaps come from wording, so they can be wrong both ways. A rule written as "s
 
 ### Creating a feature
 
+From a conversation or a diagram, follow [from-conversation.md](from-conversation.md). Before there is any code, follow [design-first.md](design-first.md).
+
 1. `npm run new -- feature <p>/<s>/<f> --entry <kind>` writes the feature and its contract.
 2. Write the contract first: request, reply and errors. Then the steps.
 3. Run the brief until **Gaps to resolve in review** is empty, or each remaining gap is a choice you can explain in the pull request.
@@ -66,10 +80,41 @@ The gaps come from wording, so they can be wrong both ways. A rule written as "s
 
 ### Fixing a bug
 
-1. Find the step where the code and the design disagree. Link to it: `/platform/<p>/service/<s>/feature/<f>#process:<step-id>`.
+1. Find the step and its code: `code where` from a step, `code find -` from a stack trace (see below). Then see where the code and the design disagree. Link to the step: `/platform/<p>/service/<s>/feature/<f>#process:<step-id>`.
 2. Decide which one is wrong.
    - If the code is wrong, the brief's **What to check** item for that step is the regression test to write.
    - If the design was wrong or silent, fix the YAML in the same pull request, and say so in its description. A bug in an area the brief listed as a gap is a sign that the gap needed an answer.
+
+### Finding the code of a step
+
+These are plain text matching: no AI is asked, nothing goes over the network, and the same question gives the same answer. They work for any language, because the registry stores a path and a name and never parses code.
+
+```bash
+npm run -s code -- where student/student/find#query-students
+```
+
+```bash
+npm run -s code -- find - < trace.txt
+```
+
+| Command | Answers |
+|---|---|
+| `where <feature>#<step>` | its file and function. With no link of its own: a function it calls, then its group, then the feature, and it says which |
+| `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
+| `set <feature>#<step> <path#symbol>` | writes the link into `code-map/`; the architecture files stay as they are |
+| `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
+
+`--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
+
+**The links** are in `code-map/<platform>/<service>.yaml`, one `<address>: path#symbol` line each, so any tool can search them. See [Source code](architecture-dsl.md#source-code-where-a-step-is-written).
+
+**Which search, when.** A step: grep its address in `code-map/`, or `where` for the current line or a step with no link of its own. A stack trace, an error code or words: `find`. A step with no link, or nothing found: search by hand, then save the answer with `set`, so it is searched for once.
+
+**What this is for.** Knowing which step a piece of code belongs to, and the other way round. It isn't a way to go faster: measured, it saved about 3% of an assistant's tokens and no time ([2026-12-22-code-lookup-comparison.md](review/2026-12-22-code-lookup-comparison.md)).
+
+**Limits.** `verify` reads text, not programs. A name that is only mentioned, in a comment say, is `unsure`: listed, not counted as built, and not a failure. A trace from minified or bundled code names no source file, so apply its source map first.
+
+**Setting it up.** [code-mapping.md](code-mapping.md): map a feature step by step, keep links right, and the blocks to copy into a service's own repo and CI.
 
 ### Writing tests and acceptance criteria
 

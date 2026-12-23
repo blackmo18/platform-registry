@@ -2,6 +2,7 @@ import { lineName, lineRows } from "../versions";
 import { freezeCommand } from "../commands";
 import { libraryOf, scopeOf, type Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
+import { browseUrl, codeText, inRepo, repoOf, type CodeRef } from "../code-ref";
 import type { Variant } from "../kinds";
 import type { Client, Entity, EntryPoint, EventEntity, Feature, FunctionEntity, Library, Missing, Model, Platform, Resource, Service } from "../model/types";
 import { urlOf } from "../urls";
@@ -11,6 +12,14 @@ import type { Info, Reach } from "./types";
 /** Details-box content for each kind of entity. One function per kind, all reading only the model. */
 
 export const sourceOf = (e: Entity) => `architecture/${e.source.file}:${e.source.line}`;
+/** code links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
+export function codeInfo(m: Model, owner: Address, code: CodeRef[] | undefined): Pick<Info, "code"> {
+  if (!code?.length) return {};
+  const repo = repoOf(m.entities, owner);
+  const e = m.entities[owner];
+  const planned = (e?.kind === "feature" && e.status === "draft") || undefined;
+  return { code: code.map((c) => ({ text: codeText({ ...c, path: inRepo(repo, c) }), href: planned ? undefined : browseUrl(repo, c), planned })) };
+}
 const names = (m: Model, list: (string | null)[]) => list.map((a) => (a && m.entities[a]?.name) || a || "—").join(", ") || "—";
 
 /** "Global", "Platform · Student Platform" or "Service · Student Service": who may use a library or resource. */
@@ -96,7 +105,7 @@ export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }
 export function featureInfo(m: Model, f: Feature): Info {
   const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
-    variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f),
+    variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f), ...codeInfo(m, f.address, f.code), draft: f.status === "draft" || undefined,
     rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ["Service", m.entities[f.service]?.name ?? f.service],
       ...lineRows(f), ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
       ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
@@ -107,7 +116,7 @@ export function featureInfo(m: Model, f: Feature): Info {
 export function functionInfo(m: Model, fn: FunctionEntity): Info {
   const sig = fn.signature;
   return {
-    variant: "function", title: fn.name, description: fn.description, source: sourceOf(fn),
+    variant: "function", title: fn.name, description: fn.description, source: sourceOf(fn), ...codeInfo(m, fn.address, fn.code),
     rows: [["Type", fn.type], ["Visibility", fn.visibility], ["Essential", fn.essential ? "Yes — everyone should know this one" : "No"], ["Owner", m.entities[fn.owner]?.name ?? fn.owner],
       ["Module", fn.module ?? (m.entities[fn.owner] as Library | undefined)?.module ?? "—"], ...(libraryOf(fn.address) ? [["Level", levelOf(m, fn.address)] as [string, string]] : []),
       ["Usable by", REACH_TEXT[reachOf(fn)!]],
@@ -123,7 +132,7 @@ export function functionInfo(m: Model, fn: FunctionEntity): Info {
 export function libraryInfo(l: Library, m: Model): Info {
   return {
     variant: "library", title: l.name, description: l.description, source: sourceOf(l),
-    rows: [["Module", l.module], ["Level", levelOf(m, l.address)], ...lineRows(l), ["Owner", l.owner], ["Functions", names(m, l.functions)]],
+    rows: [["Module", l.module], ["Level", levelOf(m, l.address)], ...lineRows(l), ["Owner", l.owner], ...(l.repo ? [["Repository", l.repo] as [string, string]] : []), ["Functions", names(m, l.functions)]],
   };
 }
 

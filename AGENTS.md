@@ -28,11 +28,11 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 
 - Three equal-width horizontal architectural bands, top to bottom: Clients, Platforms (compact topological rows), Shared libraries.
 - Lines are animated bezier curves with arrowheads (bottom → top across rows, side → side on the same row).
-- Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own.
+- Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own. A label slides along its line, or just beside it, to stay off boxes and other labels (`src/core/layout/labels.ts`); boxes and curves never move for it.
 - Dragging a box updates the bezier curves automatically.
 - Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
 
-Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `src/core/layout/labels.ts` (where labels sit, clear of boxes and each other; it never moves a box or a line), `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
+Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `src/core/layout/labels.ts`, `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
 
 ## Feature entries: one module per protocol
 
@@ -60,3 +60,24 @@ A page shows the draft, else the saved file, else the automatic layout. `applyPi
 ## Using a feature as context for code, tests and review
 
 Before changing code behind a feature, writing its tests, or reviewing a change to it, run `npm run context -- <platform>/<service>/<feature>` and read the whole brief. Treat **What to check** as prompts for acceptance criteria and tests, not as a finished list, and raise every item under **Gaps to resolve in review** with the person instead of guessing. The brief is built from `src/core/context.ts`; see `docs/using-as-context.md`.
+
+## From conversation, Mermaid or Markdown to YAML
+
+When someone describes, sketches or pastes a system or process, follow `docs/from-conversation.md`. For something not built yet, go on with `docs/design-first.md`.
+
+- Run `npm run -s context` first (add a platform or service address for more) and reuse what exists.
+- Never invent an owner, a failure path, a field or a service. Ask, or list it as open.
+- A feature that isn't built is `status: draft` (`npm run new … --draft`). The design changes first, then the code.
+
+## Finding the code of a step
+
+`code-map/` says where each step, group, feature or function is written, one `<address>: path#symbol` line each (any language, no line numbers). Never write file or function names into `architecture/`.
+
+| You have | Do |
+|---|---|
+| a step | `grep -r "<feature>@v<n>#<step>" code-map/` |
+| a stack trace or log | `npm run -s code -- find - < trace.txt` |
+| an error code, a file, a symbol, words | `npm run -s code -- find <text>` |
+| a step with no link, or nothing found | your own search, in that service's repo only |
+
+`npm run -s code -- where <feature>#<step> --repo <checkout>` adds the current line, and falls back to the step's group or feature. Once an answer is confirmed, save it with `npm run -s code -- set <feature>#<step> <path#symbol>`; if unsure, ask instead. After renaming a step or feature, correct its address in `code-map/`: `check` warns about one that no longer exists. After moving code, run `npm run -s code -- verify <service> --repo <checkout>`. To map a feature or connect a service's repo, follow `docs/code-mapping.md`.

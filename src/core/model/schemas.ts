@@ -47,7 +47,7 @@ export const PlatformSchema = z.strictObject({
   kind: z.literal("platform"),
   code: z.string().optional().describe("Catalogue code, e.g. PLT-SCH-002"),
   owner: text.describe("Team that owns it"),
-  repo: z.string().optional().describe("Where the code lives"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   description: text.describe("What the platform is for, in a sentence or two"),
   resources: lines("platform resource").optional(),
   libraries: lines("platform library").optional(),
@@ -60,7 +60,7 @@ export const ServiceSchema = z.strictObject({
   facing: z.enum(["client", "internal"]).describe("client: client apps may call it; internal: only other services"),
   owner: text.describe("Team that owns it"),
   runtime: text.describe("Language, framework or platform it runs on"),
-  repo: z.string().optional().describe("Where the code lives"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
   description: text.describe("What the service does"),
   uses: z.array(use).optional().describe("Everything it depends on: resources, services, events, functions"),
@@ -193,6 +193,7 @@ export const LibrarySchema = z.strictObject({
   kind: z.literal("library"),
   module: z.string().regex(/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/, "must be a valid package name such as @org/validation").describe("Package name, e.g. @org/validation"),
   owner: text.describe("Team that owns it"),
+  repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]; the paths in code-map/ of its functions start there. Defaults to its service's or platform's repo"),
   description: text.describe("What the library is for"),
 });
 

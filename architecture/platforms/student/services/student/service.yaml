@@ -8,7 +8,7 @@ code: SVC-STU
 facing: client
 owner: Platform team
 runtime: Node 22 · Fastify
-repo: github.com/example-org/student-platform/services/student
+repo: github.com/blackmo18/platform-registry/examples/student-service # sample code, in this repo
 description: "Owns the student record: registration, lookup and filtered listing."
 uses:
   - to: student-db

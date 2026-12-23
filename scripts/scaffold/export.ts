@@ -1,5 +1,7 @@
 import { isMap, isSeq, parseDocument, type Node, type YAMLMap } from "yaml";
 import { expectedFile, kindOf, type Address } from "../../src/core/address";
+import { mapKey } from "../../src/core/code-map";
+import { copyLinks } from "../code/links";
 import { functionFingerprint } from "../../src/core/model/fingerprint";
 import { ArchitectureLoader } from "../../src/core/model/load";
 import { FunctionSchema } from "../../src/core/model/schemas";
@@ -115,6 +117,9 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
     signature: { input: (group.in.names ?? []).map(field), output: (group.out.names ?? []).map(field) },
   };
   const content = `${toYaml(head)}processes:\n${itemText(source, steps, 2, cut)}\n`;
+  // The function starts with the group's code links, and its steps with theirs. The feature keeps its own.
+  const links = new Map([[mapKey(model, o.feature, group.id), fnAddr], ...[...ids].map((id): [string, string] => [mapKey(model, o.feature, id), `${fnAddr}#${id}`])]);
+  copyLinks(ws, (key) => links.get(key) ?? null);
   const final = `# Settled: npm run check warns when this changes. To accept a change: npm run freeze -- ${fnAddr}\nfinal:\n  since: ${o.today ?? today()}\n  fingerprint: ${fingerprintOf(content)}\n`;
   ws.create(rel, withHeader(o.root, rel, "function", `# Exported from group "${group.title}" of ${feature.address}.\n${content}${final}`));
   return ws.commit(!!o.dryRun);

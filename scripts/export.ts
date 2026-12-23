@@ -15,7 +15,7 @@ async function main() {
   if (!feature || !group || positionals.length > 2) throw new Error(USAGE);
   const dry = values["dry-run"];
   const changes = await exportGroup({ feature, group, root: path.resolve("architecture"), dryRun: dry });
-  for (const c of changes) console.log(`${dry ? "Would have created" : "Created"} architecture/${c.path}`);
+  for (const c of changes) console.log(`${dry ? "Would have " : ""}${dry ? c.action : c.action[0].toUpperCase() + c.action.slice(1)} ${path.join("architecture", c.path)}`);
   if (!dry) console.log("The feature is unchanged. Its group now shows it can be replaced by a call to this function; swap it when you choose. Then run: npm run check");
 }
 

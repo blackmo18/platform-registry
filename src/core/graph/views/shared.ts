@@ -16,7 +16,7 @@ export function dependencyNode(m: Model, target: Address | null, missing: Missin
   }
   const e = m.entities[target];
   if (e.kind === "function") return functionNode(m, e, sub);
-  return box(nodeIdFor(e), { variant: variantOf(e, viewer), label: e.name, sub: sub ?? subOf(e), reach: chipOf(e), info: infoOf(m, e, viewer) });
+  return box(nodeIdFor(e), { variant: variantOf(e, viewer), label: e.name, sub: sub ?? subOf(e), reach: chipOf(e), draft: (e.kind === "feature" && e.status === "draft") || undefined, info: infoOf(m, e, viewer) });
 }
 
 export function functionNode(m: Model, fn: FunctionEntity, sub?: string): GraphNode {

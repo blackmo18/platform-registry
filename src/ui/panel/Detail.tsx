@@ -3,6 +3,7 @@ import { KINDS } from "@/core/kinds";
 import type { Info } from "@/core/graph/types";
 import { useState } from "react";
 import { HashLink } from "./HashLink";
+import { DraftTag } from "../icons";
 import { HowItWorks, NextTable } from "./HowItWorks";
 
 /** A command or snippet to run or paste, with Copy. The app never writes files itself. */
@@ -92,6 +93,16 @@ export function Detail({ info }: { info: Info }) {
           </table>
         </div>
       )}
+      {!!info.code?.length && (
+        <div className="hsec codes" data-testid="source-code">
+          <h3>{info.code[0].planned ? "Source code (planned)" : "Source code"}</h3>
+          <ul>
+            {info.code.map((c) => (
+              <li key={c.text}>{c.href ? <a href={c.href} target="_blank" rel="noreferrer"><code>{c.text}</code></a> : <code>{c.text}</code>}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {info.source && (
         <p className="src">
           Defined in <code>{info.source}</code>
@@ -112,5 +123,10 @@ export function Detail({ info }: { info: Info }) {
 }
 
 export function KindTag({ info }: { info: Info }) {
-  return <span className="tag" style={{ color: `var(${KINDS[info.variant].color})` }}>{info.tag ?? (KINDS[info.variant].label || "Branch")}</span>;
+  return (
+    <>
+      <span className="tag" style={{ color: `var(${KINDS[info.variant].color})` }}>{info.tag ?? (KINDS[info.variant].label || "Branch")}</span>
+      {info.draft && <DraftTag />}
+    </>
+  );
 }

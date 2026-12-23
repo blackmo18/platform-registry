@@ -3,7 +3,7 @@
 apiVersion: registry/v1
 kind: function
 id: get-additional-data
-version: 1.0.1
+version: 1.0.2
 name: getAdditionalData
 type: function
 visibility: private
@@ -46,8 +46,8 @@ processes:
         to: student.fullName
       - from: request.idNumber
         to: student.idNumber
-      - from: request.age
-        to: student.age
+      - from: request.dateOfBirth
+        to: student.dateOfBirth
       - from: school.id
         to: student.school.id
       - from: school.name
@@ -65,5 +65,5 @@ processes:
         gets: registeredDay
 # Settled: npm run check warns when this changes. To accept a change: npm run freeze -- student/student/fn/get-additional-data
 final:
-  since: 2026-12-19
-  fingerprint: 2484976523a04b49
+  since: 2026-12-23
+  fingerprint: 5d1ccbe45e5e0dbb

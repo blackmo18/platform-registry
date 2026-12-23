@@ -1,4 +1,5 @@
 import type { Address } from "./address";
+import { codeText, inRepo, repoOf, type CodeRef } from "./code-ref";
 import { isDefaultLine, loadedBy } from "./versions";
 import { callVerb, consumedBy, isRemoteFunction, needsEffect } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
@@ -23,9 +24,11 @@ export interface Brief {
   sunset?: string;
   versions: { address: Address; version: string; status: string; sunset?: string; callers: number }[];
   file: string;
+  /** Where the feature is written, or will be for a draft: paths from the root of the repo. */
+  code?: string[];
   service: { address: Address; name: string; owner: string; runtime: string; repo?: string };
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
-  steps: { number: string; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[] }[];
+  steps: { number: string; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[]; code?: string[] }[];
   sideEffects: string[];
   /** Per step and group: each name it takes in and who makes it. */
   dataflow: string[];
@@ -51,6 +54,8 @@ const FAILURE_WORDS = /\b[45]\d\d\b|\btimeout\b|\bfail|\berror\b|\bretr|\bdown\b
  * so the brief is where it shows as unfinished. tests/unit/context.test.ts scaffolds one to keep this in step.
  */
 const PLACEHOLDERS = /^(?:What this \w+ does\.|Checks the request\.|Returns the (?:result|reply)\.|Acts on what was received\.|Checks the request really comes from the sender\.)$|\bTODO\b/;
+/** A rule that says what becomes of a write when a later step fails. */
+const UNDO_WORDS = /\breleas(?:e[sd]?|ing)\b|\bund(?:o|oes|one)\b|\broll(?:s|ed)? back\b|\brevert(?:s|ed)?\b|\bcompensat|\bexpires?\b|\bmeant to stay\b/i;
 const ATOMIC_WORDS = /\boutbox\b|\bsame transaction\b|\btransactional(?:ly)? publish|\bCDC\b|\bdebezium\b/i;
 
 const payload = (p: Payload) => (p.names?.length ? `[${p.names.join(", ")}]` : p.text);
@@ -61,7 +66,7 @@ const statusesIn = (s: string) => new Set(s.match(STATUS) ?? []);
  * gets only what follows the last →. "School | 404" is the other service's answer; "404 → stop with 422" answers 422.
  */
 const afterArrow = (x: string) => (x.includes("→") ? x.slice(x.lastIndexOf("→") + 1) : x);
-const answersOf = (st: Step) =>
+export const answersOf = (st: Step) =>
   statusesIn([st.label, st.does ?? "", st.out.text ?? "", ...st.rules.map(afterArrow), ...st.calls.map((c) => (c.gets?.includes("→") ? afterArrow(c.gets) : ""))].join("\n"));
 
 /** Every step that can run before `id` on some path: by order, a link, or a call into a group. */
@@ -97,7 +102,11 @@ export function featureBrief(m: Model, address: Address): Brief {
   const scenarios: Brief["scenarios"] = [];
   const gaps: Brief["gaps"] = [];
 
+  const repo = repoOf(m.entities, address);
+  const codeOf = (c: CodeRef[] | undefined) => (c?.length ? { code: c.map((x) => codeText({ ...x, path: inRepo(repo, x) })) } : {});
+
   const steps: Brief["steps"] = f.steps.map((st) => ({
+    ...codeOf(st.code),
     number: st.number, id: st.id, group: st.group, label: st.label, does: st.does, in: payload(st.in), out: payload(st.out), rules: st.rules,
     next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.otherwise ? `${n.to} otherwise` : n.to)),
     calls: st.calls.map((c) => {
@@ -226,7 +235,8 @@ export function featureBrief(m: Model, address: Address): Brief {
   for (const [code] of statusErrors)
       for (const st of stepsMentioning(code)) {
         const earlier = stepsBefore(f, st.id);
-        const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step)));
+        const settled = (id: string) => f.steps.some((x) => x.id === id && x.rules.some((r) => UNDO_WORDS.test(r)));
+        const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step) && !settled(c.step)));
         if (before.length) gaps.push({ kind: "left-behind", text: `${code} from "${st.id}" comes after the feature ${before.map((w) => w.label).join(", ")}. Say whether that is undone, expires, or is meant to stay.`, at: `#process:${st.id}` });
       }
   for (const st of f.steps) if (!st.does) gaps.push({ kind: "no-description", text: `Step "${st.id}" has no does: line.`, at: `#process:${st.id}` });
@@ -256,7 +266,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   }
 
   return {
-    address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`,
+    address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`, ...codeOf(f.code),
     service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo },
     entry: {
       label: f.entry.label, badge: f.entry.badge, rows: f.entry.rows,
@@ -281,6 +291,7 @@ export function briefMarkdown(b: Brief): string {
   if (where) out.push(`- Default line named in: \`architecture/${where}\`${isDefaultLine(b.address) ? " (this one)" : ""}`);
   if (b.versions.length > 1)
     out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${word(v.status)}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
+  if (b.code) out.push(`- ${b.status === "draft" ? "Planned source" : "Source"}: ${b.code.map((c) => `\`${c}\``).join(", ")}`);
   out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
   out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
   list("Input", b.entry.input);
@@ -293,6 +304,7 @@ export function briefMarkdown(b: Brief): string {
     if (st.does) out.push(`   - ${st.does}`);
     for (const r of st.rules) out.push(`   - rule: ${r}`);
     for (const c of st.calls) out.push(`   - ${c}`);
+    if (st.code) out.push(`   - ${b.status === "draft" ? "planned source" : "source"}: ${st.code.map((c) => `\`${c}\``).join(", ")}`);
     if (st.next.length) out.push(`   - next: ${st.next.join("; ")}`);
   }
   out.push("");

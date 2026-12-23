@@ -28,6 +28,8 @@ Open http://localhost:3000. While `npm run dev` runs, saving any file under `arc
 
 **Read [docs/architecture-dsl.md](docs/architecture-dsl.md).** It covers how to declare platforms, services, features, functions, libraries, resources and clients, and how to connect them. It also lists the rules `check` enforces and the conventions to follow. Its reference tables of every key and allowed value are generated from the schemas.
 
+To turn a conversation, a Mermaid diagram or a document into YAML, follow [docs/from-conversation.md](docs/from-conversation.md). To design a service before building it, follow [docs/design-first.md](docs/design-first.md).
+
 In short, each entity has its own file, and its folder decides what it belongs to:
 
 ```
@@ -46,6 +48,8 @@ architecture/
       functions/<fn>.yaml
   libraries/<library>/v<n>/{library.yaml, functions/<fn>.yaml}
   clients/<client>/v<n>/client.yaml
+code-map/                               # apart from the design: <address>: path#symbol, where each step is written
+examples/student-service/               # sample code and tests for two features, linked by code-map/
 ```
 
 Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.
@@ -68,6 +72,8 @@ The samples cover each kind:
 | `npm run new -- feature school/roster/enroll --entry http:post` | Creates a feature together with its contract. See [Create a feature with its contract](docs/architecture-dsl.md#create-a-feature-with-its-contract). |
 | `npm run check` | Validates every file and reference and prints `file:line:col` problems. Exits 1 on errors, and runs before every build. |
 | `npm run context -- student/student/register` | Prints one feature as a brief: entry, steps, side effects, callers, **what to check** and **gaps to resolve**. Add `--json` for tools. See [Using the registry as context](docs/using-as-context.md). |
+| `npm run context` | With no address, or a platform or service: who talks to whom, without opening a codebase. |
+| `npm run code -- where student/student/find#query-students` | From a step to its file and function; `find` goes from a stack trace, file or error code to the step. See [Finding the code of a step](docs/using-as-context.md#finding-the-code-of-a-step). To set it up for a service: [Code mapping](docs/code-mapping.md). |
 | `npm run versions -- student/student/register --major` | Starts the next major line of a feature as a draft copy. `--status <s>` on `…@v<n>` changes a line's status (making one current first lists the calls that would move; `--yes` or `--pin` decides); `--contract` on a service starts its next contract line. See [Versions](docs/architecture-dsl.md#7-versions). |
 | `npm run schema` | Regenerates `schema/*.schema.json` from the Zod schemas. With the VS Code YAML extension, these give autocomplete and inline errors. |
 | `npm run docs` | Regenerates the reference section of `docs/architecture-dsl.md` from the same schemas. A unit test fails if you forget. |

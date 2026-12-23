@@ -78,7 +78,7 @@ const serviceCard = (m: Model, s: Service, viewer: { platform?: string }): SideC
 });
 /** One card per feature, for the line its service loads; other lines show as a tag ("v2 · 2 versions"). */
 const featureCard = (m: Model, f: Feature): SideCard => ({
-  key: f.address, title: isDefaultLine(f.address) ? f.name : lineName(f), sub: [entryLine(f.entry), linesTag(f), f.status === "current" ? "" : f.status].filter(Boolean).join(" · "), href: urlOf(f.address), hover: nodeId.feature(lineKey(f)),
+  key: f.address, title: isDefaultLine(f.address) ? f.name : lineName(f), sub: [entryLine(f.entry), linesTag(f), f.status === "current" || f.status === "draft" ? "" : f.status].filter(Boolean).join(" · "), href: urlOf(f.address), hover: nodeId.feature(lineKey(f)),
   info: { ...featureInfo(m, f) },
 });
 /** The version switcher: every line of the feature, archived ones too, this one marked. */

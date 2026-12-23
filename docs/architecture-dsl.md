@@ -384,23 +384,47 @@ processes:
 | `out` | group | Its return value, as a map from each result to where it comes from: `{ StudentRecord: build-record }` names the step of the group that puts it out; `{ ValidRequest: in }` passes one of the group's own `in` through. The step that calls the group, and what comes after that step, get what was there before plus these names. When two steps put out the same name, the map says which one is returned. |
 | `next` | step | `end`; a jump, `[{ to, pass? }]`; or a branch, `{ on?, when: [<condition> -> <step>, …, else -> <step>] }` (see the three rules above). Several senders naming one target are a join. A link may not lead back to where it came from. Without `next:` it goes to the item after it, unless the step is a reply, which ends the request. |
 | `next` | group | Only `end`: the process stops after the group. A group never links to a step or group. |
-
-**What the app and the brief work out from `in` and `out`.** For each name a step or group takes in, who makes it: the entry, an earlier step, or the group's own `in`. Nothing is written for it.
-
-- A group's details box says **How it works**: who calls it (or starts it, for an async call) and with what, what each step makes from what, and which step its result comes from. Its rows read `Takes in: ValidRequest → used by 3.1 Resolve school and 3.2 Build record` and `Hands on: StudentRecord ← 3.2 Build record`.
-- A step's box says what it needs from whom (`Needs ValidRequest from the group's in and School from 3.1 Resolve school`), when it only runs after a step without using anything it makes, and for each group it calls whether it waits for it or starts it and goes on. That tells a real dependency from order alone.
-- A written `next:` link without `pass:` shows, when lit, the names its receiver gets from its sender.
-- The brief lists the same under **Data flow**, and asks one `dependency` question per name a step gets from an earlier step, and one `async` question per async call.
 | `final` | group | `true`: settled, not to be changed for a while. It shows a **FINAL** tag and can be exported to a function (below). |
 | `to` | link | A step id in this feature. To start a group, call it from a step: `calls: - to: <group id>`. |
 | `when` | link | The condition, in words. Always shown on the line. |
 | `pass` | link | What goes along this link. Defaults to everything available. Shown when the line is lit. |
+
+**What the app and the brief work out from `in` and `out`.** For each name a step or group takes in, who makes it: the entry, an earlier step, or the group's own `in`. Nothing is written for it.
+
+- The details box of a step or group shows it under **How it works**, as a ladder or a table: what comes in and from whom, each step or call in order (with an icon for an async one), and what goes out and to whom. A branch adds a **Next** table: each condition and the step it leads to.
+- A step or group whose `in` or `out` is written as text gets a sentence instead of the ladder.
+- A written `next:` link without `pass:` shows, when lit, the names its receiver gets from its sender.
+- The brief lists the same under **Data flow**, and asks one `dependency` question per name a step gets from an earlier step, and one `async` question per async call.
 
 **Payload names** start with a letter and use letters, digits, `.`, `-` or `_`. The entry provides `request` (`message` for a message entry) and each field of the request, so the first step can take in `[request]` or `[idNumber]`.
 
 **What is available** at a step is the entry's payload plus the `out` of everything before it, on *every* path that reaches it. Where two paths join, only what both hand on is available. A group's `in` is what its steps start from: its first step sees only those names, and each later step sees them plus what the steps before it put out.
 
 **How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end`, or that replies (a `response` step, or a group ending in one), shows an **ends** tag. A branch's arms are drawn with their conditions as labels and `else` as "else"; an `else` or fall-through (a branch without `else`) that goes to the item below it in the same column has no line, because the numbering already shows that order. If its target sits in another column it is drawn (labelled *else* or *otherwise*), and it never moves its target's column. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, a parallel group **PARALLEL** with a fork icon, and a step with any async call an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
+
+#### Source code: where a step is written
+
+The architecture files never mention files or functions. Links live in `code-map/`, next to `architecture/`, one line per address:
+
+```yaml
+# code-map/student/student.yaml
+student/student/find@v1: src/find/handler.ts#findStudent                                   # a feature
+student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search    # a step or group
+student/student/fn/get-additional-data: internal/data.go#(*Repo).Additional                # a function
+student/student/find@v1#validate-query: [app/find.py#validate, app/find.py#LIMITS]         # several places
+```
+
+- **The address** is the one used everywhere else, with `#<step or group id>` for a part. Features and library functions always name their line (`@v1`), so a link stays with it when another line becomes the default. Platforms, services and resources can't be linked: they have `repo:` or no code of their own.
+- **The place** is `path#symbol`. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups), taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it; leave it out for a whole file. Line numbers, absolute paths, `..` and URLs are errors.
+- **Which file** doesn't matter to the loader. `code set` keeps one per service, and one per global library in `code-map/libraries/`.
+
+`check` warns about an address that no longer exists (after a rename, say), an address linked twice, and links with no usable `repo:`. A link never changes a diagram, a version or a final function's fingerprint. `npm run versions -- <feature> --major` copies the links to the new line.
+
+For code that is only on your machine, make up a name with a dot in it, such as `repo: my-pc.local/me/student`, and give the folder with `--repo`: the lookups read local files only. The app then shows the path without a link.
+
+It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. `code:` on a platform or service is something else: its catalogue code (`SVC-STU`).
+
+`npm run -s code -- set`, `where`, `find` and `verify` write and use the links; see [Using the registry as context](using-as-context.md#finding-the-code-of-a-step).
 
 #### Final groups and exporting them to a function
 
@@ -418,7 +442,7 @@ The command creates `services/<service>/functions/<group id>.yaml` and **changes
 
 It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, a step links both inside and out of the group, or the group has a `response` step: that step answers the feature's caller, and a function only returns to whoever calls it.
 
-**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
+**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. A `deprecated` or `archived` line isn't held to this: it keeps describing what it served. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
 
 **Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
 
@@ -681,7 +705,8 @@ Errors stop the build. Warnings are listed but do not stop it.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you, and a called group's steps are numbered under their caller (3.1, 3.2).
 8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both; a process change never needs a new contract line. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
-10. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
+10. **Link steps to their code** in `code-map/`, never in the architecture files, once it is written or planned: name the function that does the step, not the file that calls it.
+11. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
 
 ## 7. Versions and explicit loading
 
@@ -778,7 +803,7 @@ File: `platforms/<platform>/platform.yaml`
 | `kind` | yes | literal | `platform` | Always platform |
 | `code` |  | string |  | Catalogue code, e.g. PLT-SCH-002 |
 | `owner` | yes | string |  | Team that owns it |
-| `repo` |  | string |  | Where the code lives |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `description` | yes | string |  | What the platform is for, in a sentence or two |
 | `resources` |  | object |  | Every platform resource it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
 | `libraries` |  | object |  | Every platform library it loads, each with the line its bare address names, e.g. { register: v2 }. A folder not listed here is not loaded |
@@ -798,7 +823,7 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `facing` | yes | one of | `client`, `internal` | client: client apps may call it; internal: only other services |
 | `owner` | yes | string |  | Team that owns it |
 | `runtime` | yes | string |  | Language, framework or platform it runs on |
-| `repo` |  | string |  | Where the code lives |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `provides` |  | string |  | What other platforms get from it; labels lines on the home page |
 | `description` | yes | string |  | What the service does |
 | `uses` |  | object[] |  | Everything it depends on: resources, services, events, functions |
@@ -958,6 +983,7 @@ File: `libraries/<lib>/library.yaml · platforms/<platform>/libraries/<lib>/libr
 | `kind` | yes | literal | `library` | Always library |
 | `module` | yes | string | matches `^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$` | Package name, e.g. @org/validation |
 | `owner` | yes | string |  | Team that owns it |
+| `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]; the paths in code-map/ of its functions start there. Defaults to its service's or platform's repo |
 | `description` | yes | string |  | What the library is for |
 
 #### resource

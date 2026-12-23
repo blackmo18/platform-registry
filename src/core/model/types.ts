@@ -1,5 +1,6 @@
 import type { Address, EntityKind, ScopeLevel } from "../address";
 import type { Broker } from "../brokers";
+import type { CodeRef } from "../code-ref";
 import type { STEP_KINDS } from "./schemas";
 
 /** Everything here is plain data, so the model can be cached and sent from server to client as is. */
@@ -248,6 +249,8 @@ export interface Step extends FlowNode {
   rules: string[];
   map: [string, string][];
   calls: Call[];
+  /** Where it is written, or will be for a draft. */
+  code?: CodeRef[];
   /**
    * A branch with no `else`: where the flow goes when no condition holds. The id of the item after it,
    * "end" when nothing follows, or "return" in a called group, which goes back to its caller.
@@ -260,6 +263,7 @@ export interface Step extends FlowNode {
 export interface Group extends FlowNode {
   title: string;
   description?: string;
+  code?: CodeRef[];
   /** Settled; may be exported to a function of the service. */
   final: boolean;
   /** Its steps run side by side, each with the group's in; it is done when all have finished. */
@@ -302,6 +306,7 @@ export interface Feature extends Base, Lifecycle {
   platform: Address;
   service: Address;
   summary: string;
+  code?: CodeRef[];
   entry: EntryPoint;
   /** How a one-way trigger is acknowledged, retried and dead-lettered: the contract's rows with the feature's `outcome:` on top. Null when the entry replies and nothing is declared. */
   outcome: [string, string][] | null;
@@ -326,6 +331,7 @@ export interface FunctionEntity extends Base {
   essential: boolean;
   module?: string;
   description: string;
+  code?: CodeRef[];
   signature: { input: Field[]; output: Field[]; throws: string[] };
   /** Steps that call it: in a feature, or in another function's process. */
   usedBy: { from: Address; step: string }[];
@@ -350,6 +356,7 @@ export interface Library extends Base, Lifecycle {
   scope: Address | null;
   module: string;
   owner: string;
+  repo?: string;
   description: string;
   functions: Address[];
 }

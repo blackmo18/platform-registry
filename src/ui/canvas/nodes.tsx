@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { KINDS } from "@/core/kinds";
 import type { NodeData } from "@/core/graph/types";
 import { cx } from "../cx";
-import { KindIcon } from "../icons";
+import { DraftTag, KindIcon } from "../icons";
 import { useNodeState } from "../state/highlight";
 
 export type BoxNode = Node<NodeData, "box">;
@@ -51,6 +51,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
         {(data.essential || data.star) && <span className="star" title="Essential function">★</span>}
         {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
         {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
+        {data.draft && <DraftTag />}
         {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
         {data.ends && <span className="ends" title="The process stops here (next: end)">ends</span>}
       </div>

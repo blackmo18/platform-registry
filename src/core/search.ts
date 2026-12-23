@@ -3,6 +3,7 @@ import type { Variant } from "./kinds";
 import type { Diagnostic, Model } from "./model/types";
 import { numbered } from "./model/types";
 import { levelOf } from "./graph/info";
+import { codeText, type CodeRef } from "./code-ref";
 import { closest } from "./text";
 import { urlOf } from "./urls";
 
@@ -20,19 +21,23 @@ export interface SearchEntry {
   variant: Variant;
   href: string;
   essential?: boolean;
+  /** File paths and symbols it links to: matched and shown, so a file name finds its step. */
+  code?: string;
 }
 
 export function searchIndex(m: Model): SearchEntry[] {
   const out: SearchEntry[] = [];
+  const code = (c: CodeRef[] | undefined) => (c?.length ? { code: c.map(codeText).join(" · ") } : {});
   for (const e of Object.values(m.entities)) {
     switch (e.kind) {
       case "platform": out.push({ label: e.name, sub: "Platform", variant: "platform", href: urlOf(e.address) }); break;
       case "service": out.push({ label: e.name, sub: `Service · ${m.entities[e.platform]?.name}`, variant: "service", href: urlOf(e.address) }); break;
       case "feature":
-        out.push({ label: e.name, sub: `Feature · ${m.entities[e.service]?.name}`, variant: "feature", href: urlOf(e.address) });
-        for (const st of e.steps) out.push({ label: numbered(st), sub: `Step · ${e.name}`, variant: st.kind, href: `${urlOf(e.address)}#${nodeId.process(st.id)}` });
+        out.push({ label: e.name, sub: `Feature · ${m.entities[e.service]?.name}`, variant: "feature", href: urlOf(e.address), ...code(e.code) });
+        for (const g of e.groups) if (g.code) out.push({ label: g.title, sub: `Group · ${e.name}`, variant: "branch", href: `${urlOf(e.address)}#${nodeId.group(`steps-${g.id}`)}`, ...code(g.code) });
+        for (const st of e.steps) out.push({ label: numbered(st), sub: `Step · ${e.name}`, variant: st.kind, href: `${urlOf(e.address)}#${nodeId.process(st.id)}`, ...code(st.code) });
         break;
-      case "function": out.push({ label: e.name, sub: `Function · ${m.entities[e.owner]?.name}`, variant: "function", href: urlOf(e.address), essential: e.essential }); break;
+      case "function": out.push({ label: e.name, sub: `Function · ${m.entities[e.owner]?.name}`, variant: "function", href: urlOf(e.address), essential: e.essential, ...code(e.code) }); break;
       case "resource": out.push({ label: e.name, sub: `${e.type} · ${m.entities[e.platform]?.name}`, variant: e.type, href: urlOf(e.address) }); break;
       case "library": out.push({ label: e.name, sub: `Library · ${levelOf(m, e.address)}`, variant: "library", href: urlOf(e.address) }); break;
       case "client": out.push({ label: e.name, sub: "Client app", variant: "client", href: urlOf(e.address) }); break;

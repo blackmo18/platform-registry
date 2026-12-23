@@ -131,7 +131,9 @@ export function link(files: ParsedFile[]): Model {
       const moved = to + a.slice(from.length);
       docs.delete(a);
       versionAlias.set(a, moved);
-      docs.set(moved, { ...d, address: moved, ...(a === from ? { doc: { ...d.doc, status: "current" } } : {}) });
+      // A default line is current; a feature's first line that is still a draft stays one, so it never looks served.
+      const status = (d.doc as { status?: Status }).status === "draft" && d.kind === "feature" ? "draft" : "current";
+      docs.set(moved, { ...d, address: moved, ...(a === from ? { doc: { ...d.doc, status } } : {}) });
     }
   };
   const dropUnder = (from: Address, why: { file: string; parent: string }) => {
@@ -157,7 +159,9 @@ export function link(files: ParsedFile[]): Model {
       continue;
     }
     const st = statusOf(pick);
-    if (st === "draft" || st === "archived")
+    // A feature designed before it is built has no served line yet, so its draft may be the one that loads.
+    const planned = st === "draft" && pick.kind === "feature" && !list.some((f) => statusOf(f) === "live" || statusOf(f) === "deprecated");
+    if (!planned && (st === "draft" || st === "archived"))
       report({ ...at.pos([at.key, at.id]), group: "Versions", message: `${at.key}.${at.id} loads v${major}, which is ${st}${st === "draft" ? " and not served yet" : " and no longer served"}.`, hint: `Load a live line, or set its status to live: npm run versions -- ${pick.address} --status live` });
     else if (st === "deprecated")
       report({ ...at.pos([at.key, at.id]), group: "Versions", severity: "warning", message: `${at.key}.${at.id} loads v${major}, which is deprecated, so every bare reference to ${bare} reaches a line that is going away.`, hint: list.some((f) => f !== pick && statusOf(f) === "live") ? `Load a live line: npm run versions -- ${withVersion(bare, versionOf(list.find((f) => f !== pick && statusOf(f) === "live")!.address)!)} --default` : "Make a live line to move to." });
@@ -208,7 +212,7 @@ export function link(files: ParsedFile[]): Model {
   for (const f of of("library")) {
     const d = f.doc as LibraryDoc;
     const scope = scopeOf(f.address)!;
-    entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, description: d.description, functions: [] } satisfies Library;
+    entities[f.address] = { address: f.address, kind: "library", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), level: scope.level, scope: scope.owner, module: d.module, owner: d.owner, repo: d.repo, description: d.description, functions: [] } satisfies Library;
   }
   // An event declared in several contract lines: the newest line takes the bare address, older ones `@v<n>`.
   const newestEvent = new Map<Address, number>();
@@ -721,7 +725,8 @@ export function link(files: ParsedFile[]): Model {
       if (fn?.kind !== "function") continue;
       g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
       // Exported and not yet swapped: the group still runs, so it is held to the same promise as its frozen function.
-      if (g.final && (fn as FunctionEntity).final && !g.swap.same)
+      // A line on its way out is not: it keeps saying what it served while the function goes on with the newer lines.
+      if (d.status !== "deprecated" && d.status !== "archived" && g.final && (fn as FunctionEntity).final && !g.swap.same)
         report({
           severity: "warning", file: f.file, line: g.line, col: 1,
           message: `Group "${g.title}" is final and was exported to fn/${g.id}, but no longer matches it: ${g.swap.differs.join(", ")}.`,

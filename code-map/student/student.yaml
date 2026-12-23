@@ -1,0 +1,25 @@
+# Where the design is written in code. <address>: path#symbol, from the folder repo: names.
+# Write links with: npm run -s code -- set <feature>#<step> <path#symbol>
+
+student/student/find@v1: src/find/handler.ts#findStudent
+student/student/find@v1#validate-query: src/find/validate.ts#validateQuery
+student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search
+student/student/find@v1#shape-response: src/find/shape.ts#toStudents
+student/student/register@v3: src/register/handler.ts#registerStudent
+student/student/register@v3#validate-input: src/register/validate.ts#validateInput
+student/student/register@v3#check-duplicate: [ src/register/duplicate.ts#checkDuplicate, src/register/duplicate.ts#withRegistrationLock ]
+student/student/register@v3#reject-duplicate: src/register/duplicate.ts#rejectDuplicate
+student/student/register@v3#get-additional-data: src/register/additional.ts#getAdditionalData
+student/student/register@v3#resolve-school: src/register/additional.ts#resolveSchool
+student/student/register@v3#build-record: src/register/additional.ts#buildRecord
+student/student/register@v3#save-student: src/register/save.ts#saveStudent
+student/student/register@v3#respond: src/register/save.ts#respondCreated
+student/student/register@v3#publish-event: src/register/notify.ts#publishEvent
+student/student/register@v3#notify-all: src/register/notify.ts#notifyAll
+student/student/register@v3#publish-event-student: src/register/notify.ts#publishStudentEvent
+student/student/register@v3#publish-event-topic: src/register/notify.ts#publishStudentChanged
+student/student/register@v3#publish-event-notice: src/register/notify.ts#postRegistrationNotice
+student/student/register@v3#add-school-details: src/register/additional.ts#getAdditionalData
+student/student/fn/get-additional-data: src/register/additional.ts#getAdditionalData
+student/student/fn/build-student-record: src/register/additional.ts#buildStudentRecord
+student/student/lib/student-rules@v1/check-age: src/rules/check-age.ts#checkAge
