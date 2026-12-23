@@ -54,6 +54,8 @@ const FAILURE_WORDS = /\b[45]\d\d\b|\btimeout\b|\bfail|\berror\b|\bretr|\bdown\b
  * so the brief is where it shows as unfinished. tests/unit/context.test.ts scaffolds one to keep this in step.
  */
 const PLACEHOLDERS = /^(?:What this \w+ does\.|Checks the request\.|Returns the (?:result|reply)\.|Acts on what was received\.|Checks the request really comes from the sender\.)$|\bTODO\b/;
+/** A rule that says what becomes of a write when a later step fails. */
+const UNDO_WORDS = /\breleas(?:e[sd]?|ing)\b|\bund(?:o|oes|one)\b|\broll(?:s|ed)? back\b|\brevert(?:s|ed)?\b|\bcompensat|\bexpires?\b|\bmeant to stay\b/i;
 const ATOMIC_WORDS = /\boutbox\b|\bsame transaction\b|\btransactional(?:ly)? publish|\bCDC\b|\bdebezium\b/i;
 
 const payload = (p: Payload) => (p.names?.length ? `[${p.names.join(", ")}]` : p.text);
@@ -233,7 +235,8 @@ export function featureBrief(m: Model, address: Address): Brief {
   for (const [code] of statusErrors)
       for (const st of stepsMentioning(code)) {
         const earlier = stepsBefore(f, st.id);
-        const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step)));
+        const settled = (id: string) => f.steps.some((x) => x.id === id && x.rules.some((r) => UNDO_WORDS.test(r)));
+        const before = writes.filter((w) => w.calls.some((c) => earlier.has(c.step) && !settled(c.step)));
         if (before.length) gaps.push({ kind: "left-behind", text: `${code} from "${st.id}" comes after the feature ${before.map((w) => w.label).join(", ")}. Say whether that is undone, expires, or is meant to stay.`, at: `#process:${st.id}` });
       }
   for (const st of f.steps) if (!st.does) gaps.push({ kind: "no-description", text: `Step "${st.id}" has no does: line.`, at: `#process:${st.id}` });

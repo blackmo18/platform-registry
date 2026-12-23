@@ -49,6 +49,16 @@ describe("feature brief (npm run context)", async () => {
     expect(left.join("\n")).not.toContain("Student DB");
   });
 
+  it("takes a rule on the step that writes as the answer to what is left behind, for that step only", async () => {
+    const rule = (d: string) => replaceIn(d, REGISTER, "        does: Rejects an idNumber that is already registered.\n", "        does: Rejects an idNumber that is already registered.\n        rules:\n          - A later failure releases the lock\n");
+    expect(kinds(featureBrief(await loadVariant(rule), "student/student/register"))).not.toContain("left-behind");
+    const other = await loadVariant(async (d) => {
+      await rule(d);
+      await replaceIn(d, REGISTER, "          - to: lib/student-rules/check-age\n", "          - to: res/registration-locks\n            sends: SET seen:{idNumber}\n          - to: lib/student-rules/check-age\n");
+    });
+    expect(kinds(featureBrief(other, "student/student/register"))).toContain("left-behind");
+  });
+
   it("flags a database write and a publish in separate steps, unless an outbox is named", async () => {
     expect(kinds(b)).toContain("dual-write");
     const fixed = await loadVariant((d) => replaceIn(d, REGISTER, "does: Tells other systems a student was registered.", "does: Tells other systems through the outbox."));

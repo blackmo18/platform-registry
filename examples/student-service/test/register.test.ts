@@ -5,14 +5,18 @@ import { DuplicateIdNumber, type Deps, type StudentRecord } from "../src/registe
 const REQUEST = { fullName: "Ana Cruz", idNumber: "S-1", schoolId: "sch-1", dateOfBirth: "2015-06-01" };
 const SCHOOL = { id: "sch-1", name: "North High" };
 
-/** Fakes that answer the happy path. `saved` is the database. */
+/** Fakes that answer the happy path. `saved` is the database, `held` the locks: key to token. */
 function setup(change: (deps: Deps) => void = () => {}) {
   const saved: StudentRecord[] = [];
+  const held = new Map<string, string>();
   const deps = {
     now: () => new Date("2026-06-01T20:00:00Z"),
     uuid: () => "id-1",
     schoolDay: vi.fn(() => "2026-06-02"),
-    locks: { acquire: vi.fn(async () => true) },
+    locks: {
+      acquire: vi.fn(async (key: string, token: string) => !held.has(key) && !!held.set(key, token)),
+      release: vi.fn(async (key: string, token: string) => void (held.get(key) === token && held.delete(key))),
+    },
     db: { existsIdNumber: vi.fn(async () => false), insert: vi.fn(async (s: StudentRecord) => void saved.push(s)) },
     schoolCache: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
     schools: { get: vi.fn(async () => ({ ...SCHOOL, address: "1 Main St" })) },
@@ -22,7 +26,7 @@ function setup(change: (deps: Deps) => void = () => {}) {
     logError: vi.fn(),
   } satisfies Deps;
   change(deps);
-  return { deps, saved, register: (body: unknown = REQUEST) => registerStudent(body, deps) };
+  return { deps, saved, held, register: (body: unknown = REQUEST) => registerStudent(body, deps) };
 }
 /** Nothing saved, nobody told. */
 function expectNoEffects({ deps, saved }: ReturnType<typeof setup>) {
@@ -39,7 +43,7 @@ describe("register: happy path", () => {
       body: { studentId: "id-1", fullName: "Ana Cruz", idNumber: "S-1", school: SCHOOL, dateOfBirth: "2015-06-01", createdAt: "2026-06-01T20:00:00.000Z" },
     });
     expect(t.saved).toEqual([expect.objectContaining({ studentId: "id-1", registeredDay: "2026-06-02" })]);
-    expect(t.deps.locks.acquire).toHaveBeenCalledWith("lock:S-1", 30);
+    expect(t.deps.locks.acquire).toHaveBeenCalledWith("lock:S-1", "id-1", 30);
     await vi.waitFor(() => expect(t.deps.registrationNotice.post).toHaveBeenCalledWith({ studentId: "id-1", schoolId: "sch-1" }));
     expect(t.deps.studentEvents.publish).toHaveBeenCalledWith({ type: "student.registered", studentId: "id-1", schoolId: "sch-1", occurredAt: "2026-06-01T20:00:00.000Z" });
     expect(t.deps.notificationsTopic.publish).toHaveBeenCalledWith({ studentId: "id-1", schoolId: "sch-1", change: "registered" });
@@ -81,14 +85,60 @@ describe("register: check-duplicate", () => {
     expectNoEffects(t);
   });
   it("replies 409 while another request holds the lock", async () => {
-    const t = setup((d) => (d.locks.acquire = async () => false));
+    const t = setup();
+    t.held.set("lock:S-1", "another request");
     expect((await t.register()).status).toBe(409);
+    expect(t.held.get("lock:S-1")).toBe("another request");
+    expect(t.deps.locks.release).not.toHaveBeenCalled();
     expectNoEffects(t);
   });
   it("replies 409 when the unique index refuses a double submit", async () => {
     const t = setup((d) => (d.db.insert = async () => Promise.reject(new DuplicateIdNumber())));
     expect((await t.register()).status).toBe(409);
     expectNoEffects(t);
+  });
+});
+
+describe("register: the lock", () => {
+  const failures: [string, number, (d: Deps) => void][] = [
+    ["the idNumber is registered", 409, (d) => vi.mocked(d.db.existsIdNumber).mockResolvedValueOnce(true)],
+    ["the school doesn't exist", 422, (d) => vi.mocked(d.schools.get).mockResolvedValueOnce(null)],
+    ["the School Directory is down", 503, (d) => vi.mocked(d.schools.get).mockRejectedValueOnce(new Error("down"))],
+    ["the unique index refuses", 409, (d) => vi.mocked(d.db.insert).mockRejectedValueOnce(new DuplicateIdNumber())],
+  ];
+  it.each(failures)("is released when %s, so an immediate retry can succeed", async (_, status, fail) => {
+    const t = setup(fail);
+    expect((await t.register()).status).toBe(status);
+    expect(t.held.size).toBe(0);
+    expect((await t.register()).status).toBe(201);
+  });
+  it("is released on an unexpected error, which still goes up", async () => {
+    const t = setup((d) => vi.mocked(d.db.insert).mockRejectedValueOnce(new Error("db down")));
+    await expect(t.register()).rejects.toThrow("db down");
+    expect(t.held.size).toBe(0);
+  });
+  it("is left to expire after a success", async () => {
+    const t = setup();
+    await t.register();
+    expect(t.held.get("lock:S-1")).toBe("id-1");
+    expect(t.deps.locks.release).not.toHaveBeenCalled();
+  });
+  it("isn't taken from a request that got it after ours expired", async () => {
+    const t = setup();
+    t.deps.schools.get.mockImplementationOnce(async () => {
+      t.held.set("lock:S-1", "another request");
+      throw new Error("down");
+    });
+    expect((await t.register()).status).toBe(503);
+    expect(t.held.get("lock:S-1")).toBe("another request");
+  });
+  it("keeps the original reply when releasing fails, and logs it", async () => {
+    const t = setup((d) => {
+      d.schools.get = async () => null;
+      d.locks.release = async () => Promise.reject(new Error("redis down"));
+    });
+    expect((await t.register()).status).toBe(422);
+    expect(t.deps.logError).toHaveBeenCalledWith("could not release lock:S-1", expect.any(Error));
   });
 });
 

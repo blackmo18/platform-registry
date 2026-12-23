@@ -7,7 +7,7 @@ student/student/find@v1#query-students: src/find/repository.ts#StudentRepository
 student/student/find@v1#shape-response: src/find/shape.ts#toStudents
 student/student/register@v3: src/register/handler.ts#registerStudent
 student/student/register@v3#validate-input: src/register/validate.ts#validateInput
-student/student/register@v3#check-duplicate: src/register/duplicate.ts#checkDuplicate
+student/student/register@v3#check-duplicate: [ src/register/duplicate.ts#checkDuplicate, src/register/duplicate.ts#withRegistrationLock ]
 student/student/register@v3#reject-duplicate: src/register/duplicate.ts#rejectDuplicate
 student/student/register@v3#get-additional-data: src/register/additional.ts#getAdditionalData
 student/student/register@v3#resolve-school: src/register/additional.ts#resolveSchool

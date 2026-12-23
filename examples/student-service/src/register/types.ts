@@ -21,7 +21,12 @@ export interface Deps {
   uuid(): string;
   /** student-shared/school-day */
   schoolDay(at: Date, schoolId: string): string;
-  locks: { acquire(key: string, seconds: number): Promise<boolean> };
+  locks: {
+    /** False when someone else holds the key. */
+    acquire(key: string, token: string, seconds: number): Promise<boolean>;
+    /** Frees the key only while it still holds this token: compare and delete in one step. */
+    release(key: string, token: string): Promise<void>;
+  };
   db: {
     existsIdNumber(idNumber: string): Promise<boolean>;
     /** One transaction. Throws DuplicateIdNumber when the idNumber is taken. */

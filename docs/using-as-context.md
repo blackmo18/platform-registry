@@ -50,7 +50,7 @@ With no address: every platform, service and client, and each dependency from on
 | `no-errors` | The entry replies, but neither the contract nor any step says how it can fail. | Error responses in the contract, or a rule in the step (a `.proto` cannot declare them). |
 | `error-not-produced` | The contract lists an error that no step says it answers. | A rule such as `404 → stop with 422`, or removing the error from the contract. |
 | `error-not-in-contract` | A step answers a status the contract does not list, so clients are never told about it. | Adding the response to the contract. A downstream answer such as `School \| 404` is not counted; only what follows the last `→`. |
-| `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule that says it expires, is rolled back, or is meant to stay. |
+| `left-behind` | An error is answered after a write on a path that reaches it. The write stays unless something undoes it. | A rule on the step that writes, saying it is released, undone or rolled back, expires, or is meant to stay. |
 | `dual-write` | A database write and a publish happen in separate steps and nothing names an outbox, CDC or a shared transaction. | Naming the mechanism in the step, or accepting the risk in review. |
 | `unhandled-failure` | A call to another service or an outside system says nothing about failure or timeout. | `gets: … \| 503`, or a rule such as `Timeout 2 s → stop with 503`. |
 | `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
