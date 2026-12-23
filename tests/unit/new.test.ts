@@ -31,6 +31,7 @@ const ENTRIES: [string, string, Partial<Args>?][] = [
   ["topic", "message"],
   ["topic:pubsub", "message"],
   ["webhook", "webhook", { from: "Stripe" }],
+  ["call", "call", {}],
 ];
 
 describe("npm run new -- feature … --entry", () => {

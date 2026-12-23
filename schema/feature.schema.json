@@ -125,10 +125,87 @@
           ],
           "additionalProperties": false,
           "description": "Another system pushes to one of our endpoints"
+        },
+        "call": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Parameter or result name"
+                  },
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its type, as written in code"
+                  },
+                  "description": {
+                    "description": "A note shown next to it",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "{ name, type, description? }"
+              },
+              "description": "What the caller passes"
+            },
+            "output": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Parameter or result name"
+                  },
+                  "type": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its type, as written in code"
+                  },
+                  "description": {
+                    "description": "A note shown next to it",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "{ name, type, description? }"
+              },
+              "description": "What the caller gets back"
+            },
+            "throws": {
+              "description": "Error codes the caller can get",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "input",
+            "output"
+          ],
+          "additionalProperties": false,
+          "description": "Started by a call from a feature or function of its own service, with no endpoint. It has no contract file, so what goes in and out is written here"
         }
       },
       "additionalProperties": false,
-      "description": "How the feature is started: exactly one of http, grpc, message, schedule, webhook"
+      "description": "How the feature is started: exactly one of http, grpc, message, schedule, webhook, or call for a feature with no endpoint"
     },
     "outcome": {
       "type": "object",

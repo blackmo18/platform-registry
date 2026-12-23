@@ -107,7 +107,7 @@ export interface Operation {
 }
 
 /** How a feature is started. One module per protocol in src/core/entry. */
-export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook";
+export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook" | "call";
 
 /**
  * What starts a feature, in a shape every protocol shares, so views never branch on the protocol.
@@ -146,6 +146,8 @@ export interface EntryPoint {
   deprecated?: boolean;
   /** The contract line it was looked up in, e.g. "v2". */
   line?: string;
+  /** No way in from outside: only code of the same service starts it, so it has no contract line. */
+  inProcess?: true;
 }
 
 /** What a step's call does to the world. Declared with `effect:` on the call, or guessed. */

@@ -440,6 +440,13 @@ export function link(files: ParsedFile[]): Model {
     return [...rows].sort(([a], [b]) => OUTCOME_ORDER.indexOf(a) - OUTCOME_ORDER.indexOf(b));
   };
 
+  /** A feature with no endpoint can't be reached from another service. Read from its file: it may not be linked yet. */
+  const checkReach = (to: Address | null, caller: Address, at: At) => {
+    if (!to || kindOf(to) !== "feature" || serviceOf(to) === caller) return;
+    if ((docs.get(to)?.doc as FeatureDoc | undefined)?.entry?.call)
+      report({ ...at, message: `${to} has no endpoint, so it can't be reached from ${caller}: only code inside ${serviceOf(to)} can call it.`, hint: `Call a feature of ${serviceOf(to)} that has an http, grpc or message entry, or add one that runs it.` });
+  };
+
   /**
    * Step numbers follow who runs what, not where a step sits in the file. Steps on the main path (alone, or
    * in a group no step calls) count 1, 2, 3… in file order. A called group's steps go under the step that
@@ -552,6 +559,7 @@ export function link(files: ParsedFile[]): Model {
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
         if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
+        checkReach(r.to, service, at);
         // Whether a call changes something in another service or outside system can't be told from the target,
         // so it is written, and the feature's Side effects can list it (review 3.2). An archived line is a record.
         const target = r.to ? entities[r.to] : undefined;
@@ -699,25 +707,28 @@ export function link(files: ParsedFile[]): Model {
       const guess = closest(d.contract!, have.map((n) => `v${n}`));
       report({ ...src(f, ["contract"]), message: `contract: ${d.contract} names a line ${service} does not have (contracts/${d.contract}/).`, hint: guess ? `Did you mean "${guess}"? Lines: ${have.map((n) => `v${n}`).join(", ")}.` : `Create it with npm run versions -- ${service} --contract.` });
     }
-    if (named === null && have.length > 1)
+    const protocol = protocolOf(d.entry);
+    const inProcess = protocol === "call";
+    if (inProcess && d.contract && d.status !== "archived")
+      report({ ...src(f, ["contract"]), severity: "warning", group: "Consistency", message: `${d.name} has no endpoint, so it is in no contract line, but it says contract: ${d.contract}.`, hint: "Remove contract:. What goes in and out is written under entry: call:." });
+    if (named === null && have.length > 1 && !inProcess)
       report({ ...src(f), message: `${service} has contract lines ${have.map((n) => `v${n}`).join(", ")}, so this feature must say which its entry is in.`, hint: `Add contract: v${have[have.length - 1]} next to entry:.` });
     const line = `v${named ?? have[have.length - 1] ?? 1}`;
     const contract = `${service}@${line}`;
-    const protocol = protocolOf(d.entry);
     const at = src(f, ["entry", protocol]);
     const entry = ENTRY_KINDS[protocol].resolve(d.entry[protocol] as never, {
       feature: f.address, service, file: f.file, at, entities, contracts, report, contract, contractDir: `${f.file.split("/").slice(0, 4).join("/")}/contracts/${line}`,
       resolve: (ref, allowed, what) => resolve(ref, scope, allowed, at, what),
     });
-    if (!entry.missing) usedEntries.add(entry.event ? `${service}#${entry.event}` : `${contract}#${entry.ref}`);
-    if (have.length) {
+    if (!entry.missing && !inProcess) usedEntries.add(entry.event ? `${service}#${entry.event}` : `${contract}#${entry.ref}`);
+    if (have.length && !inProcess) {
       entry.line = line;
       lineUsers.set(contract, [...(lineUsers.get(contract) ?? []), d.status]);
     }
     Object.assign(feature, { entry, input: entry.input, output: entry.output, errors: entry.errors });
     const proc = linkProcess(f, d.processes, service, scope);
     Object.assign(feature, { groups: proc.groups, steps: proc.steps, flow: proc.flow });
-    feature.dataflow = proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.map((x) => x.name)]);
+    feature.dataflow = proc.check([entry.protocol === "message" ? "message" : "request", ...entry.input.flatMap((x) => (inProcess ? [x.name, x.type] : [x.name]))]);
     // A group with a function of the same id: could it be replaced by a call to it?
     for (const g of feature.groups) {
       const fnAddr = `${service}/fn/${g.id}`;
@@ -778,6 +789,7 @@ export function link(files: ParsedFile[]): Model {
     (f.doc as ServiceDoc).uses?.forEach((u, i) => {
       const r = resolve(u.to, scope, TARGETS.use, src(f, ["uses", i, "to"]), "uses");
       if (r.to) checkScope(r.to, s.address, src(f, ["uses", i, "to"]), report);
+      checkReach(r.to, s.address, src(f, ["uses", i, "to"]));
       s.uses.push({ ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing });
       if (r.to) seen.add(r.to);
     });
@@ -984,7 +996,7 @@ function checkVersions(entities: Record<Address, Entity>, lineUsers: Map<string,
     const served = new Map<string, Feature>();
     for (const f of list) {
       // A draft is not served yet (a fresh --major copy shares its entry until changed); archived no longer is.
-      if (f.status === "archived" || f.status === "draft" || f.entry.missing) continue;
+      if (f.status === "archived" || f.status === "draft" || f.entry.missing || f.entry.inProcess) continue;
       const key = f.entry.event ?? `${f.entry.line ?? ""}#${f.entry.protocol}#${f.entry.ref}`;
       const before = served.get(key);
       if (before) report({ group, file: f.source.file, line: f.source.line, col: 1, message: `v${f.major} and v${before.major} of ${f.name} are both served and both start from ${f.entry.label}${f.entry.line ? ` in contract line ${f.entry.line}` : ""}: one operation has one handler.`, hint: `If only the process changed and callers see nothing new, the contract stays as it is: edit v${before.major} in place with a minor bump, or keep v${f.major} as status: draft and, when it ships, run npm run versions -- ${withoutVersion(f.address)}@v${f.major} --replace (makes it the default and archives v${before.major}). Only a change callers see needs its own operation in a new contract line.` });

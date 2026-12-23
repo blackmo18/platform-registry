@@ -27,6 +27,7 @@ import { ENTRY_USAGE, scaffold } from "./scaffold";
  *   npm run new -- feature school/roster/import --entry queue:sqs
  *   npm run new -- feature school/roster/audit --entry topic:kafka [--from <p>/<s>/ev/<channel>]
  *   npm run new -- feature school/roster/paid --entry webhook --from Stripe
+ *   npm run new -- feature school/roster/find-student --entry call           (no endpoint: its own service calls it)
  *
  *   --create-parent   also create the platform and service (or library) when they are missing
  *   --draft           features only: a design that isn't built yet (status: draft, drawn with a DRAFT tag)
