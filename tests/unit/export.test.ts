@@ -100,6 +100,16 @@ describe("export a final group to a function", () => {
     expect(problems(await load(), REGISTER).filter((d) => d.message.includes("no longer matches"))).toEqual([]);
   });
 
+  it("doesn't hold a deprecated line to the function: it keeps saying what it served", async () => {
+    const old = REGISTER.replace("/v2/", "/v1/");
+    await exportGroup({ feature: FEATURE, group: GROUP, root: dir });
+    await replaceIn(dir, old, "- Cache hit → use it", "- Cache hit → use it at once");
+    const drift = async () => (await load()).diagnostics.filter((d) => d.message.includes("no longer matches")).map((d) => d.file);
+    expect(await drift()).toEqual([]);
+    await replaceIn(dir, old, "status: deprecated", "status: live");
+    expect(await drift()).toEqual([old]);
+  });
+
   it("drops the pill and says what differs when either side changes", async () => {
     await exportGroup({ feature: FEATURE, group: GROUP, root: dir });
     await replaceIn(dir, FN_FILE, "Cache hit → use it", "Cache hit → use it at once");

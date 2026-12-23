@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 3.0.0
+version: 3.0.1
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -100,8 +100,8 @@ processes:
             to: student.fullName
           - from: request.idNumber
             to: student.idNumber
-          - from: request.age
-            to: student.age
+          - from: request.dateOfBirth
+            to: student.dateOfBirth
           - from: school.id
             to: student.school.id
           - from: school.name
@@ -131,7 +131,7 @@ processes:
         out: [SavedStudent]
         calls:
           - to: student-db
-            sends: INSERT Student { studentId, fullName, idNumber, school, age }
+            sends: INSERT Student { studentId, fullName, idNumber, school, dateOfBirth }
             gets: studentId · createdAt
       - id: publish-event
         kind: messaging

@@ -738,7 +738,8 @@ export function link(files: ParsedFile[]): Model {
       if (fn?.kind !== "function") continue;
       g.swap = swapOf(g, proc.groupSteps.get(g.id) ?? [], fn as FunctionEntity);
       // Exported and not yet swapped: the group still runs, so it is held to the same promise as its frozen function.
-      if (g.final && (fn as FunctionEntity).final && !g.swap.same)
+      // A line on its way out is not: it keeps saying what it served while the function goes on with the newer lines.
+      if (d.status !== "deprecated" && d.status !== "archived" && g.final && (fn as FunctionEntity).final && !g.swap.same)
         report({
           severity: "warning", file: f.file, line: g.line, col: 1,
           message: `Group "${g.title}" is final and was exported to fn/${g.id}, but no longer matches it: ${g.swap.differs.join(", ")}.`,
