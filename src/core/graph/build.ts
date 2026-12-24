@@ -24,15 +24,19 @@ export function nodeSet() {
   };
 }
 
-/** Adds an edge once, merging labels when two relations link the same pair. */
+/** Two texts as one list, each part once. */
+const joined = (a: string | undefined, b: string | undefined) => [...new Set([a, b].flatMap((t) => t?.split(" · ") ?? []))].join(" · ") || undefined;
+
+/** Adds an edge once, merging labels and details when two relations link the same pair. "owns" gives way to what the pair does. */
 export function edgeSet() {
   const map = new Map<string, GraphEdge>();
   return {
     add(e: GraphEdge) {
       const hit = map.get(e.id);
-      if (!hit) map.set(e.id, e);
-      else if (e.label && hit.label && !hit.label.split(" · ").includes(e.label)) hit.label = `${hit.label} · ${e.label}`;
-      else if (e.label && !hit.label) hit.label = e.label;
+      if (!hit) return void map.set(e.id, e);
+      const detail = joined(hit.detail ?? hit.label, e.detail ?? e.label);
+      if (e.label !== "owns") hit.label = hit.label === "owns" ? e.label : joined(hit.label, e.label);
+      if (detail !== hit.label) hit.detail = detail;
     },
     list: () => [...map.values()],
   };

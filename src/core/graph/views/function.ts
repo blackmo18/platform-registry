@@ -25,7 +25,7 @@ export function functionGraph(m: Model, fn: FunctionEntity): Graph {
       info: { ...(isFn ? functionInfo(m, f as FunctionEntity) : featureInfo(m, f as Feature)), action: { label: "Open at this step", href: `${urlOf(f.address)}#${nodeId.process(use.step)}` } },
     }));
     const call = st?.calls.find((c) => c.to === fn.address);
-    edges.add(edge(id, center, { label: call?.sends ?? "calls" }));
+    edges.add(edge(id, center, { label: "calls", detail: call?.sends }));
   }
 
   const owner = m.entities[fn.owner];

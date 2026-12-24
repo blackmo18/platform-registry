@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#f4f6fb,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1f4b,#e8ecf7);--mute:light-dark(#55617d,#a3aecb);--line:light-dark(#d9deea,#26386a);--dot:light-dark(#c9d0e0,#1f2f5c);
 --band:#0b1f4b;--acc:#e0115f;--accs:light-dark(#fde7ef,#3a0d24);
---c-service:light-dark(#2446c7,#7d97ff);--c-external:light-dark(#0e7c86,#4fc1c6);--c-database:light-dark(#6a4bd8,#a693ff);--c-queue:light-dark(#c2410c,#ff9a5c);--c-cache:light-dark(#15803d,#4ade80);--c-client:light-dark(#55617d,#a3aecb);
+--c-service:light-dark(#2446c7,#7d97ff);--c-external:light-dark(#0e7c86,#4fc1c6);--c-outside:light-dark(#4d6b0f,#b5d35c);--c-database:light-dark(#6a4bd8,#a693ff);--c-queue:light-dark(#c2410c,#ff9a5c);--c-cache:light-dark(#15803d,#4ade80);--c-client:light-dark(#55617d,#a3aecb);
 --c-platform:var(--ink);--c-feature:var(--acc);--c-api:var(--c-service);--c-input:var(--acc);--c-output:var(--acc);--c-group:var(--mute);
 --c-function:light-dark(#9a6b00,#f5c542);--gold:light-dark(#b8860b,#f5c542);--c-missing:light-dark(#c81e1e,#ff6b6b);--c-async:light-dark(#b45309,#f5b14c);--c-parallel:light-dark(#0f766e,#5eead4);--c-library:var(--c-function);--c-event:var(--c-queue);--c-endpoint:var(--c-service);--c-branch:var(--mute);--c-validation:light-dark(#55617d,#a3aecb);--c-transform:light-dark(#0f8a4f,#4cd08f);--c-processing:var(--c-service);--c-integration:var(--c-external);--c-persistence:var(--c-database);--c-messaging:var(--c-queue);--c-schedule:light-dark(#7a3fa0,#c99cf0);--c-response:var(--acc)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}

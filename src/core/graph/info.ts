@@ -81,7 +81,7 @@ export function isServiceOnly(e: Entity): boolean {
 export function variantOf(e: Entity, viewer?: { platform?: string }): Variant {
   switch (e.kind) {
     case "resource": return e.type;
-    case "service": return viewer?.platform && e.platform !== viewer.platform ? "external" : "service";
+    case "service": return viewer?.platform && e.platform !== viewer.platform ? "neighbour" : "service";
     case "event": return "event";
     default: return e.kind;
   }
@@ -117,7 +117,7 @@ export function featureInfo(m: Model, f: Feature): Info {
   const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
     variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f), ...codeInfo(m, f.address, f.code), draft: f.status === "draft" || undefined,
-    rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ...(f.entry.fn ? [...(f.entry.inProcess ? [] : [["Function", `${f.entry.fn.name}()`] as [string, string]]), ...f.entry.fn.rows] : []), ["Service", m.entities[f.service]?.name ?? f.service],
+    rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ...(f.entry.fn ? [...(f.entry.inProcess ? [] : [["Function", `${f.entry.fn.name}()`] as [string, string]]), ...f.entry.fn.rows] : []), ["Platform", m.entities[f.platform]?.name ?? f.platform], ["Service", m.entities[f.service]?.name ?? f.service],
       ...lineRows(f), ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
       ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],
     action: { label: "Open feature tree", href: urlOf(f.address) },
@@ -165,6 +165,9 @@ export function eventInfo(ev: EventEntity): Info {
 
 /** "HTTP · POST /students · registerStudent()", "gRPC · rpc SchoolLookup.GetSchool", "Kafka · consume student.registered". */
 export const entryLine = (e: EntryPoint) => (e.missing ? e.label : `${e.badge} · ${e.label}${e.fn && !e.inProcess ? ` · ${e.fn.name}()` : ""}`);
+
+/** The endpoint alone, without the function behind it: another service only ever calls the endpoint. */
+export const endpointOf = (e: EntryPoint) => (e.missing || e.inProcess ? e.label : `${e.badge} · ${e.label}`);
 
 /** The colour/icon variant of an entry box. */
 export const entryVariant = (e: EntryPoint): Variant =>

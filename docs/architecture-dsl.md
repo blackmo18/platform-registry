@@ -628,7 +628,7 @@ webhooks:
 | a webhook sender | `entry: { webhook: { from: <name or address> } }` | the feature |
 | a function used by a step | `calls: [{ to: fn/<id> }]` or `lib/<l>/<fn>` | the feature's step |
 
-A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called.
+A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called. The details box then names the platform, the service and the endpoint, read from the contract. When a step names only the service, it says the endpoint is **not named**: what `sends:` says is your own text, and nothing checks it.
 
 ### Inside a service: in-process calls
 

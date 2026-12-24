@@ -432,7 +432,7 @@ describe("views", () => {
     expect(g.nodes.some((n) => n.id === "group:data"), "no outer data lane").toBe(false);
     const sections = g.nodes.filter((n) => n.id.startsWith("group:data-")).sort((a, b) => a.position.y - b.position.y);
     expect(sections.every((n) => !n.parentId), "kind boxes are top level").toBe(true);
-    expect(sections.map((n) => n.data.label).sort()).toEqual(["Databases", "Events", "External services", "Queues", "Topics"]);
+    expect(sections.map((n) => n.data.label).sort()).toEqual(["Databases", "Events", "External systems", "Queues", "Topics"]);
     expect(sections.every((n) => n.type === "lane")).toBe(true);
     expect(new Set(sections.map((n) => n.position.x)).size, "sections line up").toBe(1);
     for (const [i, s] of sections.slice(1).entries()) expect(s.position.y).toBeGreaterThan(sections[i].position.y + sections[i].height!);

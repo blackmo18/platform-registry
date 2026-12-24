@@ -9,6 +9,7 @@ import { nodeId } from "../ids";
 import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
+import { calledName, calledRows, calledSub } from "./calls";
 import { depId } from "./shared";
 
 /**
@@ -121,7 +122,7 @@ function callersOf(m: Model, f: Feature): Kid[] {
 }
 
 export function featureSpec(m: Model, f: Feature): FeatureSpec {
-  const viewer = { platform: f.platform };
+  const viewer = { platform: f.platform, service: f.service };
   const entry = f.entry;
   const left: Branch[] = [];
 
@@ -197,7 +198,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       id,
       lane: t?.kind === "function" ? reachOf(t) : undefined,
       data: t
-        ? { variant: variantOf(t, viewer), label: t.name, sub: subOf(t), essential: t.kind === "function" && (t as FunctionEntity).essential, reach: chipOf(t), draft: (t.kind === "feature" && t.status === "draft") || undefined, final: finalOf(t), info: { ...infoOf(m, t, viewer), action: { label: `Open ${t.name}`, href: urlOf(t.address) } } }
+        ? { variant: variantOf(t, viewer), label: t.name, sub: calledSub(m, t, viewer), essential: t.kind === "function" && (t as FunctionEntity).essential, reach: chipOf(t), draft: (t.kind === "feature" && t.status === "draft") || undefined, final: finalOf(t), info: { ...infoOf(m, t, viewer), action: { label: `Open ${t.name}`, href: urlOf(t.address) } } }
         : { variant: "missing", label: `Missing: ${c.ref}`, sub: c.missing?.expectedFile, missing: true, info: missingInfo(c.missing ?? { ref: c.ref, reason: "not found" }) },
     });
   }
@@ -248,7 +249,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       data: {
         variant: t ? variantOf(t, viewer) : "missing",
         label: t?.name ?? `Missing: ${c.ref}`,
-        sub: [t ? subOf(t) : c.ref, usedBy].filter(Boolean).join(" · "),
+        sub: [t ? calledSub(m, t, viewer) : c.ref, usedBy].filter(Boolean).join(" · "),
         star: t?.kind === "function" && (t as FunctionEntity).essential,
         reach: t ? chipOf(t) : undefined,
         missing: !t,
@@ -257,7 +258,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           ...own,
           title: t?.name ?? `Missing: ${c.ref}`,
           description: `Used by ${usedBy}. ${own.description ?? ""}`.trim(),
-          rows: [["Target", c.to ?? c.ref], ...(own.rows ?? []).slice(0, 3)] as [string, string][],
+          rows: [["Target", c.to ?? c.ref], ...((t && calledRows(m, t, viewer, numbers)) ?? (own.rows ?? []).slice(0, 3))] as [string, string][],
           table: {
             title: "Calls", head: ["Step", "Does", "Sends", "Gets back"],
             rows: list.map((u) => [String(u.st.number), verbOf(u.st, u.c, u.t), u.c.sends ?? "", gotBack(u.c)]),
@@ -324,7 +325,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       : g.swap?.same
       ? { label: "Replace with a call", text: swapSnippet(g, g.swap.fn, exitsOf(g)), note: `Put this step in the group's place in ${f.source.file.split("/").at(-1)} when you choose to switch.` }
       : g.final && !g.swap
-        ? { label: "Export to a function", text: exportCommand(f.address, g.id), note: "Creates a private function of this service with the group's id. The feature is not changed." }
+        ? { label: "Export to a function", text: exportCommand(f.address, g.id), note: "Creates a function of this service with the group's id. The feature is not changed." }
         : undefined;
   /** Where a node goes next and where it is reached from, as the details box's links. */
   const linksOf = (id: string) => {
@@ -403,7 +404,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`, ...codeInfo(m, f.address, st.code),
           rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
           rules: st.rules, map: st.map,
-          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to]?.name) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
+          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to] && calledName(m, m.entities[c.to], viewer)) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
           links: ladder ? undefined : linksOf(st.id),
         },
       } satisfies NodeData,

@@ -104,7 +104,10 @@ export interface GraphEdge {
   target: string;
   sourceHandle?: string;
   targetHandle?: string;
+  /** What is drawn on the line: a word or a name. The rest goes in `detail`. */
   label?: string;
+  /** The full text, shown in the details box under Connections. The label stands in when there is none. */
+  detail?: string;
   /** Labels of quiet edges only show when the edge is lit. */
   quiet?: boolean;
   /** Draw in the colour of this variant (call lines in the feature tree). */
