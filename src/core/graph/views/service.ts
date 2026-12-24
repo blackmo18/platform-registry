@@ -64,7 +64,11 @@ export function serviceGraph(m: Model, s: Service): Graph {
   const focus: Record<string, string[]> = {};
   for (const fa of s.features.filter(isDefaultLine)) {
     const f = m.entities[fa] as Feature;
-    const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => depId(m, c.to, c.ref)));
+    const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => {
+      // A call to another service's feature lights that service: this page draws services, not their features.
+      const t = c.to ? m.entities[c.to] : undefined;
+      return depId(m, t?.kind === "feature" && t.service !== s.address ? t.service : c.to, c.ref);
+    }));
     focus[nodeId.feature(lineKey(f))] = [center, ...callers, ...deps];
   }
   // Function cards boxed by the level that may use them; lines still end on the cards.

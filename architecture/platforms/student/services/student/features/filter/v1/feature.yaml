@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: filter
-version: 1.0.2
+version: 1.0.3
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Filter students
 summary: Lists students by school and age range, 50 per page.
@@ -32,7 +32,7 @@ processes:
           - Skipped when school is an id
           - No match → empty result
         calls:
-          - to: school/schools
+          - to: school/schools/by-name
             sends: GET /schools?name= · { name }
             gets: School[] (up to 20) → ids
             effect: read

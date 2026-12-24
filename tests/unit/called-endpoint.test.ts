@@ -5,6 +5,7 @@ import { callParts } from "@/core/graph/views/calls";
 import { featureSpec } from "@/core/graph/views/feature";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Call, Feature, Model } from "@/core/model/types";
+import { lineKey } from "@/core/versions";
 import { pageView } from "@/core/page";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
@@ -58,6 +59,10 @@ describe("a service it depends on, or that calls in", () => {
     expect(rows(i)["Endpoints called"]).toBe("gRPC · rpc Ledger.PostEntry");
     expect(i.table!.head).toEqual(["Caller", "Endpoint"]);
     expect(i.table!.rows).toEqual([["Record confirmed payment", "rpc Ledger.PostEntry"]]);
+  });
+
+  it("lights the service when a feature that calls one of its endpoints is hovered", () => {
+    expect(service(m, "fees", "payments").focus![nodeId.feature(lineKey(m.entities["fees/payments/payment-confirmed"] as Feature))]).toContain(nodeId.dep("fees/ledger"));
   });
 
   it("marks an endpoint only the step names, and shows the platform on the box", () => {

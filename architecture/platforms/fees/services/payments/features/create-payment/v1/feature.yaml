@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: create-payment
-version: 1.0.2
+version: 1.0.3
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Start a payment
 summary: A parent starts paying a fee; the provider gives back a checkout page.
@@ -30,8 +30,8 @@ processes:
         does: Asks the Student Service whether the student exists.
         in: [ValidRequest]
         calls:
-          - to: student/student
-            sends: GET /students/{studentId}
+          - to: student/student/find
+            sends: "GET /students/{id} · { id: studentId }"
             gets: Student | 404
             effect: read
   - group: Take the payment

@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: enroll
-version: 1.0.2
+version: 1.0.3
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Enroll student in school
 summary: Adds a student to a school's roster.
@@ -28,7 +28,7 @@ processes:
     in: [ValidRequest]
     out: [School]
     calls:
-      - to: schools
+      - to: school/schools/by-id
         sends: "GET /schools/{id} · { id: schoolId }"
         gets: School | 404
         effect: read
