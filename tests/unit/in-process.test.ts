@@ -73,7 +73,7 @@ describe("calls inside a service are in-process", () => {
     expect(m.diagnostics).toEqual([]);
     const card = featureSpec(m, feature(m, "student/student/find")).process.targets.find((t) => t.id === nodeId.uses("student/student/register"))!;
     expect(card.tier).toBe(1);
-    expect(card.data.info!.table!.rows[0][1], "never the URL: it is not called over the network").toBe("function not named");
+    expect(card.data.info!.table!.rows[0][0], "never the URL: it is not called over the network").toBe("function not named");
     expect(featureBrief(m, "student/student/find").gaps.filter((g) => g.kind === "unhandled-failure")).toEqual([]);
   });
 

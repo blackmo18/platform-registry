@@ -141,7 +141,7 @@ describe("async calls to anything, and parallel groups", () => {
     const step = s.process.steps.find((x) => x.id === "process:publish-event")!.data;
     expect(step.async).toBe(true);
     expect(step.info.how).toMatch(/Publishes to .+ without waiting \(it answers ack \{ partition, offset \}, but nobody waits for it\)\./);
-    expect(step.info.table!.rows.map((r) => r[3])).toEqual(["not waited for: ack { partition, offset }", "not waited for: MessageId", "not waited for: 2xx from each subscriber"]);
+    expect(step.info.table!.rows.map((r) => r[2])).toEqual(["not waited for: ack { partition, offset }", "not waited for: MessageId", "not waited for: 2xx from each subscriber"]);
     const md = briefMarkdown(featureBrief(m, "student/student/register"));
     expect(md).toMatch(/\[async\] 5\. Publish event sends to .+ without waiting: cover what happens when it fails/);
     expect(md).toMatch(/\[async-no-failure-path\] 5\. Publish event sends to .+ with async: true, and nothing says what happens when that fails/);

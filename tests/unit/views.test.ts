@@ -340,7 +340,7 @@ describe("views", () => {
     expect(g.nodes.filter((n) => n.id.startsWith("uses:")).every((n) => !n.data.io)).toBe(true);
     const db = g.nodes.find((n) => n.id === "uses:student/res/student-db")!;
     expect(db.data.sub).toContain("steps 2, 4");
-    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "SELECT WHERE idNumber = :idNumber"], ["4", "INSERT Student"]]);
+    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["SELECT WHERE idNumber = :idNumber", "2"], ["INSERT Student", "4"]]);
     expect(g.focus!["uses:student/res/student-db"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student"]));
     expect(g.aliases?.["call:save-student:student-db"]).toBe("uses:student/res/student-db");
   });

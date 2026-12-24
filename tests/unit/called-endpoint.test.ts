@@ -40,10 +40,11 @@ describe("a called endpoint, on a feature page", () => {
     expect(d.sub).toBe("Student Service · Student Platform · step 2");
   });
 
-  it("names both in the step's own Calls table, and leaves what is not a service alone", () => {
-    const calls = (a: string) => spec(m, a).process.steps.flatMap((s) => s.data.info!.table?.rows.map((r) => r[0]) ?? []);
-    expect(calls("fees/payments/payment-confirmed")).toContain("Post ledger entry · Ledger Service · Fees Platform");
-    expect(calls("fees/payments/create-payment")).toEqual(expect.arrayContaining(["Student Service · Student Platform", "Payment provider"]));
+  it("heads each call of a step with its URL, method or name(), with no Call column", () => {
+    const table = (a: string, id: string) => spec(m, a).process.steps.find((s) => s.id === nodeId.process(id))!.data.info!.table!;
+    expect(table("fees/payments/payment-confirmed", "post-ledger")).toMatchObject({ lead: true, rows: [["rpc Ledger.PostEntry", "{ paymentId, studentId, amount }", "PostEntryResponse { entryId }"]] });
+    const heads = spec(m, "fees/payments/create-payment").process.steps.flatMap((s) => s.data.info!.table?.rows.map((r) => r[0]) ?? []);
+    expect(heads).toEqual(expect.arrayContaining(["validateUuid()", "GET /students/{studentId}", "POST /v1/intents"]));
   });
 
   it("tells another platform's service from a system outside every platform", () => {
@@ -133,9 +134,9 @@ describe("a call, split into what is called and its payload", () => {
     expect(callParts(x, { to: "student/student/find", sends: "id, lastName", inProcess: true } as Call)).toEqual({ call: "findStudent()", sends: "id, lastName" });
   });
 
-  it("has no Does column", () => {
+  it("heads a called service's calls the same way, with the step beside them", () => {
     expect(target(m, "fees/payments/create-payment", "student/student").info!.table).toEqual({
-      title: "Calls", head: ["Step", "Call", "Sends", "Gets back"], rows: [["2", "GET /students/{studentId}", "—", "Student | 404"]],
+      title: "Calls", lead: true, head: ["Call", "Step", "Sends", "Gets back"], rows: [["GET /students/{studentId}", "2", "—", "Student | 404"]],
     });
   });
 });

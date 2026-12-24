@@ -24,13 +24,6 @@ const otherService = (e: Entity, viewer: Viewer): Address | null => {
   return s && s !== viewer.service ? s : null;
 };
 
-/** "Post ledger entry · Ledger Service · Fees Platform": a called thing with where it is. Anything else keeps its name. */
-export function calledName(m: Model, e: Entity, viewer: Viewer): string {
-  const s = otherService(e, viewer);
-  if (!s) return e.name;
-  return [e.name, e.kind === "feature" && nameOf(m, s), nameOf(m, platformOf(s))].filter(Boolean).join(" · ");
-}
-
 /** The second line of a box: its platform and service come first when they are not the viewer's own. */
 export function calledSub(m: Model, e: Entity, viewer: Viewer): string | undefined {
   const s = otherService(e, viewer);
