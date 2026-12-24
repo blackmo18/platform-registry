@@ -56,7 +56,7 @@ describe("a service it depends on, or that calls in", () => {
   it("lists the endpoints called and the features calling them, on the service page", () => {
     const i = node(service(m, "fees", "payments"), nodeId.dep("fees/ledger")).info!;
     expect(rows(i)["Endpoints called"]).toBe("gRPC · rpc Ledger.PostEntry");
-    expect(i.table!.rows).toEqual([["Record confirmed payment, step 3", "rpc Ledger.PostEntry", "{ paymentId, studentId, amount }"]]);
+    expect(i.table!.rows).toEqual([["Record confirmed payment", "rpc Ledger.PostEntry"]]);
   });
 
   it("marks an endpoint only the step names, and shows the platform on the box", () => {
@@ -134,9 +134,9 @@ describe("a call, split into what is called and its payload", () => {
     expect(callParts(x, { to: "student/student/find", sends: "id, lastName", inProcess: true } as Call)).toEqual({ call: "findStudent()", sends: "id, lastName" });
   });
 
-  it("heads a called service's calls the same way, with the step beside them", () => {
+  it("heads a called service's calls the same way", () => {
     expect(target(m, "fees/payments/create-payment", "student/student").info!.table).toEqual({
-      title: "Calls", lead: true, head: ["Call", "Step", "Sends", "Gets back"], rows: [["GET /students/{studentId}", "2", "—", "Student | 404"]],
+      title: "Calls", lead: true, head: ["Call", "Sends", "Receives"], rows: [["GET /students/{studentId}", "—", "Student | 404"]],
     });
   });
 });

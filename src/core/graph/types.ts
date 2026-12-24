@@ -20,7 +20,7 @@ export interface Info {
   rows?: [string, string][];
   rules?: string[];
   map?: [string, string][];
-  /** `lead`: the first cell of each row goes on a line of its own above the rest, so long names leave room for the columns. */
+  /** `lead`: each row is laid out on its own: its first cell on top, after the first head as a label, then the other heads and cells. */
   table?: { title: string; head: string[]; rows: string[][]; lead?: boolean };
   /** code links: the file and symbol, with a page to open on hosts whose URLs are known. */
   code?: { text: string; href?: string; planned?: boolean }[];

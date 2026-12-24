@@ -82,7 +82,7 @@ function callsBetween(m: Model, from: Service, to: Service) {
       st.calls.flatMap((c: Call) => {
         const t = c.to ? m.entities[c.to] : undefined;
         if (!t || (t.kind !== "service" && t.kind !== "feature") || (t.kind === "service" ? t.address : serviceOf(t.address)) !== to.address) return [];
-        return [{ by: `${h.kind === "feature" ? lineName(h) : `${h.name}()`}, step ${st.number}`, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, ...callParts(m, c) }];
+        return [{ by: h.kind === "feature" ? lineName(h) : `${h.name}()`, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, ...callParts(m, c) }];
       })));
 }
 
@@ -102,8 +102,12 @@ export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Serv
     ...info,
     rows: [...rows.slice(0, 1), ["Endpoints called", said || "None: no step calls it yet"], ...rows.slice(1)],
     table: calls.length ? {
-      title: "Endpoint calls", lead: true, head: ["Called by", "Call", "Sends"],
-      rows: calls.map((c) => [several("from") ? `${c.from.name}: ${c.by}` : c.by, `${several("to") ? `${c.to.name}: ` : ""}${c.call || "not named"}`, cell(c.sends)]),
+      title: "Endpoint calls", head: ["Called by", "Call"],
+      // One row per caller and endpoint, however many steps make the call.
+      rows: [...new Map(calls.map((c) => {
+        const row = [several("from") ? `${c.from.name}: ${c.by}` : c.by, `${several("to") ? `${c.to.name}: ` : ""}${c.call || "not named"}`];
+        return [row.join("\n"), row] as const;
+      })).values()],
     } : undefined,
   };
 }

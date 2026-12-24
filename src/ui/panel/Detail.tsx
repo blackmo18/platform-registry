@@ -1,7 +1,7 @@
 "use client";
 import { KINDS } from "@/core/kinds";
 import type { Info } from "@/core/graph/types";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { HashLink } from "./HashLink";
 import { DraftTag } from "../icons";
 import { HowItWorks, NextTable } from "./HowItWorks";
@@ -24,19 +24,28 @@ function Command({ label, text, note }: NonNullable<Info["command"]>) {
   );
 }
 
-function InfoTable({ head, rows, lead }: NonNullable<Info["table"]>) {
-  const skip = lead ? 1 : 0;
+/** Plain, or one block per row: "Call GET /students/{id}", then its Sends and Receives. */
+function InfoTable({ title, head, rows, lead }: NonNullable<Info["table"]>) {
+  if (lead)
+    return (
+      <table className="wrap calls" aria-label={title}>
+        {rows.map((r, i) => (
+          <tbody key={i}>
+            <tr className="lead"><th scope="rowgroup" colSpan={head.length - 1}><span className="mute">{head[0]}</span> {r[0]}</th></tr>
+            <tr className="heads">{head.slice(1).map((c) => <th key={c}>{c}</th>)}</tr>
+            <tr>{r.slice(1).map((c, j) => <td key={j}>{c}</td>)}</tr>
+          </tbody>
+        ))}
+      </table>
+    );
   return (
     <table className="wrap">
       <thead>
-        <tr>{head.slice(skip).map((c) => <th key={c}>{c}</th>)}</tr>
+        <tr>{head.map((c) => <th key={c}>{c}</th>)}</tr>
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <Fragment key={i}>
-            {lead && <tr className="lead"><th scope="rowgroup" colSpan={head.length - 1}>{r[0]}</th></tr>}
-            <tr>{r.slice(skip).map((c, j) => <td key={j} className={j || lead ? "" : "mono"}>{c}</td>)}</tr>
-          </Fragment>
+          <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "" : "mono"}>{c}</td>)}</tr>
         ))}
       </tbody>
     </table>
@@ -105,7 +114,7 @@ export function Detail({ info }: { info: Info }) {
       )}
       {info.table && !!info.table.rows.length && (
         <div className={info.ladder ? "hsec" : undefined}>
-          <h3>{info.table.title}</h3>
+          {!info.table.lead && <h3>{info.table.title}</h3>}
           <InfoTable {...info.table} />
         </div>
       )}

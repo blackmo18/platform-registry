@@ -375,4 +375,4 @@ a.lref:hover{text-decoration-color:currentColor}
 .lfrom{margin:10px 0 0;color:var(--mute)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .warnbox{border:1px solid var(--c-async);border-left-width:4px;border-radius:8px;padding:8px 10px;margin:10px 0}.warnbox p{margin:0 0 6px}.warnbox pre{margin:0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
-.wrap td{overflow-wrap:anywhere}.wrap .lead th{border-bottom:0;padding-bottom:0;color:var(--ink)}.wrap .lead+tr td{padding-top:2px}
+.wrap td{overflow-wrap:anywhere}.calls{table-layout:fixed;margin-top:10px}.calls th{overflow-wrap:anywhere}.calls .lead th{border-bottom:0;padding-bottom:0;color:var(--ink)}.calls .lead .mute{font-weight:400;margin-right:4px}.calls .heads th{border-bottom:0;padding-bottom:0}.calls td{padding-top:2px}

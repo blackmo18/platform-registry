@@ -260,8 +260,13 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           description: `Used by ${usedBy}. ${own.description ?? ""}`.trim(),
           rows: [["Target", c.to ?? c.ref], ...((t && calledRows(m, t, viewer, numbers, list.map((u) => u.c))) ?? (own.rows ?? []).slice(0, 3))] as [string, string][],
           table: {
-            title: "Calls", lead: true, head: ["Call", "Step", "Sends", "Gets back"],
-            rows: list.map((u) => { const p = callParts(m, u.c); return [p.call || (u.t?.name ?? `Missing: ${u.c.ref}`), String(u.st.number), cell(p.sends), cell(gotBack(u.c))]; }),
+            title: "Calls", lead: true, head: ["Call", "Sends", "Receives"],
+            // Steps making the very same call share one entry; "Used by" names them all.
+            rows: [...new Map(list.map((u) => {
+              const p = callParts(m, u.c);
+              const row = [p.call || (u.t?.name ?? `Missing: ${u.c.ref}`), cell(p.sends), cell(gotBack(u.c))];
+              return [row.join("\n"), row] as const;
+            })).values()],
           },
           action: t ? { label: `Open ${t.name}`, href: urlOf(t.address) } : undefined,
         },
@@ -404,7 +409,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`, ...codeInfo(m, f.address, st.code),
           rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
           rules: st.rules, map: st.map,
-          table: st.calls.length ? { title: "Calls", lead: true, head: ["Call", "Sends", "Gets back"], rows: st.calls.map((c) => {
+          table: st.calls.length ? { title: "Calls", lead: true, head: ["Call", "Sends", "Receives"], rows: st.calls.map((c) => {
             if (c.group) return [`Group: ${groupById.get(c.group)?.title ?? c.group}`, cell(c.sends), cell(c.gets)];
             // The URL, rpc, name() or statement heads the call; the dependency's name stands in when the step gives none.
             const p = callParts(m, c);
