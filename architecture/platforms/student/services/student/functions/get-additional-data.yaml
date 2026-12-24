@@ -3,10 +3,9 @@
 apiVersion: registry/v1
 kind: function
 id: get-additional-data
-version: 1.0.2
+version: 1.0.4
 name: getAdditionalData
 type: function
-visibility: private
 description: Looks up the school and builds the record.
 signature:
   input:
@@ -31,7 +30,7 @@ processes:
       - to: school-cache
         sends: GET school:{schoolId}
         gets: School | miss
-      - to: school/schools
+      - to: school/schools/by-id
         sends: "GET /schools/{id} · { id: schoolId }"
         gets: School { id, name, address } | 404
         effect: read
@@ -65,5 +64,5 @@ processes:
         gets: registeredDay
 # Settled: npm run check warns when this changes. To accept a change: npm run freeze -- student/student/fn/get-additional-data
 final:
-  since: 2026-12-23
-  fingerprint: 5d1ccbe45e5e0dbb
+  since: 2026-12-24
+  fingerprint: 404ee3fef079782a

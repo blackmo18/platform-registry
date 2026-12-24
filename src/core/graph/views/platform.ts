@@ -5,6 +5,7 @@ import { box, edge, edgeSet } from "../build";
 import { nodeId } from "../ids";
 import { clientInfo, isServiceOnly, libraryInfo, serviceInfo, subOf } from "../info";
 import type { Graph, GraphNode, Group } from "../types";
+import { relationOf, withCalls } from "./calls";
 import { depId, dependencyNode, functionNode } from "./shared";
 
 /** A lane replaced by one top-level box per kind of thing it holds. The layout orders the boxes to cross few lines. */
@@ -20,15 +21,16 @@ function byKind(lane: Group, nodes: ReadonlyMap<string, GraphNode>): Group[] {
 }
 
 /**
- * One platform in lanes: who comes in, client-facing and internal services, the data it owns,
+ * One platform in lanes: who comes in, its services by who may call them, the data it owns,
  * what other platforms provide, and the code (functions) it relies on.
  */
 export function platformGraph(m: Model, p: Platform): Graph {
   const viewer = { platform: p.address };
   const lanes = {
     callers: { id: nodeId.group("callers"), title: "Clients and callers", note: "Who comes in", items: [] as string[] },
-    facing: { id: nodeId.group("client-facing"), title: "Client-facing services", note: "Exposed to the outside", items: [] as string[] },
-    internal: { id: nodeId.group("internal"), title: "Internal services", note: "Only called from inside", items: [] as string[] },
+    client: { id: nodeId.group("client-facing"), title: "Client-facing services", note: "Client apps and other platforms may call them", items: [] as string[] },
+    platforms: { id: nodeId.group("platform-facing"), title: "Platform-facing services", note: "Other platforms may call them", items: [] as string[] },
+    internal: { id: nodeId.group("internal"), title: "Internal services", note: "Only this platform's services may call them", items: [] as string[] },
     data: { id: nodeId.group("data"), title: "Data and messaging", note: "Owned by this platform", items: [] as string[] },
     others: { id: nodeId.group("others"), title: "Provided by other platforms", note: "Who provides what", items: [] as string[] },
     libs: { id: nodeId.group("platform-libraries"), title: "Platform libraries", note: "Shared by this platform's services only", items: [] as string[] },
@@ -45,7 +47,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
 
   const services = p.services.map((a) => m.entities[a] as Service);
   for (const s of services)
-    put(s.facing === "client" ? lanes.facing : lanes.internal, box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), info: serviceInfo(m, s, viewer) }));
+    put(lanes[s.facing], box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), info: serviceInfo(m, s, viewer) }));
 
   // Who comes in: clients, and services of other platforms that use ours.
   for (const ca of m.clients) {
@@ -53,7 +55,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
     const mine = c.uses.filter((u) => u.to && platformOf(u.to) === p.address);
     if (!mine.length) continue;
     const id = put(lanes.callers, box(nodeId.client(c.id), { variant: "client", label: c.name, sub: subOf(c), info: clientInfo(m, c) }));
-    for (const u of mine) edges.add(edge(id, nodeId.service(u.to!), { label: u.how ?? "uses", quiet: true }));
+    for (const u of mine) edges.add(edge(id, nodeId.service(u.to!), { label: "calls", detail: u.how, quiet: true }));
   }
   for (const other of Object.values(m.entities).filter((e): e is Service => e.kind === "service" && e.platform !== p.address)) {
     for (const u of other.uses) {
@@ -61,7 +63,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
       const into = target?.kind === "feature" ? target.service : target?.kind === "function" ? target.owner : u.to;
       if (!into || platformOf(into) !== p.address || m.entities[into]?.kind !== "service") continue;
       const id = put(lanes.callers, dependencyNode(m, other.address, undefined, viewer, `${m.entities[other.platform]?.name} · calls in`));
-      edges.add(edge(id, nodeId.service(into), { label: u.how ?? "uses", quiet: true }));
+      edges.add(edge(id, nodeId.service(into), { label: "calls", detail: u.how, quiet: true }));
     }
   }
 
@@ -82,17 +84,27 @@ export function platformGraph(m: Model, p: Platform): Graph {
       let id: string;
       const lib = t?.kind === "function" ? libraryOf(t.address) : null;
       if (lib && scopeOf(lib)?.level === "platform" && m.entities[lib]) {
-        edges.add(edge(nodeId.service(s.address), libBox(m.entities[lib] as Library), { label: `calls ${t!.name}`, quiet: true }));
+        edges.add(edge(nodeId.service(s.address), libBox(m.entities[lib] as Library), { label: "uses", detail: `calls ${t!.name}`, quiet: true }));
         continue;
       }
       if (t?.kind === "service" && t.platform === p.address) id = nodeId.service(t.address);
       else if (t?.kind === "function") id = put(lanes.code, functionNode(m, t as FunctionEntity));
       else if (!t) id = put(lanes.data, dependencyNode(m, null, u.missing, viewer));
       else if (platformOf(t.address) === p.address) id = put(lanes.data, dependencyNode(m, t.address, undefined, viewer));
-      else id = put(lanes.others, dependencyNode(m, t.address, undefined, viewer, t.kind === "service" ? (t as Service).provides ?? subOf(t) : undefined));
-      edges.add(edge(nodeId.service(s.address), id ?? depId(m, to, u.ref), { label: u.how ?? (t?.kind === "function" ? "calls" : "uses"), quiet: true }));
+      else id = put(lanes.others, dependencyNode(m, t.address, undefined, viewer, t.kind === "service" ? [m.entities[t.platform]?.name, t.provides].filter(Boolean).join(" · ") : undefined));
+      edges.add(edge(nodeId.service(s.address), id ?? depId(m, to, u.ref), { label: relationOf(m, s, to), detail: u.how, quiet: true }));
     }
     for (const fa of s.functions) if (!isServiceOnly(m.entities[fa])) put(lanes.code, functionNode(m, m.entities[fa] as FunctionEntity));
+  }
+
+  // A service of another platform says which endpoints are called: ours by it, or its by us.
+  for (const lane of [lanes.callers, lanes.others]) for (const id of lane.items) {
+    const other = Object.values(m.entities).find((e): e is Service => e.kind === "service" && nodeId.dep(e.address) === id);
+    const n = nodes.get(id)!;
+    if (!other || !n.data.info) continue;
+    const at = (e: string) => services.filter((s) => nodeId.service(s.address) === e);
+    const pairs = edges.list().flatMap((e) => (e.source === id ? at(e.target).map((s) => ({ from: other, to: s })) : e.target === id ? at(e.source).map((s) => ({ from: s, to: other })) : []));
+    n.data.info = withCalls(m, n.data.info, pairs);
   }
 
   const groups = Object.values(lanes)

@@ -37,13 +37,12 @@
       "description": "What kind of code it is"
     },
     "visibility": {
+      "description": "Library functions only, and required there. public: anyone who may use the library; private: the library's own code. A service's function is never written with one: only its own service may call it",
       "type": "string",
       "enum": [
         "public",
-        "internal",
         "private"
-      ],
-      "description": "Who may call it: public anyone; internal its platform (library functions: anyone); private its own service"
+      ]
     },
     "essential": {
       "description": "Everyone should know this one: drawn as a special node everywhere it is used",
@@ -363,7 +362,7 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
+                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
                       "type": "string",
                       "enum": [
                         "create",
@@ -681,7 +680,7 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
+                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
                             "type": "string",
                             "enum": [
                               "create",
@@ -753,7 +752,6 @@
     "name",
     "kind",
     "type",
-    "visibility",
     "description"
   ],
   "additionalProperties": false

@@ -2,10 +2,9 @@
 apiVersion: registry/v1
 kind: function
 id: build-student-record
-version: 1.0.0
+version: 1.0.1
 name: buildStudentRecord
 type: function
-visibility: private
 description: Maps a valid registration request and its school onto the stored Student record.
 signature:
   input:

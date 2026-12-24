@@ -32,7 +32,7 @@ describe("export a final group to a function", () => {
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
 
-  it("creates a private function with the group's id and leaves the feature as it was", async () => {
+  it("creates a service function with the group's id and leaves the feature as it was", async () => {
     const before = await readFile(path.join(dir, REGISTER), "utf8");
     expect(group(await load()).swap).toBeUndefined();
     const changes = await exportGroup({ feature: FEATURE, group: GROUP, root: dir, today: "2026-12-18" });
@@ -43,7 +43,8 @@ describe("export a final group to a function", () => {
     expect(m.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(problems(m, FN_FILE)).toEqual([]);
     const f = fn(m);
-    expect(f).toMatchObject({ id: GROUP, name: "getAdditionalData", visibility: "private" });
+    expect(f).toMatchObject({ id: GROUP, name: "getAdditionalData" });
+    expect(f.visibility).toBeUndefined();
     expect(f.steps.map((s) => s.id)).toEqual(["resolve-school", "build-record"]);
     expect(f.signature.input).toEqual([{ name: "validRequest", type: "ValidRequest" }]);
     expect(f.signature.output).toEqual([{ name: "studentRecord", type: "StudentRecord" }]);

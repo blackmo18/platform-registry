@@ -5,7 +5,7 @@ import { step, type EntryContext, type EntryPlan } from "./types";
 export const fn = async (_detail: string | undefined, ctx: EntryContext): Promise<EntryPlan> => ({
   entry: {
     fn: {
-      name: functionNameFor(ctx.feature), visibility: "private",
+      name: functionNameFor(ctx.feature),
       input: [{ name: "query", type: "Query" }], output: [{ name: "result", type: "Result" }],
     },
   },

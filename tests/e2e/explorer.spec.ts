@@ -624,6 +624,14 @@ test.describe("the Fees and Notifications samples", () => {
     await expect(page.locator(".dock")).toContainText("Dispatcher (Notifications Platform)");
   });
 
+  test("a step's calls fit the details box, each headed by its URL or method", async ({ page }) => {
+    await page.goto("/platform/fees/service/payments/feature/payment-confirmed#process:post-ledger");
+    const table = page.locator(".dc table.wrap");
+    await expect(table.locator("tr.lead")).toHaveText(["Call rpc Ledger.PostEntry"]);
+    await expect(table.locator("tr.heads th")).toHaveText(["Sends", "Receives"]);
+    expect(await table.evaluate((t) => t.scrollWidth <= t.parentElement!.clientWidth), "nothing is cut off").toBe(true);
+  });
+
   for (const [url, badge] of [
     ["/platform/fees/service/ledger/feature/list-balances", "gRPC"],
     ["/platform/fees/service/payments/feature/payment-confirmed", "Webhook"],

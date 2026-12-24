@@ -4,19 +4,20 @@ import { box } from "../build";
 import { nodeId } from "../ids";
 import { chipOf, functionInfo, infoOf, missingInfo, subOf, variantOf } from "../info";
 import type { GraphNode } from "../types";
+import { calledSub, type Viewer } from "./calls";
 
 /**
  * The node for something a service or feature depends on: a dependency (`dep:`), a function (`fn:`)
  * or a missing target (`missing:`). Used by every view so a dependency looks the same everywhere.
  */
-export function dependencyNode(m: Model, target: Address | null, missing: Missing | undefined, viewer: { platform?: string }, sub?: string): GraphNode {
+export function dependencyNode(m: Model, target: Address | null, missing: Missing | undefined, viewer: Viewer, sub?: string): GraphNode {
   if (!target || !m.entities[target]) {
     const miss = missing ?? { ref: target ?? "?", reason: "not found" };
     return box(nodeId.missing(miss.ref), { variant: "missing", label: `Missing: ${miss.ref}`, sub: miss.expectedFile ?? miss.reason, missing: true, info: missingInfo(miss) });
   }
   const e = m.entities[target];
   if (e.kind === "function") return functionNode(m, e, sub);
-  return box(nodeIdFor(e), { variant: variantOf(e, viewer), label: e.name, sub: sub ?? subOf(e), reach: chipOf(e), draft: (e.kind === "feature" && e.status === "draft") || undefined, info: infoOf(m, e, viewer) });
+  return box(nodeIdFor(e), { variant: variantOf(e, viewer), label: e.name, sub: sub ?? calledSub(m, e, viewer), reach: chipOf(e), draft: (e.kind === "feature" && e.status === "draft") || undefined, info: infoOf(m, e, viewer) });
 }
 
 export function functionNode(m: Model, fn: FunctionEntity, sub?: string): GraphNode {

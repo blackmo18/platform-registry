@@ -20,7 +20,8 @@ export interface Info {
   rows?: [string, string][];
   rules?: string[];
   map?: [string, string][];
-  table?: { title: string; head: string[]; rows: string[][] };
+  /** `lead`: each row is laid out on its own: its first cell on top, after the first head as a label, then the other heads and cells. */
+  table?: { title: string; head: string[]; rows: string[][]; lead?: boolean };
   /** code links: the file and symbol, with a page to open on hosts whose URLs are known. */
   code?: { text: string; href?: string; planned?: boolean }[];
   /** A feature that is designed but not served yet. */
@@ -104,7 +105,10 @@ export interface GraphEdge {
   target: string;
   sourceHandle?: string;
   targetHandle?: string;
+  /** What is drawn on the line: a word or a name. The rest goes in `detail`. */
   label?: string;
+  /** The full text, shown in the details box under Connections. The label stands in when there is none. */
+  detail?: string;
   /** Labels of quiet edges only show when the edge is lit. */
   quiet?: boolean;
   /** Draw in the colour of this variant (call lines in the feature tree). */

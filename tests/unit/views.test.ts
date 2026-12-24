@@ -302,7 +302,7 @@ describe("views", () => {
     expect(g.nodes.find((n) => n.id === "api:endpoint")).toBeUndefined();
     const sig = g.nodes.find((n) => n.id === "api")!;
     expect(sig.data).toMatchObject({ label: "Signature" });
-    expect(sig.data.info?.rows).toContainEqual(["Visibility", "private"]);
+    expect(sig.data.info?.rows).toEqual([]);
     expect(sig.data.info?.description).toContain("getAdditionalData(validRequest)");
     const kids = g.edges.filter((e) => e.source === "api").map((e) => e.target);
     expect(kids).toEqual(["input:fields", "output:fields"]);
@@ -340,7 +340,7 @@ describe("views", () => {
     expect(g.nodes.filter((n) => n.id.startsWith("uses:")).every((n) => !n.data.io)).toBe(true);
     const db = g.nodes.find((n) => n.id === "uses:student/res/student-db")!;
     expect(db.data.sub).toContain("steps 2, 4");
-    expect(db.data.info.table?.rows.map((r) => r.slice(0, 2))).toEqual([["2", "read"], ["4", "create"]]);
+    expect(db.data.info.table?.rows.map((r) => r[0])).toEqual(["SELECT WHERE idNumber = :idNumber", "INSERT Student"]);
     expect(g.focus!["uses:student/res/student-db"]).toEqual(expect.arrayContaining(["process:check-duplicate", "process:save-student"]));
     expect(g.aliases?.["call:save-student:student-db"]).toBe("uses:student/res/student-db");
   });
@@ -432,7 +432,7 @@ describe("views", () => {
     expect(g.nodes.some((n) => n.id === "group:data"), "no outer data lane").toBe(false);
     const sections = g.nodes.filter((n) => n.id.startsWith("group:data-")).sort((a, b) => a.position.y - b.position.y);
     expect(sections.every((n) => !n.parentId), "kind boxes are top level").toBe(true);
-    expect(sections.map((n) => n.data.label).sort()).toEqual(["Databases", "Events", "External services", "Queues", "Topics"]);
+    expect(sections.map((n) => n.data.label).sort()).toEqual(["Databases", "Events", "External systems", "Queues", "Topics"]);
     expect(sections.every((n) => n.type === "lane")).toBe(true);
     expect(new Set(sections.map((n) => n.position.x)).size, "sections line up").toBe(1);
     for (const [i, s] of sections.slice(1).entries()) expect(s.position.y).toBeGreaterThan(sections[i].position.y + sections[i].height!);

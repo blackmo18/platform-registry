@@ -2,7 +2,17 @@
 
 Architecture as code. You describe platforms, services, features and functions in small YAML files, and the app draws them as diagrams you can click through:
 
-**all platforms → one platform → one service → one feature (its process, step by step) → one function**
+**the landscape (all platforms) → one platform → one service → one feature (its process, step by step) → one function**
+
+| Term | Meaning |
+|---|---|
+| Landscape | All the platforms together. It is a set of platforms, not a set of microservices |
+| Platform | A product area owned by one team, made of one or more services |
+| Service | A part of one platform with its own owner, features and contracts, whether it runs alone (a microservice) or shares an app |
+| Entry point | A way to start one of its features: an **endpoint** (HTTP, gRPC, message, schedule, webhook) from outside, or an **entry function** that only its own code calls |
+| Function | Either a service's own, called only inside it, or in a library, which is how services share code |
+
+See [Terms](docs/architecture-dsl.md#terms) for the rest.
 
 Every level has its own URL, and the part after `#` selects a node on it, so you can share a link that points at one step:
 
@@ -54,7 +64,7 @@ examples/student-service/               # sample code and tests for two features
 
 Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.
 
-A feature starts from exactly one `entry`: `http`, `grpc`, `message`, `schedule` or `webhook`. An optional `fn` next to it names the function that code calls directly, and `fn` alone is a feature with no endpoint. Its inputs and outputs, and those of its `fn`, come from the contract the entry names (`fn` alone writes them itself). Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
+A feature's `entry` has at most one endpoint (`http`, `grpc`, `message`, `schedule` or `webhook`) and at most one entry function (`fn`), and needs one of the two. The function is what code of the same service calls directly; `fn` alone is a feature with no endpoint. Its inputs and outputs, and those of its `fn`, come from the contract the entry names (`fn` alone writes them itself). Entries that send no reply get an Outcome box (ack, retries, dead letter, idempotency). Every feature gets an Emits box, worked out from its calls.
 
 The samples cover each kind:
 
@@ -97,7 +107,7 @@ architecture/platforms/school/services/roster/features/enroll/v1/feature.yaml:39
 `check` also reports:
 - operationIds that are not in the contract
 - duplicate step or call ids
-- calls to another service's private functions
+- calls to another service's functions, or to an `internal` service of another platform
 - invalid OpenAPI, `.proto` or AsyncAPI contracts, and references outside the contract file
 - an `entry` with no protocol or two, an unknown operationId or rpc (with "did you mean"), a missing channel, a bad cron or time zone
 - operations, rpcs and received channels that no feature starts from

@@ -2,14 +2,14 @@
 apiVersion: registry/v1
 kind: feature
 id: find
-version: 1.0.2
+version: 1.0.3
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Find student
 summary: Looks a student up by id, or lists students whose last name matches.
 contract: v1
 entry:
   http: findStudent
-  fn: { name: findStudent, visibility: private }
+  fn: { name: findStudent }
 processes:
   - id: validate-query
     kind: validation

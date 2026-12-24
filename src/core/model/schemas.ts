@@ -53,11 +53,14 @@ export const PlatformSchema = z.strictObject({
   libraries: lines("platform library").optional(),
 });
 
+/** Who may call a service's endpoints, narrowest first. Each value includes the ones before it. */
+export const FACINGS = ["internal", "platforms", "client"] as const;
+
 export const ServiceSchema = z.strictObject({
   ...header,
   kind: z.literal("service"),
   code: z.string().optional().describe("Catalogue code, e.g. SVC-SCH-STU"),
-  facing: z.enum(["client", "internal"]).describe("client: client apps may call it; internal: only other services"),
+  facing: z.enum(FACINGS).describe("Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too"),
   owner: text.describe("Team that owns it"),
   runtime: text.describe("Language, framework or platform it runs on"),
   repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
@@ -76,7 +79,7 @@ const call = z.strictObject({
   to: ref.describe("What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on)"),
   sends: z.union([z.string(), z.array(z.string().min(1, "must not be empty")).min(1, "must name at least one input")]).optional().describe("What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked"),
   gets: z.string().optional().describe("What comes back, including failures"),
-  effect: z.enum(["create", "update", "delete", "publish", "read"], { error: "effect is one of create, update, delete, publish or read (write and call were replaced: say what the call changes there)" }).optional().describe("What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes."),
+  effect: z.enum(["create", "update", "delete", "publish", "read"], { error: "effect is one of create, update, delete, publish or read (write and call were replaced: say what the call changes there)" }).optional().describe("What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes."),
   async: z.boolean().optional().describe("Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for."),
 });
 
@@ -161,9 +164,9 @@ export const FeatureSchema = z.strictObject({
   processes: processList.min(1, "a feature needs at least one step").describe("Steps in order; a step or a named group of steps"),
 });
 
-/** Keys that older feature files used, and what replaced them. */
+/** Keys that older feature files used, by path, and what replaced them. */
 export const RENAMED_KEYS: Partial<Record<FileKind, Record<string, string>>> = {
-  feature: { api: "Write entry: { http: <operationId> } instead of api.", trigger: "Write entry: { message: <event address> } instead of trigger: { event }." },
+  feature: { api: "Write entry: { http: <operationId> } instead of api.", trigger: "Write entry: { message: <event address> } instead of trigger: { event }.", "entry.fn.visibility": "Remove it: only code of the same service calls an entry function. Other services call the endpoint." },
 };
 
 const field = z.strictObject({ name: text.describe("Parameter or result name"), type: text.describe("Its type, as written in code"), description: z.string().optional().describe("A note shown next to it") }).describe("{ name, type, description? }");
@@ -173,7 +176,7 @@ export const FunctionSchema = z
     ...header,
     kind: z.literal("function"),
     type: z.enum(["function", "util", "class"]).describe("What kind of code it is"),
-    visibility: z.enum(["public", "internal", "private"]).describe("Who may call it: public anyone; internal its platform (library functions: anyone); private its own service"),
+    visibility: z.enum(["public", "private"], { error: "must be public or private: the library's level already says which platform or service may use it. A service's function takes no visibility" }).optional().describe("Library functions only, and required there. public: anyone who may use the library; private: the library's own code. A service's function is never written with one: only its own service may call it"),
     essential: z.boolean().optional().describe("Everyone should know this one: drawn as a special node everywhere it is used"),
     module: z.string().optional().describe("Import path, if not the library's module"),
     description: text.describe("What it does and when to use it"),

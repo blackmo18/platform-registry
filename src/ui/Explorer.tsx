@@ -133,7 +133,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
           .filter((e) => e.source === selected || e.target === selected)
           .map((e) => {
             const other = e.source === selected ? e.target : e.source;
-            return { id: other, out: e.source === selected, name: graph.nodes.find((n) => n.id === other)?.data.label ?? other, label: e.label };
+            return { id: other, out: e.source === selected, name: graph.nodes.find((n) => n.id === other)?.data.label ?? other, label: e.detail ?? e.label };
           })
       : [];
 

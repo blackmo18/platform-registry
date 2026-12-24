@@ -51,12 +51,35 @@ platform ─┬─ service ─┬─ feature ── steps ── calls ──▶
           └─ library ── function   (platform level: its services only)
 library ──── function (global level: every platform)
 client ───── uses client-facing services
+
+landscape = every platform, with its clients and global libraries
 ```
+
+### Terms
+
+Everything here together is the **landscape**: a set of platforms. A platform is made of services, and services call each other inside a platform or across platforms.
+
+| Term | What it means here |
+|---|---|
+| **landscape** | All the platforms, with the clients and shared libraries around them: the home page |
+| **platform** | A product area owned by one team, made of one or more services |
+| **service** | A part of one platform with its own owner, features and contracts, usually deployed on its own |
+| **entry point** | Any way to start a feature: an endpoint, an entry function, or both (one of each at most). A service's entry points are those of its features |
+| **endpoint** | A way in from outside the service: HTTP, gRPC, message, schedule or webhook |
+| **entry function** | `entry.fn`: the function that runs a feature, called directly in code by its own service only |
+| **facing** | Who may call a service's endpoints: `internal`, `platforms` or `client` |
+
+- **"Microservice" is not a level.** It says how a service is deployed, not what it is, so write `service` whether it runs alone or shares an app, and say how it runs in `runtime:`. The landscape is a set of platforms, never "a set of microservices".
+- **Services share in two ways only.** To use another service, call one of its endpoints. To share code, put it in a library. So a function is either a service's own, or in a library.
+
+Why: `internal` and `public` used to mean one thing on a service and another on a function, and a service could be entered two ways with two sets of rules. Now one key, `facing`, says who may call a service, and a library's level says who may use its functions.
+
+### Kinds
 
 | Kind | What it is | Lives in |
 |---|---|---|
 | platform | A product area owned by one team, such as the School Directory | `platforms/<p>/platform.yaml` |
-| service | A deployable unit inside a platform | `platforms/<p>/services/<s>/service.yaml` |
+| service | A part of one platform with its own owner, features and contracts, usually deployed on its own | `platforms/<p>/services/<s>/service.yaml` |
 | feature | One thing a service does, from how it starts to what it produces | `platforms/<p>/services/<s>/features/<f>/v<n>/feature.yaml`, one folder per major line (see [Versions](#7-versions-and-explicit-loading)) |
 | function | A piece of code important enough to draw | `.../services/<s>/functions/<fn>.yaml`, or `<library folder>/functions/<fn>.yaml` |
 | library | A package of functions, at the level it is shared at | `libraries/<l>/v<n>/`, `platforms/<p>/libraries/<l>/v<n>/` or `.../services/<s>/libraries/<l>/v<n>/`, each with `library.yaml` and `functions/` |
@@ -156,7 +179,7 @@ kind: service
 id: payments
 version: 1.0.0
 name: Payments Service
-facing: client               # client: apps may call it · internal: only other services
+facing: client               # who may call its endpoints: internal · platforms · client
 owner: Finance team
 runtime: Kotlin · Spring Boot 3
 provides: fee payments for parents   # labels the line on the home page when another platform uses it
@@ -169,6 +192,16 @@ uses:                        # everything it depends on; draws the service page 
   - to: student/student      # another platform: full address
     how: check student exists
 ```
+
+`facing` says who may call the service's endpoints. Each value includes the ones above it:
+
+| `facing` | Who may call it | Lane on the platform page |
+|---|---|---|
+| `internal` | services of its own platform | Internal services |
+| `platforms` | services of other platforms too | Platform-facing services |
+| `client` | client apps too | Client-facing services |
+
+It says nothing about the protocol: an internal service may have HTTP endpoints, and a client-facing one gRPC. It is only about calls. A webhook an outside system sends, and messages read from another platform's queue or topic, need no wider `facing`.
 
 `uses` is the service's dependency list, the bird's-eye view. The calls inside its features (section 5) are the detailed view. Keep the two in step: anything a feature calls should be in `uses`.
 
@@ -221,7 +254,7 @@ Inputs, outputs and error codes are never written in the feature. They come from
 | Message | `message: fees/payments/ev/payment-recorded` | a channel in some service's `asyncapi.yaml` | payload, broker, who publishes it, the queue or topic carrying it |
 | Schedule | `schedule: { cron: "30 3 * * *", timezone: Europe/London }` or `schedule: { every: 15m }` | nothing: the clock starts it | the schedule in words ("Every day at 03:30") |
 | Webhook | `webhook: { operation: providerEvents, from: fees/res/payment-provider, event: payment.succeeded, signature: …, sender-retries: … }` | the receiving operationId in `api.openapi.yaml` | payload, sender, signature, the status we answer |
-| Function | `fn: { name: findStudent, visibility: private }`, plus `input` and `output` when it stands alone | nothing | the function between the endpoint and the feature, and which features and functions call it |
+| Function | `fn: { name: findStudent }`, plus `input` and `output` when it stands alone | nothing | the function between the endpoint and the feature, and which features and functions call it |
 
 An inbound webhook could also be written as `http:`. Use `webhook:` when another system calls you: the diagram then shows who sends it, how the request is verified, and what the sender does if you fail.
 
@@ -437,7 +470,7 @@ npm run export -- student/student/register get-additional-data [--dry-run]
 ```
 
 The command creates `services/<service>/functions/<group id>.yaml` and **changes nothing else**: the feature keeps its group. The new function has:
-- the group's id, and its title in camelCase as `name`; `visibility: private`; the group's description;
+- the group's id, and its title in camelCase as `name`; the group's description;
 - a `signature` from the group's `in` and `out` (`[ValidRequest]` → `validRequest: ValidRequest`);
 - its steps as `processes:`, copied as written, comments included. A step's links out of the group are left out, because where the feature goes after the group is the feature's business;
 - `final: { since, fingerprint }`.
@@ -456,7 +489,7 @@ id: validate-uuid
 version: 2.1.0
 name: validateUuid
 type: util                   # function · util · class
-visibility: public           # public · internal · private
+visibility: public           # library functions only: public · private
 essential: true              # draw it as a special node everywhere it is used
 description: The one place uuids are validated. Every id from outside must pass through it.
 signature:
@@ -466,6 +499,8 @@ signature:
     - { name: ok, type: boolean }
   throws: [INVALID_ID]
 ```
+
+A function is either a **service function**, in the service's `functions/`, or a **library function**, in a library's `functions/`. Only its own service may call a service function, so it takes no `visibility`. To share one, move it to a library. A library function must say `visibility`: see [Levels](#levels-who-may-use-a-library-or-resource).
 
 You can keep the signature in a separate `<name>.contract.yaml` file next to `service.yaml` or `library.yaml`, and point at it with `contract: <name>.contract.yaml#validateUuid` in place of `signature:`. The contract file holds `signatures: { <name>: { input, output, throws } }`.
 
@@ -503,7 +538,7 @@ platforms/student/
     library.yaml
     functions/school-day.yaml
   services/student/
-    functions/build-student-record.yaml   the service's own function (visibility: private)
+    functions/build-student-record.yaml   the service's own function: only Student may call it
     libraries/student-rules/v1/        service level: only Student's features may call checkAge
       library.yaml
       functions/check-age.yaml
@@ -512,13 +547,14 @@ platforms/student/
 
 A step calls them the same way at every level: `to: lib/student-rules/check-age` or `to: res/registration-locks`. The nearest level wins.
 
-A function's `visibility` narrows access inside its level and can never widen it:
+A library function's `visibility` says whether that reaches outside the library:
 - `public`: anyone the level allows
-- `internal`: the same platform
-- `private`: in a service's `functions/`, that service only. In a library, the library's own code only, so no step may call it.
+- `private`: the library's own code only, so no step may call it
+
+A service's own functions have no level and no `visibility`: only that service may call them.
 
 What each page shows follows the same rule:
-- Service-level libraries, resources and `private` service functions appear on their service's page, on the feature pages that use them, and on their own function page. They never appear on the platform page, the home page or in `/functions`.
+- Service-level libraries, resources and service functions appear on their service's page, on the feature pages that use them, and on their own function page. They never appear on the platform page, the home page or in `/functions`.
 - Platform libraries get a "Platform libraries" lane on their platform page.
 - Only global libraries appear on the home page and in `/functions`.
 
@@ -592,7 +628,7 @@ webhooks:
 | a webhook sender | `entry: { webhook: { from: <name or address> } }` | the feature |
 | a function used by a step | `calls: [{ to: fn/<id> }]` or `lib/<l>/<fn>` | the feature's step |
 
-A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called.
+A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called. The details box then names the platform, the service and the endpoint, read from the contract. When a step names only the service, it takes the endpoint from the start of `sends:` and marks it **not checked**, because that is your own text.
 
 ### Inside a service: in-process calls
 
@@ -614,13 +650,12 @@ The feature's page is drawn the same way: the function sits next to the feature,
 # With an endpoint: the contract says what goes in and out
 entry:
   http: getStudent
-  fn: { name: findStudent, visibility: private }
+  fn: { name: findStudent }
 
 # With no endpoint: there is no contract, so it is written here
 entry:
   fn:
     name: findStudent
-    visibility: private
     input:  [{ name: id, type: StudentId }]
     output: [{ name: student, type: Student }]
     throws: [STUDENT_NOT_FOUND]        # optional
@@ -656,16 +691,9 @@ calls:
     gets: Student
 ```
 
-| `visibility` | Who may call it directly |
-|---|---|
-| `private` | features and functions of its own service |
-| `internal` | any service of its platform |
-| `public` | any service |
-
-- Visibility is only about the function. The endpoint keeps its own rules, so another service that can't use the function still calls the endpoint.
-- A direct call says `runs`, takes no `effect:`, and its side effects are in the caller's. From another service it still counts as a dependency, so list it under `uses`.
-- Use `internal` or `public` only when both services run in one app or share the code. When they are deployed apart, keep it `private` and call the endpoint.
-- A feature with no endpoint takes no `contract:`. Another service that can't use its function can't reach it (error).
+- Only features and functions of the same service call the function, so it takes no `visibility`. Another service calls the endpoint, even when both run in one app.
+- A direct call says `runs`, takes no `effect:`, and its side effects are in the caller's.
+- A feature with no endpoint takes no `contract:`, and another service can't reach it (error). Give it an endpoint, or move what both need to a library.
 - An endpoint without `fn` still works, so older files need no change, and code of the same service can still call the feature. Its own page shows a warning with the lines to add; `check` and the other pages do not. An `archived` line gets none. `npm run new` writes an `fn` for you.
 - Use a feature with only `fn` for a use case of its own, with its own page, summary and versions. Use a function (`fn/<id>`) for a piece of logic.
 
@@ -693,11 +721,10 @@ processes:
 
 - **To share logic, call the function.** Call the feature when you want everything it does, such as its validation.
 - A call to a feature of the same service takes no `effect:`. Like a call to a function, its line says `runs`, and what its steps publish or change is in the caller's **Side effects**.
-- Keep a function used this way `private`, unless another service calls it too.
 - `check` warns when a step calls its own service by the service's address, since that reads as a network call.
 - What a function calls counts as the service's dependency, so it belongs in `uses` like a feature's calls.
 
-A function of another service (`<p>/<s>/fn/<id>`, `internal` or `public`) can be called too, and counts as a dependency on that service. When it has no `processes:`, say what it changes with `effect:`.
+A function of another service (`<p>/<s>/fn/<id>`) can't be called (error). Call an endpoint of that service, or move the function to a library.
 
 ## 6. Rules
 
@@ -715,7 +742,9 @@ Errors stop the build. Warnings are listed but do not stop it.
 **References**
 - Every address must exist, and must be a kind that key can point at (see [the reference](#what-each-reference-may-point-at)).
 - Clients may only use `facing: client` services.
-- `private` functions may only be called from their own service. `internal` service functions may only be called from their own platform. A `private` library function may not be called from a step.
+- A service that is `facing: internal` may not be called, or listed under `uses`, by a service of another platform (error). Its events and its platform's resources are not affected.
+- A service's functions, and its features with no endpoint, may only be called from that service (error). A `private` library function may not be called from a step (error).
+- A library function must have a `visibility`; a service function and `entry.fn` may not (error).
 - A platform library may only be used from its own platform. A service library or service resource may only be used by its own service and features.
 - Step ids and group ids are unique within a feature, across both. Call ids are unique within a step.
 
@@ -763,12 +792,12 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A queue or topic whose `broker` disagrees with its channel's binding.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
-- A feature or function that calls a resource, or another service (or its feature, function or event), that its service does not list under `uses`. Calls to libraries and to the service's own functions and features don't count.
+- A feature or function that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to libraries and to the service's own functions and features don't count.
 - A step that calls its own service by the service's address: inside a service, name the function or feature.
 - `effect:` on a call to a feature of the same service, which doesn't use it.
-- A call to another service, its feature, its function without `processes:`, or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
+- A call to another service, its feature, or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
 - A platform with no services, or a library with no functions.
-- A function that is both `private` and `essential`.
+- An `essential` function that nobody else may call: a service function, or a `private` library function.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
 - A bare id that fits more than one thing, for example `schools` once both the Schools Service and a `schools` database exist. It names every match and how to write each (`res/schools`, `school/schools`), and goes on reading it as the first.
 
@@ -776,7 +805,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature. What several of them share is a feature whose entry is only `fn`, or a function.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
-3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message: write what is called first and its payload in braces (`GET /schools/{id} · { id: schoolId }`, `Ledger.PostEntry { paymentId, amount }`), because the details box shows them apart: what is called, then what it sends. `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
 4. **Say what a call to another service or outside system does there.** `effect: create`, `update` or `delete` when it changes something (it is then listed in Side effects), `effect: read` when it only looks, even over a POST, such as a token introspection. Elsewhere write `effect:` only to correct a wrong guess.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
@@ -898,7 +927,7 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `name` | yes | string |  | Display name shown on boxes and cards |
 | `kind` | yes | literal | `service` | Always service |
 | `code` |  | string |  | Catalogue code, e.g. SVC-SCH-STU |
-| `facing` | yes | one of | `client`, `internal` | client: client apps may call it; internal: only other services |
+| `facing` | yes | one of | `internal`, `platforms`, `client` | Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too |
 | `owner` | yes | string |  | Team that owns it |
 | `runtime` | yes | string |  | Language, framework or platform it runs on |
 | `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
@@ -926,7 +955,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `kind` | yes | literal | `feature` | Always feature |
 | `contract` |  | string | matches `^v(?:0\|[1-9]\d*)$` | The contract line the entry is in: contracts/<line>/. May be left out when the service has one line |
 | `summary` | yes | string |  | What the feature does, in a sentence |
-| `entry` | yes | object |  | How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code calls directly. fn alone is a feature with no endpoint |
+| `entry` | yes | object |  | How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code of the same service calls directly. fn alone is a feature with no endpoint |
 | `entry.http` |  | string |  | operationId in the service's api.openapi.yaml |
 | `entry.grpc` |  | string | matches `^(?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*$` | Service.Method of an rpc in a .proto file in the service folder |
 | `entry.message` |  | string |  | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
@@ -940,9 +969,8 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `entry.webhook.event` |  | string |  | The sender's event type, e.g. payment_intent.succeeded |
 | `entry.webhook.signature` |  | string |  | How the request is proven to come from the sender, e.g. Stripe-Signature (HMAC-SHA256) |
 | `entry.webhook.sender-retries` |  | string |  | What the sender does when we do not answer 2xx |
-| `entry.fn` |  | object |  | The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
+| `entry.fn` |  | object |  | The function that runs the feature, for code of its own service, which calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
 | `entry.fn.name` | yes | string | matches `^[A-Za-z_$][\w$.]*$` | The function's name in code |
-| `entry.fn.visibility` | yes | one of | `public`, `internal`, `private` | Who may call it directly: public anyone; internal its platform; private its own service. The endpoint, if any, is not affected |
 | `entry.fn.input` |  | object[] |  | What the caller passes. Only without an endpoint: with one, the contract says it |
 | `entry.fn.input[].name` | yes | string |  | Parameter or result name |
 | `entry.fn.input[].type` | yes | string |  | Its type, as written in code |
@@ -979,7 +1007,7 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string or string[] |  | What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
@@ -1005,7 +1033,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `name` | yes | string |  | Display name shown on boxes and cards |
 | `kind` | yes | literal | `function` | Always function |
 | `type` | yes | one of | `function`, `util`, `class` | What kind of code it is |
-| `visibility` | yes | one of | `public`, `internal`, `private` | Who may call it: public anyone; internal its platform (library functions: anyone); private its own service |
+| `visibility` |  | one of | `public`, `private` | Library functions only, and required there. public: anyone who may use the library; private: the library's own code. A service's function is never written with one: only its own service may call it |
 | `essential` |  | boolean |  | Everyone should know this one: drawn as a special node everywhere it is used |
 | `module` |  | string |  | Import path, if not the library's module |
 | `description` | yes | string |  | What it does and when to use it |
@@ -1039,7 +1067,7 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].to` | yes | string |  | What is called: a resource, service, feature, function or event, or the id of a group of this process (it runs like a function, then the step goes on) |
 | `processes[].calls[].sends` |  | string or string[] |  | What goes out: a query, request or message, in a line. On a direct call to a feature (same service, or through its fn), a list of the inputs it is given, such as [id, lastName], checked against its contract; text is not checked |
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
-| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
+| `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
@@ -1124,7 +1152,7 @@ File: `clients/<client>.yaml`
 | `message` | `message: student/student/ev/student-registered` | Address of an AsyncAPI channel: <platform>/<service>/ev/<channel>, or ev/<channel> in this service |
 | `schedule` | `schedule: { cron: "0 2 * * *", timezone: UTC }` | Started by the clock: exactly one of cron or every |
 | `webhook` | `webhook: { operation: stripeEvents, from: Stripe, event: payment_intent.succeeded }` | Another system pushes to one of our endpoints |
-| `fn` | `fn: { name: findStudent, visibility: private, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }` | The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
+| `fn` | `fn: { name: findStudent, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }` | The function that runs the feature, for code of its own service, which calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
 
 ### Step kinds
 

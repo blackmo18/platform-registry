@@ -1,4 +1,4 @@
-import { libraryOf, type Address } from "../address";
+import type { Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
 import type { Call, Effect, Emit, Entity, EntryPoint, Feature, FunctionEntity, Resource, Step } from "./types";
 
@@ -18,10 +18,6 @@ export const EFFECTS = ["create", "update", "delete", "publish", "read"] as cons
 export function needsEffect(target: Entity): boolean {
   return target.kind === "service" || target.kind === "feature" || (target.kind === "resource" && target.type === "external");
 }
-
-/** True for a function another service owns. A library's functions belong to no service: they run in the caller. */
-export const isRemoteFunction = (target: Entity, service: Address): target is FunctionEntity =>
-  target.kind === "function" && !libraryOf(target.address) && target.owner !== service;
 
 /** What `sends` looks like, for the hint when `effect:` is missing on a call that needs it. */
 export function looksLike(call: Call): "read" | "create" | "update" | "delete" {

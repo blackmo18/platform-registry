@@ -5,6 +5,7 @@ const PATHS: Record<Variant, string> = {
   platform: "M8 1.5 14.5 5 8 8.5 1.5 5z M1.5 8 8 11.5 14.5 8 M1.5 11 8 14.5 14.5 11",
   client: "M2 3h12v8H2z M6 14h4 M8 11v3",
   service: "M2 3h12v10H2z M2 6h12",
+  neighbour: "M2 3h12v10H2z M2 6h12 M5 10h6 M9 8l2 2-2 2",
   external: "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M1.5 8h13 M8 1.5c2.2 2 2.2 11 0 13 M8 1.5c-2.2 2-2.2 11 0 13",
   database: "M3 4c0-1.1 2.2-2 5-2s5 .9 5 2v8c0 1.1-2.2 2-5 2s-5-.9-5-2z M3 4c0 1.1 2.2 2 5 2s5-.9 5-2",
   queue: "M2 4h3v8H2z M6.5 4h3v8h-3z M11 4h3v8h-3z",

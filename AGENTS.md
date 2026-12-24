@@ -16,6 +16,10 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Terms
+
+Use these words the same way in code, docs and screens (see "Terms" in `docs/architecture-dsl.md`). The **landscape** is a set of **platforms**; a platform is made of **services**. Never call the landscape, or a level of it, "microservices". An **entry point** is an **endpoint** (from outside the service) or an **entry function** (`entry.fn`, for its own service only). Services share in two ways: calling an endpoint, which `facing` (`internal`, `platforms`, `client`) allows, or a library. Another service's functions can't be called, so never write `visibility` on a service function or `entry.fn`; a library function needs `public` or `private`.
+
 ## Writing architecture files
 
 Before writing or changing anything under `architecture/`, read `docs/architecture-dsl.md` and follow its rules and conventions. Run `npm run check` afterwards; it must report 0 errors and 0 warnings. Never write an Emits box or input and output fields into a feature: Emits is worked out from the calls, and fields come from the contract (only an entry that is just `fn`, which has no contract, writes its own `input` and `output`). A call waits unless it says `async: true` (start it and go on; from a group nothing comes back, from anything else `gets:` is only what it answers). `parallel: true` goes only on a group: its steps run side by side and the group waits for all; never use `effect:` on a group call to stop its `out` coming back. Step numbers are worked out (a called group's steps are 3.1, 3.2 under their caller): don't number labels or group names. A branch is `next: { on?: <call id>, when: [<condition> -> <step>, …, else -> <step>] }`: arms are tried top to bottom, `else` (last) is optional, and arms are written with `->` (run `npm run tidy` to rewrite `then`). A `response` step ends the request by itself, and a called group may not contain one.
@@ -28,6 +32,7 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 
 - Three equal-width horizontal architectural bands, top to bottom: Clients, Platforms (compact topological rows), Shared libraries.
 - Lines are animated bezier curves with arrowheads (bottom → top across rows, side → side on the same row).
+- Line labels are short on every page: a word (`calls`, `uses`, `reads`, `writes`, `publishes`, `consumes`, `owns`), or here the service's name. The full text is the line's `detail`, shown only in the details box.
 - Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own. A label slides along its line, or just beside it, to stay off boxes and other labels (`src/core/layout/labels.ts`); boxes and curves never move for it.
 - Dragging a box updates the bezier curves automatically.
 - Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
@@ -36,7 +41,7 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature entries: one module per protocol
 
-A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`, `visibility`) is the function code calls directly. It takes and returns what the contract says, so never write `input` or `output` under it next to an endpoint: reshape the request in a step. On a direct call to a feature, list the inputs passed (`sends: [id, lastName]`), so `check` can compare them; `fn` alone is a feature with no endpoint. An endpoint without `fn` is allowed and warned about only on that feature's page (`noFunction` in `src/core/page.ts`), never by `check`. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
+A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`) is the function that code of the same service calls directly. It takes and returns what the contract says, so never write `input` or `output` under it next to an endpoint: reshape the request in a step. On a direct call to a feature, list the inputs passed (`sends: [id, lastName]`), so `check` can compare them; `fn` alone is a feature with no endpoint. An endpoint without `fn` is allowed and warned about only on that feature's page (`noFunction` in `src/core/page.ts`), never by `check`. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.
 
 ## Versions and explicit loading
 

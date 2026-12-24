@@ -2,10 +2,10 @@
 apiVersion: registry/v1
 kind: service
 id: auth
-version: 1.0.0
+version: 1.1.0
 name: Auth Service
 code: SVC-AUTH
-facing: client
+facing: platforms
 owner: Security team
 runtime: Keycloak 25
 repo: github.com/example-org/identity/auth

@@ -5,11 +5,12 @@ import { box, edge, edgeSet, nodeSet } from "../build";
 import { nodeId } from "../ids";
 import { clientInfo, libraryInfo, reachOf, REACH_GROUP, REACH_ORDER, serviceInfo, subOf } from "../info";
 import type { Graph, Group } from "../types";
+import { relationOf, withCalls } from "./calls";
 import { depId, dependencyNode, functionNode } from "./shared";
 
 /** One service: who calls it on the left, everything it depends on to the right, its own functions too. */
 export function serviceGraph(m: Model, s: Service): Graph {
-  const viewer = { platform: s.platform };
+  const viewer = { platform: s.platform, service: s.address };
   const nodes = nodeSet();
   const edges = edgeSet();
   const center = nodes.add(box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), big: true, info: serviceInfo(m, s, viewer) }));
@@ -20,7 +21,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
     const c = m.entities[ca] as Client;
     for (const u of c.uses.filter((u) => u.to === s.address)) {
       const id = nodes.add(box(nodeId.client(c.id), { variant: "client", label: c.name, sub: subOf(c), info: clientInfo(m, c) }));
-      edges.add(edge(id, center, { label: u.how ?? "uses" }));
+      edges.add(edge(id, center, { label: "calls", detail: u.how }));
       callers.push(id);
     }
   }
@@ -29,16 +30,19 @@ export function serviceGraph(m: Model, s: Service): Graph {
       const t = u.to ? m.entities[u.to] : null;
       const part = (t?.kind === "feature" && t.service === s.address) || (t?.kind === "function" && t.owner === s.address);
       if (u.to !== s.address && !part) continue;
-      const id = nodes.add(box(nodeId.service(other.address), { variant: other.platform === s.platform ? "service" : "external", label: other.name, sub: `${m.entities[other.platform]?.name} · calls in`, info: serviceInfo(m, other, viewer) }));
-      edges.add(edge(id, center, { label: u.how ?? (part ? t!.name : "uses") }));
+      const id = nodes.add(box(nodeId.service(other.address), { variant: other.platform === s.platform ? "service" : "neighbour", label: other.name, sub: `${m.entities[other.platform]?.name} · calls in`, info: withCalls(m, serviceInfo(m, other, viewer), [{ from: other, to: s }]) }));
+      edges.add(edge(id, center, { label: "calls", detail: u.how ?? (part ? t!.name : undefined) }));
       callers.push(id);
     }
   }
 
   // Dependencies, declared or used by features.
   for (const u of s.uses) {
-    const id = nodes.add(dependencyNode(m, u.to, u.missing, viewer));
-    edges.add(edge(center, id, { label: u.how ?? "uses" }));
+    const n = dependencyNode(m, u.to, u.missing, viewer);
+    const t = u.to ? m.entities[u.to] : undefined;
+    if (t?.kind === "service" && n.data.info) n.data.info = withCalls(m, n.data.info, [{ from: s, to: t }]);
+    const id = nodes.add(n);
+    edges.add(edge(center, id, { label: relationOf(m, s, u.to), detail: u.how }));
   }
   for (const fa of s.functions) {
     const id = nodes.add(functionNode(m, m.entities[fa] as never));
@@ -60,7 +64,11 @@ export function serviceGraph(m: Model, s: Service): Graph {
   const focus: Record<string, string[]> = {};
   for (const fa of s.features.filter(isDefaultLine)) {
     const f = m.entities[fa] as Feature;
-    const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => depId(m, c.to, c.ref)));
+    const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => {
+      // A call to another service's feature lights that service: this page draws services, not their features.
+      const t = c.to ? m.entities[c.to] : undefined;
+      return depId(m, t?.kind === "feature" && t.service !== s.address ? t.service : c.to, c.ref);
+    }));
     focus[nodeId.feature(lineKey(f))] = [center, ...callers, ...deps];
   }
   // Function cards boxed by the level that may use them; lines still end on the cards.

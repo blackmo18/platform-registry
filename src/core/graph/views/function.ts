@@ -25,7 +25,7 @@ export function functionGraph(m: Model, fn: FunctionEntity): Graph {
       info: { ...(isFn ? functionInfo(m, f as FunctionEntity) : featureInfo(m, f as Feature)), action: { label: "Open at this step", href: `${urlOf(f.address)}#${nodeId.process(use.step)}` } },
     }));
     const call = st?.calls.find((c) => c.to === fn.address);
-    edges.add(edge(id, center, { label: call?.sends ?? "calls" }));
+    edges.add(edge(id, center, { label: "calls", detail: call?.sends }));
   }
 
   const owner = m.entities[fn.owner];
@@ -49,7 +49,7 @@ export function functionSpec(m: Model, fn: FunctionEntity): FeatureSpec {
   const sig = fn.signature;
   const entry: EntryPoint = {
     protocol: "http", ref: fn.id, label: `${fn.name}(${sig.input.map((x) => x.name).join(", ")})`, badge: "Function",
-    rows: [["Visibility", fn.visibility]], input: sig.input, output: sig.output, errors: sig.throws.map((t) => [t, ""]),
+    rows: fn.visibility ? [["Visibility", fn.visibility]] : [], input: sig.input, output: sig.output, errors: sig.throws.map((t) => [t, ""]),
     inputTitle: "Parameters", outputTitle: "Returns", contractNote: "From the function's signature.", source: fn.source, reply: "response", repeats: false, outcome: [],
   };
   const holder = {

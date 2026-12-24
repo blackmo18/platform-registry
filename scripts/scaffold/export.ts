@@ -112,7 +112,6 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
     ...headerOf("function", group.id, camelOf(group.title)),
     version: "1.0.0",
     type: "function",
-    visibility: "private",
     description: group.description ?? group.title,
     signature: { input: (group.in.names ?? []).map(field), output: (group.out.names ?? []).map(field) },
   };

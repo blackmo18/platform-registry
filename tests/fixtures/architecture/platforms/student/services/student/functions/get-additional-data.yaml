@@ -6,7 +6,6 @@ id: get-additional-data
 version: 1.0.1
 name: getAdditionalData
 type: function
-visibility: private
 description: Looks up the school and builds the record.
 signature:
   input:
@@ -66,4 +65,4 @@ processes:
 # Settled: npm run check warns when this changes. To accept a change: npm run freeze -- student/student/fn/get-additional-data
 final:
   since: 2026-12-19
-  fingerprint: 2484976523a04b49
+  fingerprint: e7882c70ce08f0ae

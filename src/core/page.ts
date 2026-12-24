@@ -2,7 +2,7 @@ import { functionNameFor } from "./entry";
 import { isDefaultLine, lineKey, lineName, linesTag, versionText } from "./versions";
 import { addr, kindOf, platformOf, scopeOf, withoutVersion, type Address } from "./address";
 import { nodeId } from "./graph/ids";
-import { entryLine, featureInfo, functionInfo, isServiceOnly, libraryInfo, platformInfo, serviceInfo, sourceOf } from "./graph/info";
+import { entryLine, FACING_LABEL, featureInfo, functionInfo, functionType, isServiceOnly, libraryInfo, platformInfo, serviceInfo, sourceOf } from "./graph/info";
 import type { Graph, Info } from "./graph/types";
 import { featureSpec, type FeatureSpec } from "./graph/views/feature";
 import { functionGraph, functionSpec } from "./graph/views/function";
@@ -73,7 +73,7 @@ const get = <K extends Entity["kind"]>(m: Model, a: Address, kind: K) => {
 /** The warning on the page of a feature whose endpoint has no function. An archived line is a record, not to be edited. */
 function noFunction(f: Feature): Info["warning"] {
   if (f.entry.fn || f.entry.missing || f.status === "archived") return undefined;
-  return { text: "No entry function: the endpoint goes straight to the feature. Name the function that runs it, next to the endpoint.", fix: `entry:\n  fn: { name: ${functionNameFor(f.id)}, visibility: private }` };
+  return { text: "No entry function: the endpoint goes straight to the feature. Name the function that runs it, next to the endpoint.", fix: `entry:\n  fn: { name: ${functionNameFor(f.id)} }` };
 }
 
 function crumbsFor(m: Model, list: (Entity | null)[]) {
@@ -81,7 +81,7 @@ function crumbsFor(m: Model, list: (Entity | null)[]) {
 }
 
 const serviceCard = (m: Model, s: Service, viewer: { platform?: string }): SideCard => ({
-  key: s.address, title: s.name, sub: `${s.code ?? s.id} · ${s.facing === "client" ? "client-facing" : "internal"}`, select: nodeId.service(s.address), info: serviceInfo(m, s, viewer),
+  key: s.address, title: s.name, sub: `${s.code ?? s.id} · ${FACING_LABEL[s.facing].toLowerCase()}`, select: nodeId.service(s.address), info: serviceInfo(m, s, viewer),
 });
 /** One card per feature, for the line its service loads; other lines show as a tag ("v2 · 2 versions"). */
 const featureCard = (m: Model, f: Feature): SideCard => ({
@@ -95,7 +95,7 @@ const versionCards = (m: Model, f: Feature): SideCard[] =>
     return { key: v.address, title: `v${v.major}${v.address === f.address ? " (this page)" : ""}`, sub: versionText(v), href: urlOf(v.address), info: featureInfo(m, line) };
   });
 const functionCard = (m: Model, fn: FunctionEntity): SideCard => ({
-  key: fn.address, title: fn.name, sub: `${fn.visibility} ${fn.type}${fn.essential ? " · essential" : ""}`, href: urlOf(fn.address), star: fn.essential, info: functionInfo(m, fn),
+  key: fn.address, title: fn.name, sub: `${functionType(fn)}${fn.essential ? " · essential" : ""}`, href: urlOf(fn.address), star: fn.essential, info: functionInfo(m, fn),
 });
 
 /** Builds the page for a route, or null when the route names something that does not exist. */
@@ -106,7 +106,7 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
       const platforms = m.platforms.map((a) => m.entities[a] as Platform);
       return {
         view: "home", key: "home", crumbs: [{ label: "Platforms", href: "/" }], hint: HINTS.home, legend: LEGENDS.home, graph: g,
-        overview: g.overview ?? { variant: "platform", title: "All platforms" },
+        overview: g.overview ?? { variant: "platform", tag: "All platforms", title: "Landscape" },
         lists: [{
           title: "Platforms",
           cards: platforms.map((p) => {
@@ -197,7 +197,7 @@ export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?
 
 /**
  * The /functions catalogue: functions anyone may look up, essential ones first, grouped by owner.
- * Global libraries and service functions that aren't private; platform and service libraries live on their own pages.
+ * Those of global libraries; platform and service libraries, and service functions, live on their own pages.
  */
 export function functionCatalogue(m: Model) {
   // Functions of the library lines that are loaded by default; a pinned line's functions stay on its own page.

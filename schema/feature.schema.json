@@ -134,15 +134,6 @@
               "pattern": "^[A-Za-z_$][\\w$.]*$",
               "description": "The function's name in code"
             },
-            "visibility": {
-              "type": "string",
-              "enum": [
-                "public",
-                "internal",
-                "private"
-              ],
-              "description": "Who may call it directly: public anyone; internal its platform; private its own service. The endpoint, if any, is not affected"
-            },
             "input": {
               "description": "What the caller passes. Only without an endpoint: with one, the contract says it",
               "type": "array",
@@ -211,15 +202,14 @@
             }
           },
           "required": [
-            "name",
-            "visibility"
+            "name"
           ],
           "additionalProperties": false,
-          "description": "The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint"
+          "description": "The function that runs the feature, for code of its own service, which calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint"
         }
       },
       "additionalProperties": false,
-      "description": "How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code calls directly. fn alone is a feature with no endpoint"
+      "description": "How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code of the same service calls directly. fn alone is a feature with no endpoint"
     },
     "outcome": {
       "type": "object",
@@ -497,7 +487,7 @@
                       "type": "string"
                     },
                     "effect": {
-                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
+                      "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
                       "type": "string",
                       "enum": [
                         "create",
@@ -815,7 +805,7 @@
                             "type": "string"
                           },
                           "effect": {
-                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, its function without steps, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
+                            "description": "What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes.",
                             "type": "string",
                             "enum": [
                               "create",

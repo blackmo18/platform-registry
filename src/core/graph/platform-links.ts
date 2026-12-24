@@ -7,7 +7,7 @@ export interface PlatformLinks {
   /** Per platform: "Service (Platform)" on other platforms that use it. */
   usedBy: Map<Address, Set<string>>;
   /** One line per service `uses:` that crosses platforms. */
-  crossLinks: { from: Address; to: Address; label: string }[];
+  crossLinks: { from: Address; to: Address; service: string; label: string }[];
   /** "platform>library" → names of the library's functions the platform uses. */
   libraryUse: Map<string, Set<string>>;
 }
@@ -34,7 +34,7 @@ export function platformLinks(m: Model): PlatformLinks {
       if (!tp || tp === s.platform) continue;
       const svcName = m.entities[target?.kind === "feature" ? target.service : target?.kind === "function" ? target.owner : u.to]?.name ?? u.to;
       const provides = target?.kind === "service" ? (target as Service).provides : undefined;
-      links.crossLinks.push({ from: s.platform, to: tp, label: `${svcName}: ${provides ?? u.how ?? "uses"}` });
+      links.crossLinks.push({ from: s.platform, to: tp, service: svcName, label: `${svcName}: ${provides ?? u.how ?? "uses"}` });
       add(links.uses, s.platform, `${svcName} (${m.entities[tp]?.name ?? tp})`);
       add(links.usedBy, tp, `${s.name} (${m.entities[s.platform]?.name})`);
     }
