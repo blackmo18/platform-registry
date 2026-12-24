@@ -628,7 +628,7 @@ webhooks:
 | a webhook sender | `entry: { webhook: { from: <name or address> } }` | the feature |
 | a function used by a step | `calls: [{ to: fn/<id> }]` or `lib/<l>/<fn>` | the feature's step |
 
-A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called. The details box then names the platform, the service and the endpoint, read from the contract. When a step names only the service, it says the endpoint is **not named**: what `sends:` says is your own text, and nothing checks it.
+A call to a feature, rather than its service, makes the line land on that exact feature. Use it when you know which operation is called. The details box then names the platform, the service and the endpoint, read from the contract. When a step names only the service, it takes the endpoint from the start of `sends:` and marks it **not checked**, because that is your own text.
 
 ### Inside a service: in-process calls
 
@@ -805,7 +805,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 1. **One feature per way in.** Each operation, rpc, consumed channel or schedule gets its own feature. What several of them share is a feature whose entry is only `fn`, or a function.
 2. **Steps are verbs.** Labels read like "Check school" or "Publish payment-recorded". Write the `does:` line for someone who has never seen the code.
-3. **Calls say what crosses the wire.** `sends:` is the query, request or message; `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
+3. **Calls say what crosses the wire.** `sends:` is the query, request or message: write what is called first and its payload in braces (`GET /schools/{id} · { id: schoolId }`, `Ledger.PostEntry { paymentId, amount }`), because the details box shows them in two columns, Call and Sends. `gets:` is the answer, including the failure cases (`School | 404`). Start database changes with the statement verb (`INSERT`, `UPDATE`, `DELETE`…) so Side effects counts them as create, update or delete.
 4. **Say what a call to another service or outside system does there.** `effect: create`, `update` or `delete` when it changes something (it is then listed in Side effects), `effect: read` when it only looks, even over a POST, such as a token introspection. Elsewhere write `effect:` only to correct a wrong guess.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.

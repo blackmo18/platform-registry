@@ -7,8 +7,8 @@ import type { Info } from "../types";
 
 /**
  * What the details box and the boxes say about a call from one service to another: which platform, which service,
- * which endpoint. The endpoint is known only when the call names the feature behind it; a call that names just the
- * service says so, instead of passing off its `sends:` text as the endpoint.
+ * which endpoint. The endpoint comes from the contract when the call names the feature behind it. A call that names
+ * just the service has only what its `sends:` says, and is marked so, because nothing checks that text.
  */
 
 /** Whose view it is: names on other platforms, and in other services, are spelled out. */
@@ -40,15 +40,44 @@ export function calledSub(m: Model, e: Entity, viewer: Viewer): string | undefin
   return e.kind === "feature" ? [nameOf(m, s), platform].filter(Boolean).join(" · ") : platform || subOf(e);
 }
 
+const HTTP = /^((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*)(?:\s+(?:·\s*)?(.*))?$/;
+const NAMED = /^([^{]\S*(?:\s+[^\s{]\S*)*)\s+(\{.*\})$/;
+
+/**
+ * A call split into what is called and what is sent to it. What is called: the function, as `name()`; the endpoint of a
+ * named feature, from its contract; otherwise the start of `sends:` (a URL, an rpc, a statement, a message's name).
+ * `sends` is the payload alone, empty when the call has none of its own.
+ */
+export function callParts(m: Model, c: Call): { call: string; sends: string } {
+  const t = c.to ? m.entities[c.to] : undefined;
+  const text = c.sends ?? "";
+  if (t?.kind === "function") return { call: `${t.name}()`, sends: text };
+  // Run inside the service: never its URL, which this call does not use.
+  if (t?.kind === "feature" && c.inProcess) return { call: t.entry.fn ? `${t.entry.fn.name}()` : "function not named", sends: text };
+  const split = HTTP.exec(text) ?? NAMED.exec(text);
+  const own = t?.kind === "feature" ? t.entry.label : undefined;
+  if (split) return { call: own ?? split[1], sends: split[2] ?? "" };
+  if (own) return { call: own, sends: text };
+  // A statement or command has spaces and no payload apart from itself; a lone word or a {…} is the payload.
+  const command = /\s/.test(text) && !text.startsWith("{") && t?.kind !== "service";
+  return command ? { call: text, sends: "" } : { call: "", sends: text };
+}
+
+/** An empty cell of a call table. */
+export const cell = (s: string | undefined) => s || "—";
+
+const UNCHECKED = "as written in the step, not checked";
+
 /** Rows for a called service or feature on a feature's page; null when it is not another service's. */
-export function calledRows(m: Model, e: Entity, viewer: Viewer, steps: string[]): [string, string][] | null {
+export function calledRows(m: Model, e: Entity, viewer: Viewer, steps: string[], calls: Call[]): [string, string][] | null {
   const s = otherService(e, viewer);
   if (!s) return null;
+  const written = [...new Set(calls.map((c) => callParts(m, c).call).filter(Boolean))].join(", ");
   const at = `step${steps.length === 1 ? "" : "s"} ${steps.join(", ")}`;
   return [
     ["Platform", nameOf(m, platformOf(s))],
     ["Service", nameOf(m, s)],
-    ["Endpoint", e.kind === "feature" ? endpointOf(e.entry) : `Not named: ${at} call${steps.length === 1 ? "s" : ""} the service, not one of its features`],
+    ["Endpoint", e.kind === "feature" ? endpointOf(e.entry) : written ? `${written} (${UNCHECKED})` : `Not named: ${at} call${steps.length === 1 ? "s" : ""} the service, not one of its features`],
   ];
 }
 
@@ -60,7 +89,7 @@ function callsBetween(m: Model, from: Service, to: Service) {
       st.calls.flatMap((c: Call) => {
         const t = c.to ? m.entities[c.to] : undefined;
         if (!t || (t.kind !== "service" && t.kind !== "feature") || (t.kind === "service" ? t.address : serviceOf(t.address)) !== to.address) return [];
-        return [{ by: `${h.kind === "feature" ? lineName(h) : `${h.name}()`}, step ${st.number}`, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, sends: c.sends ?? "" }];
+        return [{ by: `${h.kind === "feature" ? lineName(h) : `${h.name}()`}, step ${st.number}`, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, ...callParts(m, c) }];
       })));
 }
 
@@ -72,15 +101,16 @@ export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Serv
   const several = (key: "from" | "to") => new Set(pairs.map((p) => p[key].address)).size > 1;
   const calls = pairs.flatMap((p) => callsBetween(m, p.from, p.to).map((c) => ({ ...c, ...p })));
   const named = [...new Set(calls.flatMap((c) => c.endpoint ?? []))];
-  const unnamed = calls.filter((c) => !c.endpoint).length;
-  const said = [...named, ...(unnamed ? [`${named.length ? "and " : ""}${unnamed} call${unnamed === 1 ? "" : "s"} to the service, endpoint not named`] : [])].join(", ");
+  const written = [...new Set(calls.flatMap((c) => (!c.endpoint && c.call ? c.call : [])))];
+  const unnamed = calls.filter((c) => !c.endpoint && !c.call).length;
+  const said = [...named, ...(written.length ? [`${written.join(", ")} (${UNCHECKED})`] : []), ...(unnamed ? [`${named.length + written.length ? "and " : ""}${unnamed} call${unnamed === 1 ? "" : "s"} to the service, endpoint not named`] : [])].join(", ");
   const rows = info.rows ?? [];
   return {
     ...info,
     rows: [...rows.slice(0, 1), ["Endpoints called", said || "None: no step calls it yet"], ...rows.slice(1)],
     table: calls.length ? {
-      title: "Endpoint calls", head: ["Called by", "Endpoint", "Sends"],
-      rows: calls.map((c) => [several("from") ? `${c.from.name}: ${c.by}` : c.by, `${several("to") ? `${c.to.name}: ` : ""}${c.endpoint ?? "not named"}`, c.sends]),
+      title: "Endpoint calls", lead: true, head: ["Called by", "Call", "Sends"],
+      rows: calls.map((c) => [several("from") ? `${c.from.name}: ${c.by}` : c.by, `${several("to") ? `${c.to.name}: ` : ""}${c.call || "not named"}`, cell(c.sends)]),
     } : undefined,
   };
 }

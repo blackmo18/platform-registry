@@ -9,7 +9,7 @@ import { nodeId } from "../ids";
 import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
-import { calledName, calledRows, calledSub } from "./calls";
+import { calledName, calledRows, calledSub, callParts, cell } from "./calls";
 import { depId } from "./shared";
 
 /**
@@ -258,10 +258,10 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           ...own,
           title: t?.name ?? `Missing: ${c.ref}`,
           description: `Used by ${usedBy}. ${own.description ?? ""}`.trim(),
-          rows: [["Target", c.to ?? c.ref], ...((t && calledRows(m, t, viewer, numbers)) ?? (own.rows ?? []).slice(0, 3))] as [string, string][],
+          rows: [["Target", c.to ?? c.ref], ...((t && calledRows(m, t, viewer, numbers, list.map((u) => u.c))) ?? (own.rows ?? []).slice(0, 3))] as [string, string][],
           table: {
-            title: "Calls", head: ["Step", "Does", "Sends", "Gets back"],
-            rows: list.map((u) => [String(u.st.number), verbOf(u.st, u.c, u.t), u.c.sends ?? "", gotBack(u.c)]),
+            title: "Calls", head: ["Step", "Call", "Sends", "Gets back"],
+            rows: list.map((u) => { const p = callParts(m, u.c); return [String(u.st.number), cell(p.call), cell(p.sends), cell(gotBack(u.c))]; }),
           },
           action: t ? { label: `Open ${t.name}`, href: urlOf(t.address) } : undefined,
         },
@@ -404,7 +404,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
           variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`, ...codeInfo(m, f.address, st.code),
           rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
           rules: st.rules, map: st.map,
-          table: st.calls.length ? { title: "Calls", head: ["Dependency", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to] && calledName(m, m.entities[c.to], viewer)) || `Missing: ${c.ref}`, c.sends ?? "", c.group ? c.gets ?? "" : gotBack(c)]) } : undefined,
+          table: st.calls.length ? { title: "Calls", lead: true, head: ["Dependency", "Call", "Sends", "Gets back"], rows: st.calls.map((c) => [c.group ? `Group: ${groupById.get(c.group)?.title ?? c.group}` : (c.to && m.entities[c.to] && calledName(m, m.entities[c.to], viewer)) || `Missing: ${c.ref}`, ...(c.group ? ["—", cell(c.sends), cell(c.gets)] : [cell(callParts(m, c).call), cell(callParts(m, c).sends), cell(gotBack(c))])]) } : undefined,
           links: ladder ? undefined : linksOf(st.id),
         },
       } satisfies NodeData,

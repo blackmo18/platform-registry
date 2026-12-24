@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Graph, Info } from "@/core/graph/types";
 import { nodeId } from "@/core/graph/ids";
+import { callParts } from "@/core/graph/views/calls";
 import { featureSpec } from "@/core/graph/views/feature";
 import { ArchitectureLoader } from "@/core/model/load";
-import type { Feature, Model } from "@/core/model/types";
+import type { Call, Feature, Model } from "@/core/model/types";
 import { pageView } from "@/core/page";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
@@ -26,9 +27,9 @@ describe("a called endpoint, on a feature page", () => {
     expect(d.sub).toBe("Ledger Service · step 3");
   });
 
-  it("says the endpoint is not named when the step names only the service", () => {
+  it("says the endpoint is the step's own words when the step names only the service", () => {
     const d = target(m, "fees/payments/create-payment", "student/student");
-    expect(rows(d.info)).toMatchObject({ Platform: "Student Platform", Service: "Student Service", Endpoint: expect.stringMatching(/^Not named: step 2 calls the service/) });
+    expect(rows(d.info)).toMatchObject({ Platform: "Student Platform", Service: "Student Service", Endpoint: "GET /students/{studentId} (as written in the step, not checked)" });
     expect(d).toMatchObject({ variant: "neighbour", sub: "Student Platform · step 2" });
   });
 
@@ -54,13 +55,13 @@ describe("a service it depends on, or that calls in", () => {
   it("lists the endpoints called and the features calling them, on the service page", () => {
     const i = node(service(m, "fees", "payments"), nodeId.dep("fees/ledger")).info!;
     expect(rows(i)["Endpoints called"]).toBe("gRPC · rpc Ledger.PostEntry");
-    expect(i.table!.rows).toEqual([["Record confirmed payment, step 3", "gRPC · rpc Ledger.PostEntry", expect.stringContaining("Ledger.PostEntry")]]);
+    expect(i.table!.rows).toEqual([["Record confirmed payment, step 3", "rpc Ledger.PostEntry", "{ paymentId, studentId, amount }"]]);
   });
 
-  it("counts the calls that name no endpoint, and shows the platform on the box", () => {
+  it("marks an endpoint only the step names, and shows the platform on the box", () => {
     const d = node(service(m, "fees", "payments"), nodeId.dep("student/student"));
     expect(d.sub).toBe("Student Platform");
-    expect(rows(d.info)["Endpoints called"]).toBe("1 call to the service, endpoint not named");
+    expect(rows(d.info)["Endpoints called"]).toBe("GET /students/{studentId} (as written in the step, not checked)");
   });
 
   it("says so when no step calls what uses declares", async () => {
@@ -101,5 +102,40 @@ describe("lines say one word; the details box has the rest", () => {
   it("names the service on the home page", () => {
     const g = pageView(m, { view: "home" })!.graph!;
     expect(line(g, nodeId.platform("student"), nodeId.platform("school"))).toMatchObject({ label: "Schools Service", detail: "Schools Service: school search" });
+  });
+});
+
+describe("a call, split into what is called and its payload", () => {
+  const split = (to: string | null, sends: string, more: Partial<Call> = {}) => Object.values(callParts(m, { to, sends, ...more } as Call));
+
+  it.each([
+    ["school/schools", "GET /schools/{id} · { id: schoolId }", "GET /schools/{id}", "{ id: schoolId }"],
+    ["school/schools", "GET /schools?name= · { name }", "GET /schools?name=", "{ name }"],
+    ["fees/res/payment-provider", "POST /v1/intents { amount, currency }", "POST /v1/intents", "{ amount, currency }"],
+    ["student/student", "GET /students/{studentId}", "GET /students/{studentId}", ""],
+    ["student/student", "Query", "", "Query"],
+    ["fees/ledger/post-entry", "Ledger.PostEntry { paymentId }", "rpc Ledger.PostEntry", "{ paymentId }"],
+    ["school/schools/by-id", "{ id }", "GET /schools/{id}", "{ id }"],
+    ["student/res/student-events", "student.registered { studentId }", "student.registered", "{ studentId }"],
+    ["student/res/student-events", "SavedStudent", "", "SavedStudent"],
+    ["student/res/student-events", "commit offset", "commit offset", ""],
+    ["student/res/student-db", "INSERT Student { studentId }", "INSERT Student", "{ studentId }"],
+    ["student/student/res/registration-locks", "SET NX lock:{idNumber} EX 30", "SET NX lock:{idNumber} EX 30", ""],
+    ["student/res/school-cache", "GET school:{schoolId}", "GET school:{schoolId}", ""],
+  ])("%s: %s", (to, sends, call, payload) => {
+    expect(m.entities[to], to).toBeDefined();
+    expect(split(to, sends)).toEqual([call, payload]);
+  });
+
+  it("names a function, and a feature called directly, as name()", async () => {
+    expect(split("student/student/fn/build-student-record", "{ request, school }")).toEqual(["buildStudentRecord()", "{ request, school }"]);
+    const x = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/features/find/v1/feature.yaml", /^entry:\n/m, "entry:\n  fn: { name: findStudent }\n"));
+    expect(callParts(x, { to: "student/student/find", sends: "id, lastName", inProcess: true } as Call)).toEqual({ call: "findStudent()", sends: "id, lastName" });
+  });
+
+  it("has no Does column", () => {
+    expect(target(m, "fees/payments/create-payment", "student/student").info!.table).toEqual({
+      title: "Calls", head: ["Step", "Call", "Sends", "Gets back"], rows: [["2", "GET /students/{studentId}", "—", "Student | 404"]],
+    });
   });
 });
