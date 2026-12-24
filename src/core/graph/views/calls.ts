@@ -102,7 +102,7 @@ export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Serv
     ...info,
     rows: [...rows.slice(0, 1), ["Endpoints called", said || "None: no step calls it yet"], ...rows.slice(1)],
     table: calls.length ? {
-      title: "Endpoint calls", head: ["Called by", "Call"],
+      title: "Endpoint calls", head: ["Caller", "Endpoint"],
       // One row per caller and endpoint, however many steps make the call.
       rows: [...new Map(calls.map((c) => {
         const row = [several("from") ? `${c.from.name}: ${c.by}` : c.by, `${several("to") ? `${c.to.name}: ` : ""}${c.call || "not named"}`];

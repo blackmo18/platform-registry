@@ -56,6 +56,7 @@ describe("a service it depends on, or that calls in", () => {
   it("lists the endpoints called and the features calling them, on the service page", () => {
     const i = node(service(m, "fees", "payments"), nodeId.dep("fees/ledger")).info!;
     expect(rows(i)["Endpoints called"]).toBe("gRPC · rpc Ledger.PostEntry");
+    expect(i.table!.head).toEqual(["Caller", "Endpoint"]);
     expect(i.table!.rows).toEqual([["Record confirmed payment", "rpc Ledger.PostEntry"]]);
   });
 
