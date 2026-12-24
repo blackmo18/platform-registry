@@ -49,8 +49,8 @@ export function homeGraph(m: Model): Graph {
     // Preferred landing page style (tiers, right-angle lines). Keep it: see AGENTS.md, "Landing page diagram".
     routed: true,
     overview: {
-      variant: "platform", title: "All platforms",
-      description: "Each box is a platform. Lines show which platform uses which, and what it provides. Client apps are the way in; libraries hold code every platform shares.",
+      variant: "platform", tag: "All platforms", title: "Landscape",
+      description: "All platforms together. Each box is a platform, made of services. Lines show which platform uses which, and what it provides. Client apps are the way in; libraries hold code every platform shares.",
       rows: [["Platforms", String(platforms.length)], ["Services", String(count("service"))], ["Features", String(count("feature"))], ["Functions", String(count("function"))], ["Client apps", String(m.clients.length)]],
     },
   };

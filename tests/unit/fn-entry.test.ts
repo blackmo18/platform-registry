@@ -7,17 +7,18 @@ import { featureSpec } from "@/core/graph/views/feature";
 import type { Graph } from "@/core/graph/types";
 import { heightOf, layoutFeatureTree, SIZE } from "@/core/layout/tree";
 import { pageView } from "@/core/page";
-import type { Feature, Model, Service } from "@/core/model/types";
+import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
 
 const SVC = "platforms/student/services/student";
 const FIND = `${SVC}/features/find/v1/feature.yaml`;
+const FILTER = `${SVC}/features/filter/v1/feature.yaml`;
 const LEDGER = "platforms/fees/services/ledger/features/list-balances/v1/feature.yaml";
 const ADDRESS = "student/student/lookup";
 const feature = (m: Model, a = ADDRESS) => m.entities[a] as Feature;
 
 /** Adds `lookup`, a feature with no endpoint that reads and writes the database, and lists it in the service. */
-async function addLookup(dir: string, { extra = "", line = 1, listed = true, visibility = "private" } = {}) {
+async function addLookup(dir: string, { extra = "", line = 1, listed = true } = {}) {
   const at = path.join(dir, SVC, `features/lookup/v${line}`);
   await mkdir(at, { recursive: true });
   await writeFile(path.join(at, "feature.yaml"), `apiVersion: registry/v1
@@ -30,7 +31,6 @@ ${extra}summary: Finds students for the features that have an endpoint.
 entry:
   fn:
     name: lookupStudents
-    visibility: ${visibility}
     input: [{ name: query, type: Query }]
     output: [{ name: rows, type: Rows }]
     throws: [NOT_FOUND]
@@ -118,28 +118,28 @@ describe("entry: fn next to an endpoint", () => {
   const about = (m: Model, text: string) => m.diagnostics.filter((x) => x.message.includes(text));
 
   it("is optional, and keeps the endpoint and its contract", async () => {
-    const [without, m] = [await loadVariant(async () => {}), await loadVariant((d) => withFn(d, "name: findStudent, visibility: private"))];
+    const [without, m] = [await loadVariant(async () => {}), await loadVariant((d) => withFn(d, "name: findStudent"))];
     expect(m.diagnostics).toEqual([]);
     expect(feature(without, FIND_AT).entry.fn).toBeUndefined();
     const { fn, ...entry } = feature(m, FIND_AT).entry;
-    expect(fn).toMatchObject({ name: "findStudent", visibility: "private" });
+    expect(fn).toMatchObject({ name: "findStudent" });
     expect({ ...entry, source: null }).toEqual({ ...feature(without, FIND_AT).entry, source: null });
   });
 
   it("draws endpoint, Entry, function, feature, with callers straight into the function", async () => {
     const m = await loadVariant(async (d) => {
-      await withFn(d, "name: findStudent, visibility: public");
-      await ledgerCalls(d);
+      await withFn(d, "name: findStudent");
+      await replaceIn(d, FILTER, /^( *)- id: (.*)$/m, `$1- id: $2\n$1  calls: [{ to: ${FIND_AT} }]`);
     });
     const { g, from, x } = tree(m, FIND_AT);
-    const caller = nodeId.caller("fees/ledger/list-balances");
+    const caller = nodeId.caller("student/student/filter");
     expect(from(g.root!)).toContain(nodeId.apiFn);
     expect(from(g.root!)).not.toContain(nodeId.api);
     expect(from(nodeId.apiFn)).toEqual([nodeId.api, caller]);
     expect(from(nodeId.api)).toEqual([nodeId.apiEndpoint]);
     const row = [nodeId.inputFields, nodeId.apiEndpoint, nodeId.api, nodeId.apiFn, g.root!].map(x);
     expect(row).toEqual([...row].sort((a, b) => a - b));
-    expect(g.nodes.find((n) => n.id === caller)!.data.sub).toMatch(/^Ledger Service · calls it at step/);
+    expect(g.nodes.find((n) => n.id === caller)!.data.sub).toMatch(/^calls it at step/);
     expect(overlaps(g)).toEqual([]);
     // Folding Entry hides the endpoint; the function and its callers stay.
     const folded = tree(m, FIND_AT, [nodeId.api]).g;
@@ -148,43 +148,25 @@ describe("entry: fn next to an endpoint", () => {
     expect(overlaps(folded)).toEqual([]);
   });
 
-  it("private: another service still calls the endpoint, and says what it does there", async () => {
+  it("another service calls the endpoint, never the function, and says what it does there", async () => {
     const m = await loadVariant(async (d) => {
-      await withFn(d, "name: findStudent, visibility: private");
+      await withFn(d, "name: findStudent");
       await ledgerCalls(d);
     });
     expect(m.diagnostics.filter((x) => x.severity === "error")).toEqual([]);
     expect(about(m, "without saying what it does there")).toHaveLength(1);
   });
 
-  it("public: another service runs it directly, and depends on its service", async () => {
-    const m = await loadVariant(async (d) => {
-      await withFn(d, "name: findStudent, visibility: public");
-      await ledgerCalls(d);
-    });
-    expect(about(m, "without saying what it does there")).toEqual([]);
-    expect(about(m, "does not list student/student under uses")).toHaveLength(1);
-    expect((m.entities["fees/ledger"] as Service).uses.map((u) => u.to)).toContain(FIND_AT);
-    const effect = await loadVariant(async (d) => {
-      await withFn(d, "name: findStudent, visibility: public");
-      await ledgerCalls(d, ", effect: read");
-    });
-    expect(about(effect, "directly with effect: read")).toHaveLength(1);
-  });
-
-  it("internal: open to its platform only", async () => {
-    const m = await loadVariant(async (d) => {
-      await addLookup(d, { visibility: "internal" });
-      await replaceIn(d, LEDGER, "    calls:\n", `    calls:\n      - { to: ${ADDRESS} }\n`);
-    });
-    expect(m.diagnostics.filter((x) => x.severity === "error")).toEqual([expect.objectContaining({ message: expect.stringContaining("internal to platform student"), hint: expect.stringContaining("public") })]);
+  it("takes no visibility: the hint says who may call it", async () => {
+    const m = await loadVariant((d) => withFn(d, "name: findStudent, visibility: public"));
+    expect(m.diagnostics.filter((x) => x.severity === "error")).toContainEqual(expect.objectContaining({ file: FIND, message: 'Unknown key "entry.fn.visibility".', hint: expect.stringContaining("only code of the same service") }));
   });
 
   it("refuses input next to an endpoint, a missing one without it, and an empty entry", async () => {
-    const extra = await loadVariant((d) => withFn(d, "name: findStudent, visibility: private, input: []"));
+    const extra = await loadVariant((d) => withFn(d, "name: findStudent, input: []"));
     expect(about(extra, "is not written next to `http`")).toHaveLength(1);
     const entry = (d: string, text: string) => replaceIn(d, FIND, "entry:\n  http: findStudent\n", `${text}\n`);
-    expect(about(await loadVariant((d) => entry(d, "entry: { fn: { name: x, visibility: private } }")), "needs `input`")).not.toHaveLength(0);
+    expect(about(await loadVariant((d) => entry(d, "entry: { fn: { name: x } }")), "needs `input`")).not.toHaveLength(0);
     expect(about(await loadVariant((d) => entry(d, "entry: {}")), "exactly one of `http`")).toHaveLength(1);
   });
 });
@@ -194,7 +176,7 @@ describe("an endpoint without fn", () => {
   it("is warned about on the feature's own page, and nowhere else", async () => {
     const m = await loadVariant(async () => {});
     const find = page(m, "find");
-    expect(find.overview.warning).toEqual({ text: expect.stringContaining("No entry function"), fix: "entry:\n  fn: { name: find, visibility: private }" });
+    expect(find.overview.warning).toEqual({ text: expect.stringContaining("No entry function"), fix: "entry:\n  fn: { name: find }" });
     expect(find.tree!.root.data.info!.warning).toEqual(find.overview.warning);
     expect(JSON.stringify(find.lists)).not.toContain("No entry function");
     expect(m.diagnostics).toEqual([]);
@@ -205,7 +187,7 @@ describe("an endpoint without fn", () => {
   it("is not warned about once it has one, with fn alone, or on an archived line", async () => {
     const m = await loadVariant(async (d) => {
       await addLookup(d);
-      await replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private }\n");
+      await replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent }\n");
     });
     expect(page(m, "find").overview.warning).toBeUndefined();
     expect(page(m, "lookup").overview.warning).toBeUndefined();
@@ -257,12 +239,12 @@ describe("sends as a list of inputs", () => {
 
 describe("the contract is the function's input", () => {
   it("shows it on the function, and rejects a second copy", async () => {
-    const m = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private }\n"));
+    const m = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent }\n"));
     const f = feature(m, "student/student/find");
     const rows = Object.fromEntries(featureSpec(m, f).fn!.data.info!.rows!);
     expect(rows.Takes).toBe(`${f.entry.input.map((x) => x.name).join(", ")} · from the contract`);
     expect(rows.Returns).toBe(`${f.entry.output.map((x) => x.name).join(", ")} · from the contract`);
-    const twice = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, visibility: private, input: [{ name: id, type: string }] }\n"));
+    const twice = await loadVariant((d) => replaceIn(d, FIND, "entry:\n", "entry:\n  fn: { name: findStudent, input: [{ name: id, type: string }] }\n"));
     expect(twice.diagnostics.map((x) => x.message)).toContainEqual(expect.stringContaining("to reshape the input, add a step"));
   });
 });

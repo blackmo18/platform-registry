@@ -69,9 +69,9 @@ describe("libraries and resources at each level", () => {
     expect(find(x, `Library "student-rules" shadows lib/student-rules`)).toMatchObject({ severity: "warning", file: "platforms/student/services/student/libraries/student-rules/v1/library.yaml" });
   });
 
-  it("warns when a function is both private and essential", async () => {
-    const x = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/functions/build-student-record.yaml", "visibility: private", "visibility: private\nessential: true"));
-    expect(find(x, "is private, so it can't also be essential")).toMatchObject({ severity: "warning" });
+  it("warns when a service function is essential", async () => {
+    const x = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/functions/build-student-record.yaml", "type: function\n", "type: function\nessential: true\n"));
+    expect(find(x, "can't be essential: nobody outside Student Service")).toMatchObject({ severity: "warning" });
   });
 
   it("links each level to the page that shows it", () => {
@@ -79,6 +79,51 @@ describe("libraries and resources at each level", () => {
     expect(urlOf(SVC_LIB_FN)).toBe("/platform/student/service/student/library/student-rules/function/check-age");
     expect(urlOf(SVC_RES)).toBe(`/platform/student/service/student#${nodeId.dep(SVC_RES)}`);
     expect(urlOf("student/lib/student-shared")).toBe(`/platform/student#${nodeId.library("student/lib/student-shared")}`);
+  });
+});
+
+describe("facing: who may call a service", () => {
+  const LEDGER_YAML = "platforms/fees/services/ledger/service.yaml";
+  const FILTER = "platforms/student/services/student/features/filter/v1/feature.yaml";
+  const STUDENT_YAML = "platforms/student/services/student/service.yaml";
+  /** Student, on another platform, calls the ledger, which faces `facing`. */
+  const calling = (facing: string, to = "fees/ledger/list-balances") => loadVariant(async (d) => {
+    await replaceIn(d, LEDGER_YAML, "facing: internal", `facing: ${facing}`);
+    await replaceIn(d, STUDENT_YAML, "uses:\n", "uses:\n  - { to: fees/ledger, how: balances }\n");
+    await replaceIn(d, FILTER, /^( *)- id: (.*)$/m, `$1- id: $2\n$1  calls: [{ to: ${to}, effect: read }]`);
+  });
+  const errors = (x: Model) => x.diagnostics.filter((d) => d.severity === "error");
+
+  it.each(["fees/ledger/list-balances", "fees/ledger"])("internal: another platform may not call %s, in a step or under uses", async (to) => {
+    const said = errors(await calling("internal", to));
+    expect(said.map((e) => e.file).sort()).toEqual([FILTER, STUDENT_YAML].sort());
+    for (const e of said) expect(e).toMatchObject({ message: "fees/ledger is internal to platform fees, so student/student can't call it.", hint: expect.stringContaining("facing: platforms") });
+  });
+
+  it.each(["platforms", "client"])("%s: another platform may", async (facing) => {
+    expect(errors(await calling(facing))).toEqual([]);
+  });
+
+  it("platforms: a client app may not", async () => {
+    const x = await loadVariant((d) => replaceIn(d, "platforms/fees/services/payments/service.yaml", "facing: client", "facing: platforms"));
+    expect(errors(x)).toEqual([expect.objectContaining({ message: expect.stringContaining("open to other platforms, not to client apps") })]);
+  });
+
+  it("puts each kind in its own lane on the platform page", async () => {
+    const x = await loadVariant((d) => replaceIn(d, "platforms/identity/services/auth/service.yaml", "facing: client", "facing: platforms"));
+    expect(errors(x)).toEqual([]);
+    const groups = pageView(x, { view: "platform", platform: "identity" })!.graph!.groups!;
+    expect(groups.find((g) => g.title === "Platform-facing services")!.items).toEqual([nodeId.service("identity/auth")]);
+    expect(groups.map((g) => g.title)).not.toContain("Client-facing services");
+  });
+});
+
+describe("visibility", () => {
+  it("is required in a library, and refused on a service's function", async () => {
+    const lib = await loadVariant((d) => replaceIn(d, "platforms/student/libraries/student-shared/v1/functions/school-day.yaml", "visibility: public\n", ""));
+    expect(find(lib, "is in a library, so it must say who may call it")).toMatchObject({ severity: "error" });
+    const svc = await loadVariant((d) => replaceIn(d, "platforms/student/services/student/functions/build-student-record.yaml", "type: function\n", "type: function\nvisibility: private\n"));
+    expect(find(svc, "takes no visibility")).toMatchObject({ severity: "error" });
   });
 });
 
@@ -92,7 +137,7 @@ describe("what each page shows", () => {
       expect(platform).not.toContain(hidden);
   });
 
-  it("shows a service its own libraries, resources and private functions", () => {
+  it("shows a service its own libraries, resources and functions", () => {
     const service = ids({ view: "service", platform: "student", service: "student" });
     for (const shown of [nodeId.library("student/student/lib/student-rules"), nodeId.fn(SVC_LIB_FN), nodeId.dep(SVC_RES), nodeId.fn("student/student/fn/build-student-record")])
       expect(service).toContain(shown);
@@ -104,7 +149,7 @@ describe("what each page shows", () => {
     expect(home).not.toContain(nodeId.library("student/lib/student-shared"));
   });
 
-  it("lists only global libraries and non-private service functions in the catalogue", () => {
+  it("lists only the functions of global libraries in the catalogue", () => {
     const names = functionCatalogue(m).owners.flatMap((o) => o.functions.map((f) => f.title));
     expect(names).toContain("normalizeEmail");
     for (const hidden of ["checkAge", "schoolDay", "buildStudentRecord"]) expect(names).not.toContain(hidden);

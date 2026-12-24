@@ -28,7 +28,7 @@ export const EntrySchema = z
       if (!used.length && k !== "throws" && !e.fn[k]) ctx.addIssue({ code: "custom", path: ["fn"], message: `needs \`${k}\`: with no endpoint there is no contract to read it from` });
     }
   })
-  .describe("How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code calls directly. fn alone is a feature with no endpoint");
+  .describe("How the feature is started: one of http, grpc, message, schedule, webhook, and optionally fn, the function code of the same service calls directly. fn alone is a feature with no endpoint");
 
 export type EntryDoc = z.infer<typeof EntrySchema>;
 

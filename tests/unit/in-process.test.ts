@@ -16,7 +16,7 @@ const find = (m: Model, text: string) => m.diagnostics.find((d) => `${d.message}
 const feature = (m: Model, a: string) => m.entities[a] as Feature;
 
 /** Adds a function to a service: with a process of one step making these calls, or signature only. */
-async function addFn(dir: string, svc: string, id: string, calls: string[], visibility = "private") {
+async function addFn(dir: string, svc: string, id: string, calls: string[]) {
   await mkdir(path.join(dir, svc, "functions"), { recursive: true });
   await writeFile(path.join(dir, svc, "functions", `${id}.yaml`), `apiVersion: registry/v1
 kind: function
@@ -24,7 +24,6 @@ id: ${id}
 version: 1.0.0
 name: ${id}
 type: function
-visibility: ${visibility}
 description: Test.
 signature:
   input: [{ name: query, type: Query }]
@@ -101,11 +100,21 @@ describe("a function counts for the service's dependencies", () => {
     expect((m.entities["student/student"] as Service).uses.map((u) => u.to)).toContain("fees/ledger/list-balances");
   });
 
-  it("counts a call to another service's function as using that service", async () => {
-    const m = await loadVariant(async (d) => {
-      await addFn(d, SVC, "a", ["to: student-db, sends: INSERT x"], "public");
+  it("rejects a call to another service's function, from a step or under uses", async () => {
+    const called = await loadVariant(async (d) => {
+      await addFn(d, SVC, "a", ["to: student-db, sends: INSERT x"]);
       await ledgerCalls(d, "to: student/student/fn/a");
     });
+    expect(find(called, "is a function of student/student, so fees/ledger can't call it")).toMatchObject({ severity: "error", file: LEDGER, hint: expect.stringMatching(/endpoint.*library/) });
+    const used = await loadVariant(async (d) => {
+      await addFn(d, SVC, "a", ["to: student-db, sends: INSERT x"]);
+      await replaceIn(d, "platforms/fees/services/ledger/service.yaml", "uses:\n", "uses:\n  - { to: student/student/fn/a, how: insert }\n");
+    });
+    expect(find(used, "is a function of student/student")).toMatchObject({ severity: "error", file: "platforms/fees/services/ledger/service.yaml" });
+  });
+
+  it("draws a feature of another platform calling in as a caller", async () => {
+    const m = await loadVariant((d) => ledgerCalls(d, "to: student/student/find, effect: read"));
     expect(find(m, "does not list student/student under uses")).toMatchObject({ severity: "warning", file: LEDGER });
     // The platform page draws a caller from another platform as a dependency box.
     const into = (g: { edges: { source: string; target: string }[] }) => g.edges.some((e) => [nodeId.service("fees/ledger"), nodeId.dep("fees/ledger")].includes(e.source) && e.target === nodeId.service("student/student"));
@@ -113,21 +122,10 @@ describe("a function counts for the service's dependencies", () => {
     expect(into(platformGraph(m, m.entities.student as Platform))).toBe(true);
   });
 
-  it("asks what another service's function changes when it has no steps, and lists it", async () => {
-    const run = (extra: string) => loadVariant(async (d) => {
-      await addFn(d, SVC, "a", [], "public");
-      await ledgerCalls(d, `to: student/student/fn/a${extra}`);
-    });
-    expect(find(await run(""), "without saying what it does there")).toMatchObject({ severity: "warning", file: LEDGER });
-    const m = await run(", effect: create");
-    expect(find(m, "without saying what it does there")).toBeUndefined();
-    expect(feature(m, "fees/ledger/list-balances").emits.map((e) => `${e.effect} ${e.to}`)).toEqual(["create student/student/fn/a"]);
-  });
-
-  it("finds a cycle of services through a function", async () => {
+  it("finds a cycle of services through what a function calls", async () => {
     const m = await loadVariant(async (d) => {
-      await addFn(d, SVC, "a", ["to: fees/ledger/list-balances, effect: read"], "public");
-      await ledgerCalls(d, "to: student/student/fn/a");
+      await addFn(d, SVC, "a", ["to: fees/ledger/list-balances, effect: read"]);
+      await ledgerCalls(d, "to: student/student/find, effect: read");
     });
     expect(m.diagnostics.some((x) => /in a cycle: .*fees\/ledger/.test(x.message))).toBe(true);
   });

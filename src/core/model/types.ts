@@ -1,7 +1,7 @@
 import type { Address, EntityKind, ScopeLevel } from "../address";
 import type { Broker } from "../brokers";
 import type { CodeRef } from "../code-ref";
-import type { STEP_KINDS } from "./schemas";
+import type { FACINGS, STEP_KINDS } from "./schemas";
 
 /** Everything here is plain data, so the model can be cached and sent from server to client as is. */
 
@@ -69,11 +69,14 @@ export interface Use {
   missing?: Missing;
 }
 
+/** Who may call a service's endpoints: its own platform, other platforms too, or client apps too. */
+export type Facing = (typeof FACINGS)[number];
+
 export interface Service extends Base {
   kind: "service";
   platform: Address;
   code?: string;
-  facing: "client" | "internal";
+  facing: Facing;
   owner: string;
   runtime: string;
   repo?: string;
@@ -112,8 +115,7 @@ export type Protocol = "http" | "grpc" | "message" | "schedule" | "webhook" | "f
 /** The function that runs a feature, for code that calls it directly. */
 export interface EntryFn {
   name: string;
-  visibility: "public" | "internal" | "private";
-  /** Its visibility, and which features and functions call it. */
+  /** Which features and functions of its service call it. */
   rows: [string, string][];
 }
 
@@ -193,7 +195,7 @@ export interface Call {
   effect?: Effect;
   /** On a call to a group: start it and go on without waiting. Nothing comes back. */
   async?: boolean;
-  /** On a call to a feature of the same service, or one whose `entry.fn` the caller may use: its process runs directly, not through its endpoint. */
+  /** On a call to a feature of the same service: its process runs directly, not through its endpoint. */
   inProcess?: boolean;
   missing?: Missing;
   line: number;
@@ -339,7 +341,8 @@ export interface FunctionEntity extends Base {
   /** The service or library that owns the function. */
   owner: Address;
   type: "function" | "util" | "class";
-  visibility: "public" | "internal" | "private";
+  /** Library functions only. A service's function has none: only its own service may call it. */
+  visibility?: "public" | "private";
   essential: boolean;
   module?: string;
   description: string;

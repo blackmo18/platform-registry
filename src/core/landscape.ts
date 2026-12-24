@@ -1,7 +1,7 @@
 import type { Address } from "./address";
 import { isDefaultLine, versionText } from "./versions";
-import { entryLine } from "./graph/info";
-import type { Client, Feature, Model, Platform, Resource, Service } from "./model/types";
+import { entryLine, FACING_LABEL } from "./graph/info";
+import type { Client, Facing, Feature, Model, Platform, Resource, Service } from "./model/types";
 
 /**
  * The registry above one feature: who talks to whom, short enough to read before designing or changing
@@ -9,7 +9,7 @@ import type { Client, Feature, Model, Platform, Resource, Service } from "./mode
  */
 export interface Landscape {
   scope: Address | null;
-  platforms: { address: Address; name: string; owner: string; description: string; services: { address: Address; name: string; facing: string; description: string; features: number; drafts: number }[] }[];
+  platforms: { address: Address; name: string; owner: string; description: string; services: { address: Address; name: string; facing: Facing; description: string; features: number; drafts: number }[] }[];
   clients: { address: Address; name: string; uses: string[] }[];
   /** What crosses a platform border. */
   links: { from: Address; to: Address; how?: string }[];
@@ -18,7 +18,7 @@ export interface ServiceView {
   address: Address;
   name: string;
   description: string;
-  facing: string;
+  facing: Facing;
   owner: string;
   runtime: string;
   repo?: string;
@@ -103,7 +103,7 @@ export function landscapeMarkdown(l: Landscape): string {
     "# Landscape", "",
     ...l.platforms.flatMap((p) => [
       `## ${p.name} \`${p.address}\` · ${p.owner}`, p.description, "",
-      ...p.services.map((s) => `- \`${s.address}\` ${s.name} (${s.facing}, ${s.features} feature${s.features === 1 ? "" : "s"}${s.drafts ? `, ${s.drafts} draft` : ""}): ${s.description}`), "",
+      ...p.services.map((s) => `- \`${s.address}\` ${s.name} (${FACING_LABEL[s.facing].toLowerCase()}, ${s.features} feature${s.features === 1 ? "" : "s"}${s.drafts ? `, ${s.drafts} draft` : ""}): ${s.description}`), "",
     ]),
     "## Clients", "", ...(l.clients.length ? l.clients.map((c) => `- \`${c.address}\` ${c.name} -> ${c.uses.join(", ")}`) : ["_none_"]), "",
     "## From platform to platform", "", ...(l.links.length ? l.links.map((x) => `- \`${x.from}\` -> \`${x.to}\`${x.how ? `: ${x.how}` : ""}`) : ["_none_"]), "",
@@ -113,7 +113,7 @@ export function landscapeMarkdown(l: Landscape): string {
 
 export function serviceMarkdown(v: ServiceView): string {
   return [
-    `# ${v.name} \`${v.address}\``, `${v.description}`, `${v.facing} · ${v.runtime} · owner ${v.owner}${v.repo ? ` · ${v.repo}` : ""}`, "",
+    `# ${v.name} \`${v.address}\``, `${v.description}`, `${FACING_LABEL[v.facing].toLowerCase()} · ${v.runtime} · owner ${v.owner}${v.repo ? ` · ${v.repo}` : ""}`, "",
     ...list("Features", v.features.map((f) => `\`${f.address}\` ${f.entry} · ${f.version}: ${f.summary}${f.calls.length ? ` Calls ${f.calls.join(", ")}.` : ""}`)),
     ...list("Resources", v.resources),
     ...list("Functions", v.functions),

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { VERSIONED_KINDS, kindOf, type Address } from "../../src/core/address";
+import { VERSIONED_KINDS, kindOf, libraryOf, type Address } from "../../src/core/address";
 import { ENTRY_KINDS, functionNameFor } from "../../src/core/entry";
 import { API_VERSION } from "../../src/core/model/schemas";
 import { toYaml } from "./yaml";
@@ -30,7 +30,7 @@ export const headerOf = (kind: string, id: string, name = title(id)) => ({ apiVe
 /** How the feature starts: one of these, from src/core/entry. */
 const entryTemplate = (id: string) =>
   "entry:\n" +
-  `  fn: { name: ${functionNameFor(id)}, visibility: private }   # the function that runs it; or internal, public\n` +
+  `  fn: { name: ${functionNameFor(id)} }   # the function that runs it, for code of this service\n` +
   "  http: TODO-operationId   # an operationId in the service's contracts/v<n>/api.openapi.yaml, or one of:\n" +
   Object.values(ENTRY_KINDS).filter((k) => k.protocol !== "http").map((k) => `  # ${k.example}\n`).join("") +
   "# For a one-way entry (message, schedule, webhook), say how it is answered:\n" +
@@ -75,11 +75,11 @@ export function body(address: Address): string {
   const head = toYaml(headerOf(kind, id));
   switch (kind) {
     case "platform": return `${head}owner: TODO team\ndescription: What this platform is for.\nresources: {}\nlibraries: {}\n`;
-    case "service": return `${head}facing: internal\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\nfeatures: {}\nresources: {}\nlibraries: {}\n`;
+    case "service": return `${head}facing: internal   # or platforms, client: who may call it\nowner: TODO team\nruntime: TODO\ndescription: What this service does.\nuses: []\nfeatures: {}\nresources: {}\nlibraries: {}\n`;
     case "feature":
       return `${head}summary: What this feature does.\n${entryTemplate(id)}${PROCESS_TEMPLATE}`;
     case "function":
-      return `${head}type: util\nvisibility: public\nessential: false\ndescription: What this function does.\nsignature:\n  input:\n    - { name: value, type: string }\n  output:\n    - { name: ok, type: boolean }\n`;
+      return `${head}type: util\n${libraryOf(address) ? "visibility: public\n" : ""}essential: false\ndescription: What this function does.\nsignature:\n  input:\n    - { name: value, type: string }\n  output:\n    - { name: ok, type: boolean }\n`;
     case "library": return `${head}module: "@example/${id}"\nowner: TODO team\ndescription: What this library holds.\n`;
     case "resource": return `${head}type: database\ndetail: TODO\nowner: TODO team\n`;
     case "client": return `${head}detail: TODO\nuses:\n  - to: TODO-platform/TODO-service\n    how: HTTPS\n`;

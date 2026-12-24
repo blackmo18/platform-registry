@@ -35,6 +35,7 @@ How to turn what someone says, a Mermaid diagram or a Markdown document into thi
 | "at the same time", `par` | a group with `parallel: true`, called from a step |
 | a phase, a heading, a `subgraph` inside one service | a `group:` |
 | a `subgraph` around services | a platform, or a service if it holds steps |
+| "microservice", "module", "API" | a service, inside the platform it belongs to. "Our microservices" as a whole is the landscape, or one platform |
 | a participant or box | a service, client or resource; look it up in the landscape first |
 | `[(db)]`, "store", "table" | a `resource` of `type: database`, called with `INSERT`, `UPDATE`, `SELECT` … |
 | "publishes", "emits", a topic or queue | a call to `ev/<channel>` or the topic resource |
@@ -53,7 +54,7 @@ How to turn what someone says, a Mermaid diagram or a Markdown document into thi
 |---|---|
 | a platform | a box on the home page; its services as boxes in lanes on its own page |
 | `uses` | a line from the service on the platform and service pages; across platforms, also on the home page |
-| `facing: client` | the **Client-facing services** lane; `internal`, the lane next to it |
+| `facing` | the lane a service is in: `client` **Client-facing**, `platforms` **Platform-facing**, `internal` **Internal services** |
 | `entry` | the first box on the left of the feature page, with method and path, topic or clock |
 | a step | a numbered box; `kind` sets its colour and icon, `label` its text, `does` its details |
 | `group` | a box around its steps; numbers run on, or 3.1, 3.2 when step 3 calls it |

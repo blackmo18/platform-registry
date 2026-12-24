@@ -302,7 +302,7 @@ describe("views", () => {
     expect(g.nodes.find((n) => n.id === "api:endpoint")).toBeUndefined();
     const sig = g.nodes.find((n) => n.id === "api")!;
     expect(sig.data).toMatchObject({ label: "Signature" });
-    expect(sig.data.info?.rows).toContainEqual(["Visibility", "private"]);
+    expect(sig.data.info?.rows).toEqual([]);
     expect(sig.data.info?.description).toContain("getAdditionalData(validRequest)");
     const kids = g.edges.filter((e) => e.source === "api").map((e) => e.target);
     expect(kids).toEqual(["input:fields", "output:fields"]);

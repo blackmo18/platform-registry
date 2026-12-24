@@ -139,9 +139,9 @@ describe("validation", () => {
     expect(find(m, "validate-input")).toMatchObject({ severity: "error", file: ENROLL });
   });
 
-  it("rejects a call from another service to a private function", async () => {
+  it("rejects a call to another service's function", async () => {
     const m = await loadVariant((d) => replaceIn(d, ENROLL, "to: roster-db", "to: student/student/fn/build-student-record"));
-    expect(find(m, "private")).toMatchObject({ severity: "error", file: ENROLL });
+    expect(find(m, "is a function of student/student")).toMatchObject({ severity: "error", file: ENROLL });
   });
 
   it("rejects a file whose kind does not match its folder", async () => {

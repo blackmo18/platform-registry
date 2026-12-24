@@ -4,7 +4,7 @@ import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, entryFn, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
 import { parseArm } from "./arms";
-import { consumedBy, emitsOf, guessEffect, isRemoteFunction, looksLike, needsEffect } from "./effects";
+import { consumedBy, emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
@@ -292,6 +292,10 @@ export function link(files: ParsedFile[]): Model {
         report({ ...s, group: "Missing files", message: signatureFiles.has(contractFile) ? `Signature "${name}" is not in ${contractFile}.` : `Contract file ${contractFile} does not exist.`, hint: `contract is written as <file>#<name>, relative to ${ownerDir}/.` });
       }
     }
+    if (libraryOf(f.address) && !d.visibility)
+      report({ ...src(f), message: `${d.name} is in a library, so it must say who may call it.`, hint: "Add visibility: public (anyone who may use the library) or private (the library's own code)." });
+    if (!libraryOf(f.address) && d.visibility)
+      report({ ...src(f, ["visibility"]), message: `${d.name} is a service's function, which only that service may call, so it takes no visibility.`, hint: "Remove visibility:. To share the function, move it to a library." });
     entities[f.address] = {
       address: f.address, kind: "function", id: d.id, version: d.version, name: d.name, source: src(f), owner, type: d.type, visibility: d.visibility, essential: d.essential ?? false,
       module: d.module, description: d.description, signature: signature ?? { input: [], output: [], throws: [] }, usedBy: [],
@@ -442,17 +446,25 @@ export function link(files: ParsedFile[]): Model {
 
   /** A feature's `entry:`, read from its file: it may not be linked yet. */
   const entryOf = (a: Address) => (docs.get(a)?.doc as FeatureDoc | undefined)?.entry;
-  /** Whether code of `caller` runs this feature directly: it is in the same service, or its fn is open to it. */
-  const runsDirectly = (to: Address, caller: Address) => {
-    const v = entryOf(to)?.fn?.visibility;
-    return serviceOf(to) === caller || v === "public" || (v === "internal" && platformOf(to) === platformOf(caller));
-  };
-  /** A feature with no endpoint is reached only through its function, as far as that is visible. */
+  /**
+   * Between services only endpoints are called. A function belongs to its service, so another one can't call it or a
+   * feature that has nothing else; and `facing` says how far the service's endpoints are open. Events are not calls.
+   */
   const checkReach = (to: Address | null, caller: Address, at: At) => {
-    const entry = to && kindOf(to) === "feature" ? entryOf(to) : undefined;
-    if (!to || !entry?.fn || protocolOf(entry) !== "fn" || runsDirectly(to, caller)) return;
-    const { name, visibility } = entry.fn;
-    report({ ...at, message: `${to} has no endpoint, and its function ${name} is ${visibility} to ${visibility === "private" ? serviceOf(to) : `platform ${platformOf(to)}`}, so ${caller} can't reach it.`, hint: `Set its visibility to ${platformOf(to) === platformOf(caller) ? "internal or public" : "public"}, or give the feature an endpoint.` });
+    const target = to ? entities[to] : undefined;
+    if (!to || !target) return;
+    const kind = target.kind;
+    if (kind === "function" && !libraryOf(to) && target.owner !== caller)
+      return report({ ...at, message: `${to} is a function of ${target.owner}, so ${caller} can't call it.`, hint: `Call an endpoint of ${target.owner}, or move the function to a library both may use.` });
+    if (kind !== "service" && kind !== "feature") return;
+    const owner = kind === "feature" ? target.service : to;
+    if (owner === caller) return;
+    const entry = kind === "feature" ? entryOf(to) : undefined;
+    if (entry?.fn && protocolOf(entry) === "fn")
+      return report({ ...at, message: `${to} has no endpoint, only the function ${entry.fn.name}, so ${caller} can't reach it.`, hint: `Give the feature an endpoint, or move what both need to a library.` });
+    const service = entities[owner] as Service | undefined;
+    if (service?.facing === "internal" && platformOf(owner) !== platformOf(caller))
+      report({ ...at, message: `${owner} is internal to platform ${platformOf(owner)}, so ${caller} can't call it.`, hint: `Set facing: platforms in ${service.source.file} if other platforms may call it, or go through a service that is open to them.` });
   };
 
   /**
@@ -573,23 +585,21 @@ export function link(files: ParsedFile[]): Model {
         }
         const r = resolve(c.to, scope, TARGETS.call, at, `Step "${st.id}" calls`);
         if (r.to) checkScope(r.to, service, at, report);
-        if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, service, at, report);
-        checkReach(r.to, service, at);
+        if (r.to && r.targetKind === "function") checkVisibility(entities[r.to] as FunctionEntity, at, report);
         // Whether a call changes something in another service or outside system can't be told from the target,
         // so it is written, and the feature's Side effects can list it (review 3.2). An archived line is a record.
         const target = r.to ? entities[r.to] : undefined;
         const live = (f.doc as { status?: string }).status !== "archived";
-        // Inside one service, or through its fn, a feature is run like a function: never through its endpoint.
-        const inProcess = !!r.to && r.targetKind === "feature" && runsDirectly(r.to, service);
+        if (live) checkReach(r.to, service, at);
+        // Inside one service a feature is run like a function: never through its endpoint.
+        const inProcess = !!r.to && r.targetKind === "feature" && serviceOf(r.to) === service;
         if (inProcess && Array.isArray(c.sends) && live) passed.push({ to: r.to!, names: c.sends, step: st.id, at: (i) => src(f, [...path, "calls", j, "sends", i]) });
         else if (r.to && !inProcess) notInputs(target && "name" in target ? target.name : r.to);
         if (inProcess && c.effect && live)
-          report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}"${serviceOf(r.to!) === service ? " of its own service" : " directly"} with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
+          report({ ...src(f, [...path, "calls", j, "effect"]), severity: "warning", group: "Consistency", message: `Step "${st.id}" calls feature "${c.to}" of its own service with effect: ${c.effect}, which an in-process call doesn't use.`, hint: "Remove effect:. The feature's own steps say what changes, and Side effects follows them." });
         if (r.to === service && live)
           report({ ...at, severity: "warning", group: "Consistency", message: `Step "${st.id}" calls its own service, ${service}, as if over the network.`, hint: "Name the function (fn/<id>) or the feature it runs: inside a service, calls are in-process." });
-        // A function of another service with no steps says nothing about what it changes either.
-        const opaque = !!target && isRemoteFunction(target, service) && !(docs.get(target.address)?.doc as FunctionDoc | undefined)?.processes;
-        if (target && !c.effect && !inProcess && r.to !== service && (needsEffect(target) || opaque) && live) {
+        if (target && !c.effect && !inProcess && r.to !== service && needsEffect(target) && live) {
           const guess = looksLike({ sends } as Call);
           report({
             ...at, severity: "warning", group: "Consistency",
@@ -841,7 +851,7 @@ export function link(files: ParsedFile[]): Model {
     const uses: Use[] = d.uses.map((u, i) => {
       const at = src(f, ["uses", i, "to"]);
       const r = resolve(u.to, {}, TARGETS.clientUse, at, "Client uses");
-      if (r.to && (entities[r.to] as Service).facing !== "client") report({ ...at, message: `Client uses ${r.to}, which is internal.`, hint: "Clients may only use client-facing services; set facing: client on the service or remove the use." });
+      if (r.to && (entities[r.to] as Service).facing !== "client") report({ ...at, message: `Client uses ${r.to}, which is ${(entities[r.to] as Service).facing === "platforms" ? "open to other platforms, not to client apps" : "internal"}.`, hint: "Clients may only use client-facing services; set facing: client on the service or remove the use." });
       return { ref: u.to, to: r.to, how: u.how, origin: "declared", missing: r.missing };
     });
     entities[f.address] = { address: f.address, kind: "client", id: d.id, version: d.version, name: d.name, source: src(f), ...lifeOf(f), detail: d.detail, uses } satisfies Client;
@@ -877,8 +887,8 @@ export function link(files: ParsedFile[]): Model {
   for (const l of Object.values(entities).filter((e): e is Library => e.kind === "library"))
     if (!l.functions.length) report({ severity: "warning", file: l.source.file, line: l.source.line, col: 1, message: `Library "${l.id}" has no functions in ${l.source.file.replace(/\/library\.ya?ml$/, "")}/functions/.` });
   for (const fn of Object.values(entities).filter((e): e is FunctionEntity => e.kind === "function"))
-    if (fn.visibility === "private" && fn.essential)
-      report({ severity: "warning", file: fn.source.file, line: fn.source.line, col: 1, message: `${fn.name} is private, so it can't also be essential: nobody outside ${entities[fn.owner]?.name ?? fn.owner} sees it.`, hint: "Make it internal so others can see it, or drop essential." });
+    if (fn.visibility !== "public" && fn.essential)
+      report({ severity: "warning", file: fn.source.file, line: fn.source.line, col: 1, message: `${fn.name} can't be essential: nobody outside ${entities[fn.owner]?.name ?? fn.owner} may call it.`, hint: `${libraryOf(fn.address) ? "Make it public" : "Move it to a library"} so others can use it, or drop essential.` });
   // A library or resource declared in a service or platform with the same id as one a level up hides that one for short references.
   for (const e of Object.values(entities).filter((x) => x.kind === "library" || x.kind === "resource")) {
     const sc = scopeOf(e.address)!;
@@ -915,13 +925,9 @@ function checkScope(target: Address, callerService: Address, at: At, report: Rep
     report({ ...at, message: `${target} belongs to service ${sc.owner} and can't be used from ${callerService}.`, hint: `Move it up to platforms/${platformOf(sc.owner!)}/${kindOf(target) === "resource" ? "resources" : "libraries"}/, or use it from inside ${sc.owner}.` });
 }
 
-function checkVisibility(fn: FunctionEntity, callerService: Address, at: At, report: Report) {
+function checkVisibility(fn: FunctionEntity, at: At, report: Report) {
   if (fn.visibility === "private" && libraryOf(fn.address))
-    report({ ...at, message: `${fn.address} is private to its library and can't be called from a step.`, hint: "Make it internal or public, or call a public function of the library instead." });
-  else if (fn.visibility === "private" && fn.owner !== callerService)
-    report({ ...at, message: `${fn.address} is private to ${fn.owner} and cannot be called from ${callerService}.`, hint: "Make it internal or public, or move the call into its own service." });
-  if (fn.visibility === "internal" && scopeOf(fn.address)?.level !== "global" && platformOf(fn.owner) !== platformOf(callerService))
-    report({ ...at, message: `${fn.address} is internal to platform ${platformOf(fn.owner)} and cannot be called from ${callerService}.`, hint: "Make it public, or call it from inside its platform." });
+    report({ ...at, message: `${fn.address} is private to its library and can't be called from a step.`, hint: "Make it public, or call a public function of the library instead." });
 }
 
 /** Simple cycles between services through their uses. */

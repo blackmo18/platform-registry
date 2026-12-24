@@ -91,7 +91,7 @@ function parseEntity(source: string, file: string, kind: FileKind, address: Addr
       if (issue.code === "unrecognized_keys") {
         for (const key of issue.keys) {
           const [l, c] = pos([...path, key]);
-          const renamed = path.length === 0 ? RENAMED_KEYS[kind]?.[key] : undefined;
+          const renamed = RENAMED_KEYS[kind]?.[[...path, key].join(".")];
           const guess = path.length === 0 ? closest(key, known) : undefined;
           const onStep = path.includes("processes") && STEP_KEY_HINT[key];
           diagnostics.push(invalid(file, l, c, `Unknown key "${[...path, key].join(".")}".`, renamed ?? (guess ? `Did you mean "${guess}"?` : onStep || `Allowed keys here are defined by the ${kind} schema.`)));

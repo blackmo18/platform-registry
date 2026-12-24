@@ -176,9 +176,9 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   const fn: FeatureSpec["fn"] = entry.fn && {
     id: nodeId.apiFn,
     data: {
-      variant: "function", label: outside ? `${entry.fn.name}()` : entry.label, sub: entry.fn.visibility,
+      variant: "function", label: outside ? `${entry.fn.name}()` : entry.label, sub: "entry function",
       info: { variant: "function", title: entry.fn.name, source: entrySrc ?? sourceOf(f), rows: [...(outside ? takes : []), ...entry.fn.rows],
-        description: outside ? "Runs this feature. The endpoint calls it, and so can the code it is visible to, without going over the network." : "Runs this feature, which has no endpoint: only the code this function is visible to can start it.",
+        description: outside ? "Runs this feature. The endpoint calls it, and so can the features and functions of this service, without going over the network." : "Runs this feature, which has no endpoint: only features and functions of this service can start it.",
         table: !outside && entry.errors.length ? { title: "Errors", head: ["Code", "When"], rows: entry.errors } : undefined },
     },
     entry: entryBranch ?? undefined,

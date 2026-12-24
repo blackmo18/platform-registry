@@ -4,7 +4,7 @@ import { libraryOf, scopeOf, type Address } from "../address";
 import { BROKER_LABEL } from "../brokers";
 import { browseUrl, codeText, inRepo, repoOf, type CodeRef } from "../code-ref";
 import type { Variant } from "../kinds";
-import type { Client, Entity, EntryPoint, EventEntity, Feature, FunctionEntity, Library, Missing, Model, Platform, Resource, Service } from "../model/types";
+import type { Client, Entity, EntryPoint, EventEntity, Facing, Feature, FunctionEntity, Library, Missing, Model, Platform, Resource, Service } from "../model/types";
 import { urlOf } from "../urls";
 import { platformLinks } from "./platform-links";
 import type { Info, Reach } from "./types";
@@ -30,17 +30,27 @@ export function levelOf(m: Model, a: Address): string {
 }
 
 /**
- * The widest level that may use a function, library or resource: the folder caps it, visibility narrows it.
- * A service's own function reaches as far as its visibility; platform resources are shared, so they get none.
+ * The widest level that may use a function, library or resource. A service's function is for that service only;
+ * a library's function goes as far as its library, unless private. Platform resources are shared, so they get none.
  */
 export function reachOf(e: Entity): Reach | undefined {
   if (e.kind === "library") return e.level;
   if (e.kind === "resource") return e.service ? "service" : undefined;
   if (e.kind !== "function") return undefined;
-  if (e.visibility === "private") return libraryOf(e.address) ? "library" : "service";
-  if (libraryOf(e.address)) return scopeOf(e.address)!.level;
-  return e.visibility === "internal" ? "platform" : "global";
+  if (!libraryOf(e.address)) return "service";
+  return e.visibility === "private" ? "library" : scopeOf(e.address)!.level;
 }
+
+/** What a service is called by who may call its endpoints, and who that is. */
+export const FACING_LABEL: Record<Facing, string> = { internal: "Internal", platforms: "Platform-facing", client: "Client-facing" };
+export const FACING_NOTE: Record<Facing, string> = {
+  internal: "only its own platform's services may call it",
+  platforms: "services of other platforms may call it",
+  client: "client apps and other platforms may call it",
+};
+
+/** "public util" in a library, "service function" in a service. */
+export const functionType = (fn: FunctionEntity) => `${fn.visibility ?? "service"} ${fn.type}`;
 
 /** Function cards are boxed by level; the box carries the level chip, so the cards don't. */
 export const REACH_GROUP: Record<Reach, { title: string; note: string }> = {
@@ -61,9 +71,9 @@ const REACH_TEXT: Record<Reach, string> = {
   library: "Its own library only",
 };
 
-/** True for things only one service may use: its private functions, and its own libraries and resources. */
+/** True for things only one service may use: its functions, and its own libraries and resources. */
 export function isServiceOnly(e: Entity): boolean {
-  if (e.kind === "function" && !libraryOf(e.address)) return e.visibility === "private";
+  if (e.kind === "function" && !libraryOf(e.address)) return true;
   return scopeOf(e.address)?.level === "service";
 }
 
@@ -82,10 +92,11 @@ export function platformInfo(m: Model, p: Platform): Info {
   const uses = [...(links.uses.get(p.address) ?? [])];
   const usedBy = [...(links.usedBy.get(p.address) ?? [])];
   const services = p.services.map((s) => m.entities[s] as Service);
+  const facing = (f: Facing) => services.filter((s) => s.facing === f).map((s) => s.name).join(", ") || "—";
   return {
     variant: "platform", title: p.name, description: p.description, source: sourceOf(p),
     rows: [["ID", p.code ?? p.id], ["Version", p.version], ["Owner", p.owner], ["Repository", p.repo ?? "—"], ["Services", services.map((s) => s.name).join(", ")],
-      ["Client-facing", services.filter((s) => s.facing === "client").map((s) => s.name).join(", ") || "—"], ["Uses", uses.join(", ") || "—"], ["Used by", usedBy.join(", ") || "—"],
+      ["Client-facing", facing("client")], ["Platform-facing", facing("platforms")], ["Uses", uses.join(", ") || "—"], ["Used by", usedBy.join(", ") || "—"],
       ...(p.libraries.length ? [["Libraries", names(m, p.libraries)] as [string, string]] : [])],
     action: { label: "Open platform", href: urlOf(p.address) },
   };
@@ -94,7 +105,7 @@ export function platformInfo(m: Model, p: Platform): Info {
 export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }): Info {
   return {
     variant: variantOf(s, viewer), title: s.name, description: s.description, source: sourceOf(s),
-    rows: [["Platform", m.entities[s.platform]?.name ?? s.platform], ["Exposure", s.facing === "client" ? "Client-facing" : "Internal"], ...(s.provides ? [["Provides", s.provides] as [string, string]] : []),
+    rows: [["Platform", m.entities[s.platform]?.name ?? s.platform], ["Facing", `${FACING_LABEL[s.facing]}: ${FACING_NOTE[s.facing]}`], ...(s.provides ? [["Provides", s.provides] as [string, string]] : []),
       ["Code", s.code ?? s.id], ["Version", s.version], ["Owner", s.owner], ["Runtime", s.runtime], ["Repository", s.repo ?? "—"], ["Features", names(m, s.features)],
       ["Contracts", s.contracts.map((c) => c.split("/").pop()).join(", ") || "—"], ...(s.events.length ? [["Channels", names(m, s.events)] as [string, string]] : []),
       ...(s.resources.length ? [["Own resources", names(m, s.resources)] as [string, string]] : []), ...(s.libraries.length ? [["Own libraries", names(m, s.libraries)] as [string, string]] : [])],
@@ -117,7 +128,7 @@ export function functionInfo(m: Model, fn: FunctionEntity): Info {
   const sig = fn.signature;
   return {
     variant: "function", title: fn.name, description: fn.description, source: sourceOf(fn), ...codeInfo(m, fn.address, fn.code),
-    rows: [["Type", fn.type], ["Visibility", fn.visibility], ["Essential", fn.essential ? "Yes — everyone should know this one" : "No"], ["Owner", m.entities[fn.owner]?.name ?? fn.owner],
+    rows: [["Type", fn.type], ...(fn.visibility ? [["Visibility", fn.visibility] as [string, string]] : []), ["Essential", fn.essential ? "Yes — everyone should know this one" : "No"], ["Owner", m.entities[fn.owner]?.name ?? fn.owner],
       ["Module", fn.module ?? (m.entities[fn.owner] as Library | undefined)?.module ?? "—"], ...(libraryOf(fn.address) ? [["Level", levelOf(m, fn.address)] as [string, string]] : []),
       ["Usable by", REACH_TEXT[reachOf(fn)!]],
       ["Version", fn.version], ["Used by", `${fn.usedBy.length} step(s)`],
@@ -191,7 +202,7 @@ export function subOf(e: Entity): string | undefined {
   switch (e.kind) {
     case "service": return `${e.code ?? e.id} · ${e.runtime}`;
     case "resource": return [e.broker && BROKER_LABEL[e.broker], e.detail, e.service && "service only"].filter(Boolean).join(" · ") || undefined;
-    case "function": return `${e.visibility} ${e.type} · v${e.version}`;
+    case "function": return `${functionType(e)} · v${e.version}`;
     case "client": return e.detail;
     case "platform": return `${e.services.length} services · ${e.owner}`;
     case "library": return e.level === "global" ? e.module : `${e.module} · ${e.level} library`;

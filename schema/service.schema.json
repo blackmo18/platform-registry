@@ -34,10 +34,11 @@
     "facing": {
       "type": "string",
       "enum": [
-        "client",
-        "internal"
+        "internal",
+        "platforms",
+        "client"
       ],
-      "description": "client: client apps may call it; internal: only other services"
+      "description": "Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too"
     },
     "owner": {
       "type": "string",

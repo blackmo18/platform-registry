@@ -354,7 +354,6 @@ id: build-student-record
 version: 1.0.0
 name: buildStudentRecord
 type: function
-visibility: private
 description: Maps a registration request and its school onto the Student record.
 signature:
   input:

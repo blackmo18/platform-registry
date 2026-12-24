@@ -8,28 +8,27 @@ const field = z.strictObject({ name: text.describe("Parameter or result name"), 
 const value = z
   .strictObject({
     name: z.string().regex(/^[A-Za-z_$][\w$.]*$/, "must be a name as written in code, such as findStudent").describe("The function's name in code"),
-    visibility: z.enum(["public", "internal", "private"]).describe("Who may call it directly: public anyone; internal its platform; private its own service. The endpoint, if any, is not affected"),
     input: z.array(field).optional().describe("What the caller passes. Only without an endpoint: with one, the contract says it"),
     output: z.array(field).optional().describe("What the caller gets back. Only without an endpoint"),
     throws: z.array(text).optional().describe("Error codes the caller can get. Only without an endpoint"),
   })
-  .describe("The function that runs the feature, for code that calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint");
+  .describe("The function that runs the feature, for code of its own service, which calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint");
 
 export type FnDoc = z.infer<typeof value>;
 
 /** A name to start from: find-student → findStudent. */
 export const functionNameFor = (id: string) => id.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()).replace(/^\d/, "run$&");
 
-export const entryFn = (v: FnDoc): EntryFn => ({ name: v.name, visibility: v.visibility, rows: [["Visibility", v.visibility]] });
+export const entryFn = (v: FnDoc): EntryFn => ({ name: v.name, rows: [] });
 
 /**
- * `entry: { fn: { name, visibility, … } }`: the way in for code. Next to a protocol it adds a direct way in
+ * `entry: { fn: { name, … } }`: the entry function, the way in for code of the same service. Next to a protocol it adds a direct way in
  * (link.ts puts it on that protocol's EntryPoint); this module is the entry of a feature that has only `fn`.
  */
 export const fn: EntryKind<FnDoc, "fn"> = {
   protocol: "fn",
   schema: value,
-  example: "fn: { name: findStudent, visibility: private, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }",
+  example: "fn: { name: findStudent, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }",
   resolve(v, ctx) {
     const fields = (list: FnDoc["input"]) => (list ?? []).map((x) => ({ name: x.name, type: x.type, rule: x.description }));
     return {

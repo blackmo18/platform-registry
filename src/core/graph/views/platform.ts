@@ -20,15 +20,16 @@ function byKind(lane: Group, nodes: ReadonlyMap<string, GraphNode>): Group[] {
 }
 
 /**
- * One platform in lanes: who comes in, client-facing and internal services, the data it owns,
+ * One platform in lanes: who comes in, its services by who may call them, the data it owns,
  * what other platforms provide, and the code (functions) it relies on.
  */
 export function platformGraph(m: Model, p: Platform): Graph {
   const viewer = { platform: p.address };
   const lanes = {
     callers: { id: nodeId.group("callers"), title: "Clients and callers", note: "Who comes in", items: [] as string[] },
-    facing: { id: nodeId.group("client-facing"), title: "Client-facing services", note: "Exposed to the outside", items: [] as string[] },
-    internal: { id: nodeId.group("internal"), title: "Internal services", note: "Only called from inside", items: [] as string[] },
+    client: { id: nodeId.group("client-facing"), title: "Client-facing services", note: "Client apps and other platforms may call them", items: [] as string[] },
+    platforms: { id: nodeId.group("platform-facing"), title: "Platform-facing services", note: "Other platforms may call them", items: [] as string[] },
+    internal: { id: nodeId.group("internal"), title: "Internal services", note: "Only this platform's services may call them", items: [] as string[] },
     data: { id: nodeId.group("data"), title: "Data and messaging", note: "Owned by this platform", items: [] as string[] },
     others: { id: nodeId.group("others"), title: "Provided by other platforms", note: "Who provides what", items: [] as string[] },
     libs: { id: nodeId.group("platform-libraries"), title: "Platform libraries", note: "Shared by this platform's services only", items: [] as string[] },
@@ -45,7 +46,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
 
   const services = p.services.map((a) => m.entities[a] as Service);
   for (const s of services)
-    put(s.facing === "client" ? lanes.facing : lanes.internal, box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), info: serviceInfo(m, s, viewer) }));
+    put(lanes[s.facing], box(nodeId.service(s.address), { variant: "service", label: s.name, sub: subOf(s), info: serviceInfo(m, s, viewer) }));
 
   // Who comes in: clients, and services of other platforms that use ours.
   for (const ca of m.clients) {

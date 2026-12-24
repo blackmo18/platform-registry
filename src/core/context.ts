@@ -1,7 +1,7 @@
 import type { Address } from "./address";
 import { codeText, inRepo, repoOf, type CodeRef } from "./code-ref";
 import { isDefaultLine, loadedBy } from "./versions";
-import { callVerb, consumedBy, isRemoteFunction, needsEffect } from "./model/effects";
+import { callVerb, consumedBy, needsEffect } from "./model/effects";
 import type { Client, Diagnostic, Entity, Feature, Model, Payload, Service, Step } from "./model/types";
 import { numbered } from "./model/types";
 
@@ -159,7 +159,7 @@ export function featureBrief(m: Model, address: Address): Brief {
       const t = m.entities[c.to];
       if (c.gets && ALTERNATIVES.test(c.gets)) scenarios.push({ kind: "call-outcome", text: `${t?.name ?? c.ref} answers each of: ${c.gets}.`, at: st.id });
       // Something outside this service that can fail: is it said what happens then?
-      const remote = t && !c.inProcess && (isRemoteFunction(t, f.service) || t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
+      const remote = t && !c.inProcess && (t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
       if (remote && !FAILURE_WORDS.test(`${c.gets ?? ""}\n${st.rules.join("\n")}\n${st.does ?? ""}`))
         gaps.push({ kind: "unhandled-failure", text: `Step "${st.id}" calls ${t.name}, but neither the call's gets nor the step's rules say what happens when it fails or times out.`, at: `#process:${st.id}` });
     }
@@ -168,7 +168,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   // A change made in another service or outside system can't be rolled back with the feature's own data.
   for (const e of f.emits) {
     const t = m.entities[e.to] as Entity | undefined;
-    if (!t || !(needsEffect(t) || isRemoteFunction(t, f.service)) || e.effect === "publish") continue;
+    if (!t || !needsEffect(t) || e.effect === "publish") continue;
     const at = [...new Set(e.calls.map((c) => c.step))];
     scenarios.push({ kind: "remote-change", text: `It ${e.label} at ${at.join(", ")}: check that a timeout or retry of that call doesn't ${e.effect} twice there, and say whether the change is undone when a later step fails.`, at: at[0] });
   }
