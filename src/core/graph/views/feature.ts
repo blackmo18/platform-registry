@@ -12,10 +12,6 @@ import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } f
 import { depId } from "./shared";
 
 /**
- * Everything the feature tree shows, without positions. The tree is laid out by `layoutFeatureTree`,
- * which also runs in the browser, so folding a branch re-lays the tree without a server round trip.
- */
-/**
  * Which column a step's call sits in, by distance from the service: 1 is code inside it (its own and its
  * libraries' functions, its other features), 2 the data stores it reads and writes, 3 everything beyond it.
  */
@@ -27,6 +23,10 @@ export function tierOf(t: Entity | null | undefined, service?: string): Tier {
   return 3;
 }
 
+/**
+ * Everything the feature tree shows, without positions. The tree is laid out by `layoutFeatureTree`,
+ * which also runs in the browser, so folding a branch re-lays the tree without a server round trip.
+ */
 export interface FeatureSpec {
   root: { id: string; data: NodeData };
   /** Left of the feature: Entry (with its request, response and errors) and Dependencies. */

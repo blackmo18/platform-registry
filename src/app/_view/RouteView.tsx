@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { saveLayout } from "@/app/actions";
 import type { Route } from "@/core/page";
 import { readLayout } from "@/server/layouts";
 import { getPage, getShell } from "@/server/registry";
@@ -22,7 +23,7 @@ async function Resolved({ route }: { route: Promise<Route> }) {
   if (!page) notFound();
   // Read apart from the page (its own cache and tag), so saving a layout never re-runs the page layout.
   const layout = await readLayout(page.key);
-  return <Explorer key={page.key} page={page} layout={layout} shell={shell} />;
+  return <Explorer key={page.key} page={page} layout={layout} shell={shell} saveLayoutAction={saveLayout} />;
 }
 
 export function LoadingView() {

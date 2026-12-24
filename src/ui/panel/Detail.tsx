@@ -1,25 +1,20 @@
 "use client";
 import { KINDS } from "@/core/kinds";
 import type { Info } from "@/core/graph/types";
-import { useState } from "react";
 import { HashLink } from "./HashLink";
 import { DraftTag } from "../icons";
+import { useCopy } from "../state/copy";
 import { HowItWorks, NextTable } from "./HowItWorks";
 
 /** A command or snippet to run or paste, with Copy. The app never writes files itself. */
 function Command({ label, text, note }: NonNullable<Info["command"]>) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const [copied, copy] = useCopy();
   return (
     <div className="cmd" data-testid="command">
       <h3>{label}</h3>
       <pre>{text}</pre>
       {note && <p className="cmdn">{note}</p>}
-      <button type="button" className="btn" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+      <button type="button" className="btn" onClick={() => copy(text)}>{copied ? "Copied" : "Copy"}</button>
     </div>
   );
 }

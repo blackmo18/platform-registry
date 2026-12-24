@@ -1,5 +1,5 @@
 import { closest } from "../text";
-import type { DataFlow, Diagnostic, FlowNode, Group, Link, Step } from "./types";
+import type { DataFlow, FlowNode, Group, Link, Loc, Report, Step } from "./types";
 
 /**
  * The process flow of a feature: which step or group runs after which, and whether what each one takes
@@ -20,9 +20,6 @@ import type { DataFlow, Diagnostic, FlowNode, Group, Link, Step } from "./types"
  *   (its return value); what its steps made along the way stays inside. Without them it is see-through.
  */
 
-type Position = { file: string; line: number; col: number };
-type Report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void;
-
 export interface FlowContext {
   /** Top-level items of `processes`, in order: step ids and group ids. */
   items: string[];
@@ -31,7 +28,7 @@ export interface FlowContext {
   /** What the entry hands the first item: request or message, and its field names. */
   entry: string[];
   /** Where a node, or a key of it, is written. */
-  at: (node: string, ...path: (string | number)[]) => Position;
+  at: (node: string, ...path: (string | number)[]) => Loc;
   report: Report;
   /** Warn on in/out written as text: the line is not archived. */
   live?: boolean;

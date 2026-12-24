@@ -1,13 +1,15 @@
 "use client";
-import { useEffect, useTransition } from "react";
-import { reloadArchitecture } from "@/app/actions";
+import { useEffect, useEffectEvent, useTransition } from "react";
 
 /** Dev only: when an architecture file changes, reload the model and redraw the page in place. */
-export function DevReload() {
+export function DevReload({ reloadAction }: { reloadAction: () => Promise<void> }) {
   const [, start] = useTransition();
+  // Not a dependency of the effect: the prop is a new reference after every server action, and a stream that
+  // closes and opens again misses the changes made in between.
+  const changed = useEffectEvent(() => start(() => reloadAction()));
   useEffect(() => {
     const source = new EventSource("/api/dev/watch");
-    source.onmessage = () => start(() => reloadArchitecture());
+    source.onmessage = () => changed();
     return () => source.close();
   }, []);
   return null;

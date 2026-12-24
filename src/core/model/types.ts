@@ -19,6 +19,11 @@ export interface Diagnostic {
   group: "Missing files" | "Invalid files" | "Contracts" | "Versions" | "Consistency";
 }
 
+/** A place in a file. */
+export type Loc = Pick<Diagnostic, "file" | "line" | "col">;
+/** Adds a problem. It is an error about consistency unless it says otherwise. */
+export type Report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void;
+
 /** A reference that points at nothing, kept so the UI can draw a "missing" node. */
 export interface Missing {
   ref: string;

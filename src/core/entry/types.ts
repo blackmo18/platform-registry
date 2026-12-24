@@ -1,10 +1,7 @@
 import type { z } from "zod";
 import type { Address, EntityKind } from "../address";
 import type { ApiContract, GrpcContract } from "../contracts/types";
-import type { Diagnostic, Entity, EntryPoint, Missing, Protocol } from "../model/types";
-
-export type Loc = { file: string; line: number; col: number };
-export type Report = (d: Omit<Diagnostic, "severity" | "group"> & Partial<Pick<Diagnostic, "severity" | "group">>) => void;
+import type { Entity, EntryPoint, Loc, Missing, Protocol, Report } from "../model/types";
 
 /** Contracts that entries look names up in, per contract line: keyed `<service>@v<n>`. */
 export interface Contracts {

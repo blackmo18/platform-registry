@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Red_Hat_Display, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "@xyflow/react/dist/style.css";
 import "@/ui/theme.css";
+import { reloadArchitecture } from "@/app/actions";
 import { DevReload } from "@/ui/DevReload";
 
 const display = Red_Hat_Display({ subsets: ["latin"], variable: "--f-display" });
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${display.variable} ${text.variable} ${mono.variable}`}>
       <body>
         {children}
-        {process.env.NODE_ENV === "development" && <DevReload />}
+        {process.env.NODE_ENV === "development" && <DevReload reloadAction={reloadArchitecture} />}
       </body>
     </html>
   );

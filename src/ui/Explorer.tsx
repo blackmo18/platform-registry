@@ -1,9 +1,6 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { saveLayout } from "@/app/actions";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { GraphNode } from "@/core/graph/types";
-import { applyPins, fingerprintOfPins, type Pins } from "@/core/layout/pins";
-import { layoutFeatureTree } from "@/core/layout/tree";
 import type { PageView } from "@/core/page";
 import type { Shell } from "@/core/search";
 import { Canvas } from "./canvas/Canvas";
@@ -14,7 +11,7 @@ import { Legend } from "./shell/Legend";
 import { TopBar } from "./shell/TopBar";
 import { setHash, useHash } from "./state/hash";
 import { highlightFor, useHighlight } from "./state/highlight";
-import { flushDraftWrite, mergePins, readDraft, scheduleDraftWrite, type Draft } from "./state/layouts";
+import { usePageLayout, type SavedLayout, type SaveLayout } from "./state/page-layout";
 import { useUi } from "./state/ui";
 
 /**
@@ -22,17 +19,10 @@ import { useUi } from "./state/ui";
  * The page data comes from the server; the only client state is the URL hash (selection),
  * folded branches, the hovered card and UI preferences.
  */
-export interface SavedLayout {
-  pins: Pins;
-  seen?: string[];
-  fingerprint: string;
-}
-
-export function Explorer({ page, layout, shell }: { page: PageView; layout: SavedLayout | null; shell: Shell }) {
+export function Explorer({ page, layout, shell, saveLayoutAction }: { page: PageView; layout: SavedLayout | null; shell: Shell; saveLayoutAction: SaveLayout }) {
   const hash = useHash();
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const [hover, setHover] = useState<string | null>(null);
-  const [resetNonce, setResetNonce] = useState(0);
   const sideOpen = useUi((s) => s.sideOpen);
   const dockPref = useUi((s) => s.dockOpen);
   const setDock = useUi((s) => s.setDock);
@@ -42,75 +32,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
 
   useEffect(() => void useUi.persist.rehydrate(), []);
 
-  // Layouts: the saved file (kept here after a save, so no re-render is needed) and this browser's draft.
-  // The draft is unknown until the first client render, so the canvas waits for it and then draws pinned in one go.
-  const [saved, setSaved] = useState(layout);
-  const [draft, setDraft] = useState<Draft | null | undefined>(undefined);
-  const [draftFailed, setDraftFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  // Read in a layout effect: it runs before the first paint, and localStorage cannot be read during the server render.
-  useLayoutEffect(() => setDraft(readDraft(page.key)), [page.key]); // eslint-disable-line react-hooks/set-state-in-effect
-  const latest = useRef(draft);
-  useEffect(() => {
-    latest.current = draft;
-  }, [draft]);
-  useEffect(() => {
-    const key = page.key;
-    const leave = () => flushDraftWrite(key);
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      leave();
-    };
-  }, [page.key]);
-
-  /** Every node the page has with all branches open: what a layout was made from. */
-  const allIds = useMemo(() => (page.tree ? layoutFeatureTree(page.tree, new Set()) : page.graph!).nodes.map((n) => n.id), [page.tree, page.graph]);
-  const allSet = useMemo(() => new Set(allIds), [allIds]);
-  // What the page shows: the draft (Re-arrange: none), else the saved layout, else the automatic one.
-  const active = draft ? (draft.auto ? null : draft.pins) : (saved?.pins ?? null);
-  const seen = useMemo(() => new Set(draft ? draft.seen : saved?.seen), [draft, saved]);
-  const placed = useMemo(() => {
-    const base = page.tree ? layoutFeatureTree(page.tree, closed) : page.graph!;
-    return applyPins(base, active, seen.size ? seen : undefined);
-  }, [page.tree, page.graph, closed, active, seen]);
-  const graph = placed.graph;
-
-  const keepDraft = useCallback(
-    (next: Draft | null) => {
-      setDraft(next);
-      scheduleDraftWrite(page.key, next, setDraftFailed);
-    },
-    [page.key],
-  );
-  const base = saved?.fingerprint ?? null;
-  /** A drop: pin every box as it is now, on top of what was pinned before. */
-  const onMoved = useCallback(
-    (snapshot: Pins) => {
-      keepDraft({ pins: mergePins(active, snapshot, allSet), seen: allIds, base: draft ? draft.base : base });
-    },
-    [active, draft, base, allSet, allIds, keepDraft],
-  );
-  const rearrange = () => {
-    keepDraft({ pins: {}, seen: allIds, auto: true, base: draft ? draft.base : base });
-    setResetNonce((n) => n + 1);
-  };
-  const discard = () => keepDraft(null);
-  const save = async () => {
-    if (!draft) return;
-    const sent = draft;
-    const pins = sent.auto ? null : sent.pins;
-    setSaving(true);
-    setSaveError(null);
-    const r = await saveLayout(page.key, pins, sent.seen).catch(() => ({ ok: false as const, reason: "Could not reach the server" }));
-    setSaving(false);
-    if (!r.ok) return setSaveError(r.reason);
-    setSaved(pins ? { pins, seen: sent.seen, fingerprint: r.fingerprint ?? fingerprintOfPins(pins) } : null);
-    // Only clear the draft if nothing was dragged while the save ran.
-    setDraft((d) => (d === sent ? null : d));
-    if (latest.current === sent) scheduleDraftWrite(page.key, null, setDraftFailed);
-  };
+  const { graph, layout: layoutState, waiting, resetNonce, onMoved, rearrange } = usePageLayout(page, layout, closed, saveLayoutAction);
 
   const canonical = graph.aliases?.[hash] ?? hash;
   const selected = graph.nodes.some((n) => n.id === canonical && (n.type !== "lane" || n.data.selectable)) ? canonical : null;
@@ -157,7 +79,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
       <div className={cx("main", !sideOpen && "sc")}>
         <div className="canvas" data-view={page.view}>
           <Legend variants={page.legend} />
-          {draft !== undefined && <Canvas graph={graph} onMoved={onMoved} showLabels={showLabels} resetNonce={resetNonce} onNode={onNode} onPane={() => setHash(null)} fitPadding={dockOpen && !narrow ? FIT_WITH_DOCK : FIT} />}
+          {!waiting && <Canvas graph={graph} onMoved={onMoved} showLabels={showLabels} resetNonce={resetNonce} onNode={onNode} onPane={() => setHash(null)} fitPadding={dockOpen && !narrow ? FIT_WITH_DOCK : FIT} />}
           <p className="canvas-hint">{page.hint}</p>
           <DetailsDock
             info={info}
@@ -167,7 +89,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
             connections={connections}
             onClear={() => setHash(null)}
             onRearrange={rearrange}
-            layout={{ draft: draft ?? null, saved: !!saved, changed: !!draft && draft.base !== base, added: placed.added.length, failed: draftFailed, saving, error: saveError, onSave: save, onDiscard: discard }}
+            layout={layoutState}
             labels={graph.routed ? { shown: showLabels, onChange: setShowLabels } : undefined}
           />
         </div>

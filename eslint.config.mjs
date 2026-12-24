@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["react", "react-dom", "react/*", "next", "next/*", "@xyflow/*", "zustand", "zustand/*"], message: "src/core is framework-free: no React, Next.js or UI libraries." },
-          { group: ["@/ui/*", "@/app/*", "@/server/*", "../ui/*", "../app/*", "../server/*"], message: "src/core must not import the UI, app or server layers." },
+          { group: ["**/ui/**", "**/app/**", "**/server/**"], message: "src/core must not import the UI, app or server layers." },
         ],
       }],
     },
@@ -21,7 +21,12 @@ const eslintConfig = defineConfig([
   {
     files: ["src/ui/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["@/server/*"], message: "The UI gets server data as props; import types from @/core instead." }] }],
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/server/**"], message: "The UI gets server data as props; import types from @/core instead." },
+          { group: ["**/app/**"], message: "The app renders the UI, not the other way round: take a server action as an `…Action` prop." },
+        ],
+      }],
     },
   },
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "playwright-report/**", "test-results/**", "tests/fixtures/polyglot/**"]),

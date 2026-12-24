@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
 import type { Info } from "@/core/graph/types";
 import { cx } from "../cx";
 import { UiIcon } from "../icons";
+import { useCopy } from "../state/copy";
 import { Collapse } from "./Collapse";
 import { Detail, KindTag } from "./Detail";
 import { HashLink } from "./HashLink";
@@ -23,19 +23,14 @@ interface Props {
   connections: Connection[];
   onClear: () => void;
   onRearrange: () => void;
-  /** Set on diagrams whose line labels can be switched on and off. */
   layout: Omit<LayoutBarProps, "onRearrange">;
+  /** Set on diagrams whose line labels can be switched on and off. */
   labels?: { shown: boolean; onChange: (shown: boolean) => void };
 }
 
 /** The floating details box over the top right of the diagram, with the layout bar (Re-arrange, Save, Discard) under it. */
 export function DetailsDock({ info, nodeId, open, onToggle, connections, onClear, onRearrange, layout, labels }: Props) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await navigator.clipboard?.writeText(window.location.href).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const [copied, copy] = useCopy();
   return (
     <div className="dock">
       <div className={cx("dp", open && "open")}>
@@ -72,7 +67,7 @@ export function DetailsDock({ info, nodeId, open, onToggle, connections, onClear
             {nodeId && (
               <div className="nodeid">
                 <code title="Node id: add it to the URL after # to select this node">#{nodeId}</code>
-                <button type="button" className="btn sm" onClick={copy}>
+                <button type="button" className="btn sm" onClick={() => copy(window.location.href)}>
                   <UiIcon name="link" /> {copied ? "Copied" : "Copy link"}
                 </button>
               </div>
