@@ -790,10 +790,18 @@ test("a step shows its source code, and a file name finds the step", async ({ pa
 test("the platform filter opens picked platforms up to their services, and the URL keeps the choice", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
+  await expect(node(page, "platform:fees")).toBeVisible();
+  // Marks the diagram, and counts moments when it is not on the page: a filter swaps the page in place, so neither happens.
+  await page.evaluate(() => {
+    document.querySelector(".react-flow")!.setAttribute("data-kept", "1");
+    (window as unknown as { blank: number }).blank = 0;
+    new MutationObserver(() => !document.querySelector(".react-flow") && ((window as unknown as { blank: number }).blank += 1)).observe(document.body, { childList: true, subtree: true });
+  });
   await page.getByRole("button", { name: /Show: All platforms/ }).click();
   await page.getByRole("checkbox", { name: "Fees Platform" }).click();
   await expect(page).toHaveURL(/\/\?platforms=fees$/);
   await expect(node(page, "service:fees/payments")).toBeVisible();
+  expect(await page.evaluate(() => [document.querySelector(".react-flow")?.getAttribute("data-kept"), (window as unknown as { blank: number }).blank])).toEqual(["1", 0]);
   await expect(node(page, "service:student/student")).toHaveClass(/faint/);
   await expect(node(page, "service:school/schools")).toHaveCount(0);
   // The list stays open, with the keyboard where it was.
@@ -814,6 +822,33 @@ test("the platform filter opens picked platforms up to their services, and the U
   await page.getByRole("button", { name: "Show all platforms" }).click();
   await expect(node(page, "platform:fees")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
+  expect(errors).toEqual([]);
+});
+
+test("the diagram lock stops boxes moving by accident, and unlocking brings dragging back", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const box = node(page, "platform:fees");
+  await expect(box).toBeVisible();
+  const drag = async (dx: number, dy: number) => {
+    const at = (await settled(box))!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy, { steps: 12 });
+    await page.mouse.up();
+    return (await settled(box))!;
+  };
+
+  await page.getByRole("button", { name: /^Lock the diagram/ }).click();
+  await expect(page.getByRole("button", { name: /^Unlock the diagram/ })).toHaveAttribute("aria-pressed", "true");
+  const before = await settled(box);
+  const locked = await drag(160, 120);
+  expect(Math.abs(locked!.x - before!.x) + Math.abs(locked!.y - before!.y)).toBeLessThan(2);
+
+  await page.getByRole("button", { name: /^Unlock the diagram/ }).click();
+  await expect(page.getByRole("button", { name: /^Lock the diagram/ })).toHaveAttribute("aria-pressed", "false");
+  const moved = await drag(160, 120);
+  expect(Math.abs(moved.x - locked!.x) + Math.abs(moved.y - locked!.y)).toBeGreaterThan(20);
   expect(errors).toEqual([]);
 });
 

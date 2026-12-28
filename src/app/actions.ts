@@ -2,14 +2,26 @@
 import { updateTag } from "next/cache";
 import type { Folds } from "@/core/layout/folds";
 import { FoldsSchema, MAX_PINS, PinsSchema, SeenSchema, fingerprintOfLayout, type Pins } from "@/core/layout/pins";
-import { LAYOUTS_TAG, writeLayout } from "@/server/layouts";
+import type { HomeFilter } from "@/core/home-filter";
+import { LAYOUTS_TAG, readLayout, writeLayout } from "@/server/layouts";
 import { layoutKeyOk } from "@/server/layout-files";
-import { ARCHITECTURE_TAG, pageExists } from "@/server/registry";
+import { ARCHITECTURE_TAG, getPage, homeRoute, pageExists } from "@/server/registry";
 
 /** Expires every cached read of the architecture and re-renders the calling page. Dev only. */
 export async function reloadArchitecture() {
   if (process.env.NODE_ENV !== "development") return;
   updateTag(ARCHITECTURE_TAG);
+}
+
+/**
+ * The landing page for a platform filter, read without a navigation: the browser swaps it in place, so the
+ * diagram is not redrawn from nothing. Unknown platforms are left out, as in the URL. Null: no such page.
+ */
+export async function homeFilterView(filter: HomeFilter | null) {
+  const asked = Array.isArray(filter?.platforms) ? filter.platforms.filter((p): p is string => typeof p === "string") : [];
+  const page = await getPage(await homeRoute({ platforms: asked.join(","), only: filter?.only ? "1" : undefined }));
+  if (!page) return null;
+  return { page, layout: await readLayout(page.key) };
 }
 
 /**

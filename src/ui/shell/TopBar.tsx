@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import type { HomeFilter } from "@/core/home-filter";
 import type { PageView } from "@/core/page";
 import type { Shell } from "@/core/search";
 import { UiIcon } from "../icons";
@@ -9,7 +10,7 @@ import { ProblemsDrawer } from "./ProblemsDrawer";
 import { SearchPalette } from "./SearchPalette";
 
 /** Breadcrumbs, search, the function catalogue and the problems count. Shared by every page. */
-export function TopBar({ crumbs, hint, filter, shell }: { crumbs: { label: string; href: string }[]; hint?: string; filter?: PageView["filter"]; shell: Shell }) {
+export function TopBar({ crumbs, hint, filter, onFilter, busy, shell }: { crumbs: { label: string; href: string }[]; hint?: string; filter?: PageView["filter"]; onFilter?: (next: HomeFilter | null) => void; busy?: boolean; shell: Shell }) {
   const [search, setSearch] = useState(false);
   const [problems, setProblems] = useState(false);
   const errors = shell.problems.filter((p) => p.severity === "error").length;
@@ -37,7 +38,7 @@ export function TopBar({ crumbs, hint, filter, shell }: { crumbs: { label: strin
             </span>
           ))}
         </nav>
-        {filter && <PlatformFilter {...filter} />}
+        {filter && onFilter && <PlatformFilter {...filter} onChange={onFilter} busy={!!busy} />}
         {hint && <span className="hint">{hint}</span>}
         <div className="tools">
           <Link className="tb" href="/functions">Functions</Link>
