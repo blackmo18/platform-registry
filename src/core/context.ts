@@ -109,11 +109,17 @@ export function featureBrief(m: Model, address: Address): Brief {
     ...codeOf(st.code),
     number: st.number, id: st.id, group: st.group, label: st.label, does: st.does, in: payload(st.in), out: payload(st.out), rules: st.rules,
     next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.otherwise ? `${n.to} otherwise` : n.to)),
-    calls: st.calls.map((c) => {
+    calls: st.calls.flatMap((c) => {
       const target = c.group ? `group ${c.group}` : name(c.to, c.ref);
       const t = c.to ? m.entities[c.to] : undefined;
       const verb = c.group ? "runs" : t ? callVerb(c, st, t as Entity, consumed) : "calls";
-      return [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
+      const line = [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
+      // A function of the service is part of this feature: its rules and calls are what has to be built and tested.
+      const inside = t?.kind === "function" ? t.steps.flatMap((s) => [
+        ...s.rules.map((r) => `in ${t.name}, ${s.label}: rule: ${r}`),
+        ...s.calls.map((x) => `in ${t.name}, ${s.label}: ${[`to ${x.group ? `group ${x.group}` : name(x.to, x.ref)}`, x.sends && `sends ${x.sends}`, x.gets && `gets ${x.gets}`].filter(Boolean).join(" · ")}`),
+      ]) : [];
+      return [line, ...inside];
     }),
   }));
 

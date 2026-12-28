@@ -51,7 +51,7 @@ An accepted risk can still turn out wrong. Test it, and go back to the design if
 
 ## Building a step
 
-1. Read the brief, and the page of each function a step calls. The step's `in` and `out` are the function's parameters and result, its `calls` are what it may touch, its `rules` are its conditions.
+1. Read the brief. The step's `in` and `out` are the function's parameters and result, its `calls` are what it may touch, its `rules` are its conditions.
 2. Write the function at the planned place, and tests from the brief's **What to check** items for that step.
 3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`. `unsure` means the name is there but no declaration was found, so look yourself. Then a count, and the next step to build.
 

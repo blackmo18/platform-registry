@@ -1,3 +1,4 @@
+import { briefMarkdown, featureBrief } from "@/core/context";
 import { serviceView } from "@/core/landscape";
 import { describe, expect, it } from "vitest";
 import { asyncApiAdapter } from "@/core/contracts/asyncapi";
@@ -137,12 +138,15 @@ processes:
     label: Publish
     does: Publishes it.
     in: [id]
+    rules: [Publishing fails → log it]
     calls: [{ to: ev/student-registered, sends: student.registered, gets: ack }]
 `);
       await replaceIn(d, FIND, "    does: Drops internal columns.\n", "    does: Drops internal columns.\n    calls: [{ to: fn/announce, sends: id }]\n");
     });
     expect(Object.fromEntries((m2.entities["student/reporting/rollup"] as Feature).entry.rows)["Published by"]).toContain("Find student");
     expect(serviceView(m2, "student/student").events.find((e) => e.address === "student/student/ev/student-registered")!.from).toContain("student/student/find#shape-response");
+    // What a function does belongs to the feature that calls it, so its brief says it.
+    expect(briefMarkdown(featureBrief(m2, "student/student/find"))).toContain("in announce, Publish: rule: Publishing fails → log it");
   });
 });
 
