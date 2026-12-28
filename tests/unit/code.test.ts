@@ -209,7 +209,7 @@ describe("in a checkout", () => {
   it("verify passes, follows a moved function, and fails on a broken link", async () => {
     const ok = await call(["verify", "student/student", "--repo", repo]);
     expect(ok.code).toBe(0);
-    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no link:$/);
+    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no link \(--all lists them\)$/);
     mkdirSync(path.join(service(), "src/db"));
     renameSync(path.join(service(), "src/find/repository.ts"), path.join(service(), "src/db/repository.ts"));
     writeFileSync(path.join(service(), "src/find/shape.ts"), "export const other = 1;\n");
