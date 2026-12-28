@@ -2,6 +2,8 @@
 
 Can someone ask for a design in plain words, and can another agent build it from the design alone? **Yes, for a standard CRUD service.** Both apps passed the same 27 checks on their first run.
 
+The Opus 5.6 design and app are in [`examples/library-catalog-spring-boot.zip`](../../examples/library-catalog-spring-boot.zip); its README says how to load the design into the registry.
+
 ## How it was done
 
 1. **Design.** One Opus 5.6 and one Sonnet 5.6 agent each got ten short requests ("create a Library platform", "add CRUD for books", "connect an SQS queue to that topic", "convert it to a function") and used the `write-design` skill in its own copy of the registry.
