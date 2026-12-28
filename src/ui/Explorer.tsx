@@ -107,10 +107,12 @@ export function Explorer({ page: served, layout: servedLayout, shell }: { page: 
   // What the page shows: the draft (Re-arrange: none), else the saved layout, else the automatic one.
   const active = draft ? (draft.auto ? null : draft.pins) : (saved?.pins ?? null);
   const seen = useMemo(() => new Set(draft ? draft.seen : saved?.seen), [draft, saved]);
+  /** The card in front of each card behind a platform or service. */
+  const behind = useMemo(() => new Map(page.tree ? Object.entries(page.tree.process.before) : page.graph?.chain?.map((c) => [c.node.id, c.parent])), [page.tree, page.graph]);
   const placed = useMemo(() => {
     const base = page.tree ? layoutFeatureTree(page.tree, closed) : openChain(page.graph!, closed);
-    return applyPins(base, active, seen.size ? seen : undefined);
-  }, [page.tree, page.graph, closed, active, seen]);
+    return applyPins(base, active, seen.size ? seen : undefined, behind);
+  }, [page.tree, page.graph, closed, active, seen, behind]);
   const graph = placed.graph;
 
   const keepDraft = useCallback(
