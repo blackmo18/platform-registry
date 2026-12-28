@@ -786,3 +786,33 @@ test("a step shows its source code, and a file name finds the step", async ({ pa
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/feature\/find#process:query-students$/);
 });
+
+test("the platform filter opens picked platforms up to their services, and the URL keeps the choice", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Show: All platforms/ }).click();
+  await page.getByRole("checkbox", { name: "Fees Platform" }).click();
+  await expect(page).toHaveURL(/\/\?platforms=fees$/);
+  await expect(node(page, "service:fees/payments")).toBeVisible();
+  await expect(node(page, "service:student/student")).toHaveClass(/faint/);
+  await expect(node(page, "service:school/schools")).toHaveCount(0);
+  // The list stays open, with the keyboard where it was.
+  await expect(page.getByRole("checkbox", { name: "Fees Platform" })).toBeFocused();
+  await page.getByRole("checkbox", { name: "Hide connected platforms" }).click();
+  await expect(page).toHaveURL(/platforms=fees&only=1$/);
+  await expect(node(page, "service:student/student")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pfm")).toHaveCount(0);
+
+  await page.reload();
+  await expect(node(page, "service:fees/payments")).toBeVisible();
+  await node(page, "service:fees/payments").click();
+  await expect(page).toHaveURL(/only=1#service:fees\/payments$/);
+  await page.goBack();
+  await expect(node(page, "service:student/student")).toBeVisible();
+  await page.getByRole("button", { name: /Show: Fees Platform/ }).click();
+  await page.getByRole("button", { name: "Show all platforms" }).click();
+  await expect(node(page, "platform:fees")).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  expect(errors).toEqual([]);
+});

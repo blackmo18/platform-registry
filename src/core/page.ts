@@ -7,8 +7,10 @@ import type { Graph, Info } from "./graph/types";
 import { featureSpec, type FeatureSpec } from "./graph/views/feature";
 import { functionGraph, functionSpec } from "./graph/views/function";
 import { homeGraph } from "./graph/views/home";
+import { filteredHomeGraph } from "./graph/views/home-filtered";
 import { keyFunctions, platformGraph } from "./graph/views/platform";
 import { serviceGraph } from "./graph/views/service";
+import { homeKey, type HomeFilter } from "./home-filter";
 import { LEGENDS, type Variant } from "./kinds";
 import type { Entity, Feature, FunctionEntity, Library, Model, Platform, Service } from "./model/types";
 import { numbered } from "./model/types";
@@ -16,7 +18,8 @@ import { urlOf } from "./urls";
 
 /** The pages of the app. Each is one URL; the hash then selects a node on it. */
 export type Route =
-  | { view: "home" }
+  /** `filter`: only some platforms, opened up to their services. */
+  | { view: "home"; filter?: HomeFilter | null }
   | { view: "platform"; platform: string }
   | { view: "service"; platform: string; service: string }
   | { view: "feature"; platform: string; service: string; feature: string }
@@ -54,6 +57,8 @@ export interface PageView {
   graph?: Graph;
   tree?: FeatureSpec;
   overview: Info;
+  /** Landing page only: every platform there is to pick, and what is picked now. */
+  filter?: { options: { id: string; name: string }[]; current: HomeFilter | null };
   lists: SideList[];
 }
 
@@ -98,14 +103,33 @@ const functionCard = (m: Model, fn: FunctionEntity): SideCard => ({
   key: fn.address, title: fn.name, sub: `${functionType(fn)}${fn.essential ? " · essential" : ""}`, href: urlOf(fn.address), star: fn.essential, info: functionInfo(m, fn),
 });
 
+/** The landing page with some platforms picked. The side panel lists each one's services, then the platforms they connect to. */
+function filteredHome(m: Model, f: HomeFilter, filter: PageView["filter"]) {
+  const g = filteredHomeGraph(m, f);
+  const connected = g.nodes.filter((n) => n.data.variant === "platform" && n.data.faint);
+  return {
+    view: "home" as const, key: homeKey(f), crumbs: [{ label: "Platforms", href: "/" }], hint: "Lines go from service to service · click a box to see its connections", legend: LEGENDS.homeFiltered, graph: g, filter,
+    overview: g.overview!,
+    lists: [
+      ...f.platforms.map((a) => {
+        const p = m.entities[a] as Platform;
+        return { title: p.name, cards: p.services.map((s) => serviceCard(m, m.entities[s] as Service, { platform: a })) };
+      }),
+      ...(connected.length ? [{ title: "Connected platforms", cards: connected.map((n) => ({ key: n.id, title: n.data.label, sub: n.data.sub, select: n.id, info: n.data.info })) }] : []),
+    ],
+  };
+}
+
 /** Builds the page for a route, or null when the route names something that does not exist. */
 export function pageView(m: Model, r: Route): Omit<PageView, "graph"> & { graph?: Graph } | null {
   switch (r.view) {
     case "home": {
-      const g = homeGraph(m);
       const platforms = m.platforms.map((a) => m.entities[a] as Platform);
+      const filter = { options: platforms.map((p) => ({ id: p.address, name: p.name })), current: r.filter ?? null };
+      if (r.filter) return filteredHome(m, r.filter, filter);
+      const g = homeGraph(m);
       return {
-        view: "home", key: "home", crumbs: [{ label: "Platforms", href: "/" }], hint: HINTS.home, legend: LEGENDS.home, graph: g,
+        view: "home", key: "home", crumbs: [{ label: "Platforms", href: "/" }], hint: HINTS.home, legend: LEGENDS.home, graph: g, filter,
         overview: g.overview ?? { variant: "platform", tag: "All platforms", title: "Landscape" },
         lists: [{
           title: "Platforms",

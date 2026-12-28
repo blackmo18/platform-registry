@@ -40,8 +40,9 @@ export const KINDS = {
 
 export type Variant = keyof typeof KINDS;
 
-export const LEGENDS: Record<"home" | "platform" | "service" | "feature" | "function", Variant[]> = {
+export const LEGENDS: Record<"home" | "homeFiltered" | "platform" | "service" | "feature" | "function", Variant[]> = {
   home: ["client", "platform", "library"],
+  homeFiltered: ["client", "service", "queue", "topic", "library"],
   platform: ["client", "service", "neighbour", "external", "database", "queue", "topic", "cache", "function"],
   service: ["client", "service", "neighbour", "external", "database", "queue", "topic", "cache", "function"],
   feature: ["validation", "transform", "processing", "integration", "persistence", "messaging", "response", "function"],

@@ -46,6 +46,8 @@ export type NodeData = {
   selectable?: boolean;
   /** A box drawn inside a lane. */
   nested?: boolean;
+  /** Landing page filter: a platform the picked ones connect to, and what is in it. Drawn faded. */
+  faint?: boolean;
   /** Branch nodes of the feature tree: can be folded. */
   branch?: boolean;
   open?: boolean;

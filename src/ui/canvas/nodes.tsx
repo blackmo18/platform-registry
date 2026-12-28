@@ -36,7 +36,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
   const tag = data.essential ? "Essential" : KINDS[data.variant].label;
   return (
     <div
-      className={cx("bx", state, (data.io || data.uses) && "call", data.branch && "grp", data.left && data.branch && "l", data.big && "big", data.essential && "essential", data.missing && "missing")}
+      className={cx("bx", state, (data.io || data.uses) && "call", data.branch && "grp", data.left && data.branch && "l", data.big && "big", data.essential && "essential", data.missing && "missing", data.faint && "faint")}
       style={colorOf(data)}
       data-node-id={id}
     >
@@ -91,7 +91,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
 export function Lane({ id, data }: NodeProps<LaneNode>) {
   const state = useNodeState(id);
   return (
-    <div className={cx("lane", data.nested && "nested", data.selectable && "pick", data.selectable && state)}>
+    <div className={cx("lane", data.nested && "nested", data.selectable && "pick", data.variant === "platform" && "plat", data.faint && "faint", data.selectable && state)} style={data.variant === "platform" ? colorOf(data) : undefined}>
       <Handle type="target" position={Position.Left} id="tl" />
       {/* Process links meet a group box at its title, not halfway down. */}
       <Handle type="target" position={Position.Left} id="ftl" style={{ top: 30 }} />

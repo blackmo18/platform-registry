@@ -5,6 +5,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import path from "node:path";
 import { scopeOf, type ScopeLevel } from "@/core/address";
 import { layoutGraph } from "@/core/layout";
+import { isHomeKey, parseHomeFilter } from "@/core/home-filter";
 import { ArchitectureLoader, formatDiagnostic } from "@/core/model/load";
 import { functionCatalogue, pageView, type PageView, type Route } from "@/core/page";
 import { searchIndex, type Shell } from "@/core/search";
@@ -38,10 +39,16 @@ export async function getPage(route: Route): Promise<PageView | null> {
   return page.graph ? { ...page, graph: await layoutGraph(page.graph) } : page;
 }
 
-/** Whether a layout key names a page that exists: the landing page, or an entity that has its own page. */
+/** The landing page's route for a query: only platforms that exist, so any URL maps to a page that can be cached. */
+export async function homeRoute(query: Record<string, string | string[] | undefined>): Promise<Route> {
+  return { view: "home", filter: parseHomeFilter(query, (await getParams()).platforms.map((p) => p.platformId)) };
+}
+
+/** Whether a layout key names a page that exists: the landing page (filtered or not), or an entity that has its own page. */
 export async function pageExists(key: string) {
-  if (key === "home") return true;
-  const e = (await getModel()).entities[key];
+  const m = await getModel();
+  if (isHomeKey(key, m.platforms)) return true;
+  const e = m.entities[key];
   return !!e && (e.kind === "platform" || e.kind === "service" || e.kind === "feature" || e.kind === "function");
 }
 

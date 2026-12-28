@@ -153,7 +153,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   const dockOpen = dockPref ?? !narrow;
   return (
     <div className="app">
-      <TopBar crumbs={page.crumbs} shell={shell} />
+      <TopBar crumbs={page.crumbs} filter={page.filter} shell={shell} />
       <div className={cx("main", !sideOpen && "sc")}>
         <div className="canvas" data-view={page.view}>
           <Legend variants={page.legend} />
