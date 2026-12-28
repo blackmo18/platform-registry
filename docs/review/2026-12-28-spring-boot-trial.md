@@ -2,7 +2,7 @@
 
 Can someone ask for a design in plain words, and can another agent build it from the design alone? **Yes, for a standard CRUD service.** Both apps passed the same 27 checks on their first run.
 
-The Opus 5.6 design and app are in [`examples/library-catalog-spring-boot.zip`](../../examples/library-catalog-spring-boot.zip); its README says how to load the design into the registry.
+The Opus 5.6 design and app are in [`examples/library-catalog-spring-boot.zip`](../../examples/library-catalog-spring-boot.zip); its README says how to load the design into the registry, and how to debug from a stack trace with the code links.
 
 ## How it was done
 
