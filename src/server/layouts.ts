@@ -1,7 +1,8 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import path from "node:path";
-import { fingerprintOfPins, type Pins } from "@/core/layout/pins";
+import type { Folds } from "@/core/layout/folds";
+import { fingerprintOfLayout, type Pins } from "@/core/layout/pins";
 import { readLayoutFile, writeLayoutFile } from "./layout-files";
 
 /**
@@ -12,15 +13,15 @@ import { readLayoutFile, writeLayoutFile } from "./layout-files";
 export const LAYOUTS_TAG = "layouts";
 const dir = process.env.LAYOUTS_DIR ? path.resolve(/* turbopackIgnore: true */ process.env.LAYOUTS_DIR) : path.join(process.cwd(), "layouts");
 
-/** The saved pins of a page, the ids it had then, and a fingerprint of the pins; null when there is no valid file. */
-export async function readLayout(key: string): Promise<{ pins: Pins; seen?: string[]; fingerprint: string } | null> {
+/** The saved pins and folds of a page, the ids it had then, and a fingerprint of the pins and folds; null when there is no valid file. */
+export async function readLayout(key: string): Promise<{ pins: Pins; folds?: Folds; seen?: string[]; fingerprint: string } | null> {
   "use cache";
   cacheLife("max");
   cacheTag(LAYOUTS_TAG);
   const file = await readLayoutFile(dir, key);
-  return file ? { ...file, fingerprint: fingerprintOfPins(file.pins) } : null;
+  return file ? { ...file, fingerprint: fingerprintOfLayout(file.pins, file.folds) } : null;
 }
 
-/** Saves the pins of a page; null deletes the file. The caller expires LAYOUTS_TAG. */
-export const writeLayout = (key: string, pins: Pins | null, seen?: string[]) => writeLayoutFile(dir, key, pins, seen);
+/** Saves the pins and folds of a page; null deletes the file. The caller expires LAYOUTS_TAG. */
+export const writeLayout = (key: string, pins: Pins | null, seen?: string[], folds?: Folds) => writeLayoutFile(dir, key, pins, seen, folds);
 export { layoutKeyOk } from "./layout-files";

@@ -23,9 +23,9 @@ const CAN_SAVE = process.env.NODE_ENV === "development";
 
 const STATE_LABEL = { draft: "Draft", saved: "Saved layout", auto: "Automatic layout" } as const;
 const STATE_TIP = {
-  draft: "Your moves are kept in this browser until you save or discard them",
+  draft: "Your moves, and what you opened or folded, are kept in this browser until you save or discard them",
   saved: "The layout saved in the repo (layouts/)",
-  auto: "Placed automatically; drag a box to start a draft",
+  auto: "Placed automatically; drag a box, or open or fold one, to start a draft",
 } as const;
 
 /**
@@ -33,8 +33,8 @@ const STATE_TIP = {
  * file) and offers the next step, in one panel: the state on the left, the buttons on one row to its right. Moves are a draft until Save writes `layouts/<page>.json`.
  */
 export function LayoutBar({ draft, saved, changed, added, failed, saving, error, onRearrange, onSave, onDiscard }: LayoutBarProps) {
-  // A draft of the automatic layout with no file to remove has nothing to save.
-  const canSave = !!draft && (!draft.auto || saved);
+  // A draft of the automatic layout, with no file to remove and nothing opened or folded, has nothing to save.
+  const canSave = !!draft && (!draft.auto || saved || !!draft.folds);
   const kind = draft ? "draft" : saved ? "saved" : "auto";
   return (
     <div className="lbar" data-testid="layout-bar">
@@ -58,7 +58,7 @@ export function LayoutBar({ draft, saved, changed, added, failed, saving, error,
           )}
         </span>
       </div>
-      {draft?.auto && saved && <p className="lnote" data-testid="layout-note-remove">Save to remove the saved layout</p>}
+      {draft?.auto && saved && !draft.folds && <p className="lnote" data-testid="layout-note-remove">Save to remove the saved layout</p>}
       {added > 0 && (
         <p className="lnote" data-testid="layout-note-added">
           {added} new {added === 1 ? "box" : "boxes"} placed automatically ·{" "}

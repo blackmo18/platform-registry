@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { saveLayout } from "@/app/actions";
 import type { GraphNode } from "@/core/graph/types";
-import { applyPins, fingerprintOfPins, type Pins } from "@/core/layout/pins";
+import { closedWith, foldsOf, type Folds } from "@/core/layout/folds";
+import { applyPins, fingerprintOfLayout, type Pins } from "@/core/layout/pins";
 import { layoutFeatureTree } from "@/core/layout/tree";
 import type { PageView } from "@/core/page";
 import type { Shell } from "@/core/search";
@@ -20,17 +21,17 @@ import { useUi } from "./state/ui";
 /**
  * One page of the explorer: top bar, diagram, details box and side panel.
  * The page data comes from the server; the only client state is the URL hash (selection),
- * folded branches, the hovered card and UI preferences.
+ * the layout draft (places and folds), the hovered card and UI preferences.
  */
 export interface SavedLayout {
   pins: Pins;
+  folds?: Folds;
   seen?: string[];
   fingerprint: string;
 }
 
 export function Explorer({ page, layout, shell }: { page: PageView; layout: SavedLayout | null; shell: Shell }) {
   const hash = useHash();
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set(page.tree?.process.folded));
   const [hover, setHover] = useState<string | null>(null);
   const [resetNonce, setResetNonce] = useState(0);
   const sideOpen = useUi((s) => s.sideOpen);
@@ -65,13 +66,19 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
     };
   }, [page.key]);
 
+  // What is folded: how the page starts, then the draft or the saved layout, then what a link opened (never kept by itself).
+  const [linked, setLinked] = useState<ReadonlySet<string>>(() => new Set());
+  const defaults = page.tree?.process.folded ?? NONE;
+  const folds = draft ? draft.folds : saved?.folds;
+  const closed = useMemo(() => new Set([...closedWith(defaults, folds)].filter((id) => !linked.has(id))), [defaults, folds, linked]);
+
   // A link to a card behind a folded platform or service opens the way to it, once per selection, so it can be folded again.
   const wanted = page.tree?.aliases[hash] ?? hash;
   const [reached, setReached] = useState("");
   if (wanted !== reached) {
     setReached(wanted);
-    const way = cardsBefore(page.tree, wanted).filter((id) => closed.has(id));
-    if (way.length) setClosed(new Set([...closed].filter((id) => !way.includes(id))));
+    const way = cardsBefore(page.tree, wanted);
+    if (way.length) setLinked(new Set([...linked, ...way]));
   }
 
   /** Every node the page has with all branches open: what a layout was made from. */
@@ -94,28 +101,40 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
     [page.key],
   );
   const base = saved?.fingerprint ?? null;
-  /** A drop: pin every box as it is now, on top of what was pinned before. */
+  /** A drop: pin every box as it is now, on top of what was pinned before, and keep what is folded. */
   const onMoved = useCallback(
     (snapshot: Pins) => {
-      keepDraft({ pins: mergePins(active, snapshot, allSet), seen: allIds, base: draft ? draft.base : base });
+      keepDraft({ pins: mergePins(active, snapshot, allSet), folds: foldsOf(defaults, closed, allSet), seen: allIds, base: draft ? draft.base : base });
     },
-    [active, draft, base, allSet, allIds, keepDraft],
+    [active, draft, base, defaults, closed, allSet, allIds, keepDraft],
   );
+  /** Folding or opening a card is part of the layout too. Back at what is saved, there is no draft. */
+  const toggleFold = (id: string) => {
+    const next = new Set(closed);
+    if (!next.delete(id)) next.add(id);
+    setLinked((l) => new Set([...l].filter((x) => x !== id)));
+    const pins = active ?? {};
+    const changed = foldsOf(defaults, next, allSet);
+    const auto = !Object.keys(pins).length;
+    const same = auto && !changed ? !saved : !!saved && fingerprintOfLayout(pins, changed) === saved.fingerprint;
+    keepDraft(same ? null : { pins, folds: changed, seen: active && seen.size ? [...seen] : allIds, ...(auto ? { auto: true } : {}), base: draft ? draft.base : base });
+  };
   const rearrange = () => {
-    keepDraft({ pins: {}, seen: allIds, auto: true, base: draft ? draft.base : base });
+    keepDraft({ pins: {}, folds: foldsOf(defaults, closed, allSet), seen: allIds, auto: true, base: draft ? draft.base : base });
     setResetNonce((n) => n + 1);
   };
   const discard = () => keepDraft(null);
   const save = async () => {
     if (!draft) return;
     const sent = draft;
-    const pins = sent.auto ? null : sent.pins;
+    // Nothing moved and nothing opened or folded: there is no layout to keep, so the file goes.
+    const pins = sent.auto && !sent.folds ? null : sent.pins;
     setSaving(true);
     setSaveError(null);
-    const r = await saveLayout(page.key, pins, sent.seen).catch(() => ({ ok: false as const, reason: "Could not reach the server" }));
+    const r = await saveLayout(page.key, pins, sent.seen, sent.folds).catch(() => ({ ok: false as const, reason: "Could not reach the server" }));
     setSaving(false);
     if (!r.ok) return setSaveError(r.reason);
-    setSaved(pins ? { pins, seen: sent.seen, fingerprint: r.fingerprint ?? fingerprintOfPins(pins) } : null);
+    setSaved(pins ? { pins, folds: sent.folds, seen: sent.seen, fingerprint: r.fingerprint ?? fingerprintOfLayout(pins, sent.folds) } : null);
     // Only clear the draft if nothing was dragged while the save ran.
     setDraft((d) => (d === sent ? null : d));
     if (latest.current === sent) scheduleDraftWrite(page.key, null, setDraftFailed);
@@ -150,12 +169,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
     if (fold && n.data.count != null) {
       // Folding a platform or service away from under the selected card selects it instead.
       if (selected && cardsBefore(page.tree, selected).includes(n.id)) setHash(n.id);
-      setClosed((c) => {
-        const next = new Set(c);
-        if (next.has(n.id)) next.delete(n.id);
-        else next.add(n.id);
-        return next;
-      });
+      toggleFold(n.id);
       return;
     }
     setHash(n.id);
@@ -195,6 +209,8 @@ function cardsBefore(tree: PageView["tree"], id: string) {
   for (let p = targets.find((t) => t.id === id)?.parent; p; p = targets.find((t) => t.id === p)?.parent) up.push(p);
   return up;
 }
+
+const NONE: readonly string[] = [];
 
 const FIT = { top: "70px", right: "30px", bottom: "30px", left: "30px" } as const;
 const FIT_WITH_DOCK = { ...FIT, right: "340px" } as const;

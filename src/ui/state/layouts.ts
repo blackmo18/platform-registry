@@ -1,22 +1,25 @@
 import { z } from "zod";
-import { PinsSchema, SeenSchema, type Pins } from "@/core/layout/pins";
+import type { Folds } from "@/core/layout/folds";
+import { FoldsSchema, PinsSchema, SeenSchema, type Pins } from "@/core/layout/pins";
 
 /**
- * The browser draft of a page's layout: pins kept in this browser until they are saved to the layouts
+ * The browser draft of a page's layout: pins, and what is folded or opened, kept in this browser until they are saved to the layouts
  * file. One localStorage key per page, so a drag re-serialises only its own page. Nothing is written
  * while a box is being dragged: the Canvas reports once, on drop, and writes are debounced after that.
  */
 export interface Draft {
   pins: Pins;
+  /** Cards folded or opened by hand, where that differs from how the page starts. */
+  folds?: Folds;
   /** Every node id the page had when the draft was made (see `applyPins`). */
   seen: string[];
-  /** Re-arrange was pressed: show the automatic layout, and Save removes the saved file. */
+  /** Boxes at their automatic places (Re-arrange was pressed, or only folds changed). Save removes the saved file, unless there are folds to keep. */
   auto?: true;
   /** Fingerprint of the saved layout this draft started from; null when none was saved. */
   base: string | null;
 }
 
-const DraftSchema = z.strictObject({ pins: PinsSchema, seen: SeenSchema, auto: z.literal(true).optional(), base: z.string().nullable() });
+const DraftSchema = z.strictObject({ pins: PinsSchema, folds: FoldsSchema.optional(), seen: SeenSchema, auto: z.literal(true).optional(), base: z.string().nullable() });
 
 export const draftKey = (page: string) => `platform-registry-layout:${page}`;
 
