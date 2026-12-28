@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { saveLayout } from "@/app/actions";
 import type { GraphNode } from "@/core/graph/types";
+import { openChain, wayTo } from "@/core/layout/chain";
 import { closedWith, foldsOf, type Folds } from "@/core/layout/folds";
 import { applyPins, fingerprintOfLayout, type Pins } from "@/core/layout/pins";
 import { layoutFeatureTree } from "@/core/layout/tree";
@@ -68,7 +69,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
 
   // What is folded: how the page starts, then the draft or the saved layout, then what a link opened (never kept by itself).
   const [linked, setLinked] = useState<ReadonlySet<string>>(() => new Set());
-  const defaults = page.tree?.process.folded ?? NONE;
+  const defaults = useMemo(() => page.tree?.process.folded ?? [...new Set(page.graph?.chain?.map((c) => c.parent))], [page.tree, page.graph]);
   const folds = draft ? draft.folds : saved?.folds;
   const closed = useMemo(() => new Set([...closedWith(defaults, folds)].filter((id) => !linked.has(id))), [defaults, folds, linked]);
 
@@ -77,18 +78,18 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   const [reached, setReached] = useState("");
   if (wanted !== reached) {
     setReached(wanted);
-    const way = cardsBefore(page.tree, wanted);
+    const way = cardsBefore(page, wanted);
     if (way.length) setLinked(new Set([...linked, ...way]));
   }
 
   /** Every node the page has with all branches open: what a layout was made from. */
-  const allIds = useMemo(() => (page.tree ? layoutFeatureTree(page.tree, new Set()) : page.graph!).nodes.map((n) => n.id), [page.tree, page.graph]);
+  const allIds = useMemo(() => (page.tree ? layoutFeatureTree(page.tree, new Set()) : openChain(page.graph!, new Set())).nodes.map((n) => n.id), [page.tree, page.graph]);
   const allSet = useMemo(() => new Set(allIds), [allIds]);
   // What the page shows: the draft (Re-arrange: none), else the saved layout, else the automatic one.
   const active = draft ? (draft.auto ? null : draft.pins) : (saved?.pins ?? null);
   const seen = useMemo(() => new Set(draft ? draft.seen : saved?.seen), [draft, saved]);
   const placed = useMemo(() => {
-    const base = page.tree ? layoutFeatureTree(page.tree, closed) : page.graph!;
+    const base = page.tree ? layoutFeatureTree(page.tree, closed) : openChain(page.graph!, closed);
     return applyPins(base, active, seen.size ? seen : undefined);
   }, [page.tree, page.graph, closed, active, seen]);
   const graph = placed.graph;
@@ -168,7 +169,7 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   const onNode = (n: GraphNode, fold: boolean) => {
     if (fold && n.data.count != null) {
       // Folding a platform or service away from under the selected card selects it instead.
-      if (selected && cardsBefore(page.tree, selected).includes(n.id)) setHash(n.id);
+      if (selected && cardsBefore(page, selected).includes(n.id)) setHash(n.id);
       toggleFold(n.id);
       return;
     }
@@ -202,15 +203,13 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   );
 }
 
-/** The platform and service cards in front of a card on a feature page: they must be open for it to show. */
-function cardsBefore(tree: PageView["tree"], id: string) {
-  const targets = tree?.process.targets ?? [];
+/** The platform and service cards in front of a card on a feature or service page: they must be open for it to show. */
+function cardsBefore({ tree, graph }: PageView, id: string) {
+  if (!tree) return wayTo(graph?.chain, id);
   const up: string[] = [];
-  for (let p = targets.find((t) => t.id === id)?.parent; p; p = targets.find((t) => t.id === p)?.parent) up.push(p);
+  for (let p = tree.process.before[id]; p; p = tree.process.before[p]) up.push(p);
   return up;
 }
-
-const NONE: readonly string[] = [];
 
 const FIT = { top: "70px", right: "30px", bottom: "30px", left: "30px" } as const;
 const FIT_WITH_DOCK = { ...FIT, right: "340px" } as const;

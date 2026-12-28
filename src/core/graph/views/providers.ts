@@ -4,7 +4,7 @@ import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
 import { endpointOf, infoOf, serviceInfo } from "../info";
 import type { Info } from "../types";
-import type { Target } from "./feature";
+import type { Kid, Target } from "./feature";
 
 /**
  * Calls to other services, as a chain on a feature's page: step → platform → service → feature. A service of the
@@ -47,7 +47,7 @@ export function chainCalls(m: Model, page: { platform: Address | null; service: 
     const base = direct?.target.data.info ?? serviceInfo(m, s, { platform: page.platform ?? undefined });
     const endpoints = [...features.map((c) => endpointOf((c.entity as Feature).entry)), ...(direct?.target.data.info.rows ?? []).filter(([k]) => k === "Endpoint").map(([, v]) => v)];
     const card: Target = {
-      id, tier: 3, parent,
+      id, tier: 3, parent, brief: names.join(", ") || undefined,
       data: {
         variant: "service", label: s.name, uses: true,
         sub: [...names, stepsText(stepsOf(cs))].join(" · "),
@@ -63,7 +63,7 @@ export function chainCalls(m: Model, page: { platform: Address | null; service: 
     return [
       card,
       // The service and platform are the cards before it, so the feature's own line names its endpoint.
-      ...features.map((c): Target => ({ ...c.target, parent: id, data: { ...c.target.data, sub: `${(c.entity as Feature).entry.label} · ${stepsText(c.steps)}` } })),
+      ...features.map((c): Target => ({ ...c.target, parent: id, brief: (c.entity as Feature).entry.label, data: { ...c.target.data, sub: `${(c.entity as Feature).entry.label} · ${stepsText(c.steps)}` } })),
     ];
   };
 
@@ -75,7 +75,7 @@ export function chainCalls(m: Model, page: { platform: Address | null; service: 
     const names = mine.map((s) => m.entities[s].name).join(", ");
     return [
       {
-        id, tier: 3,
+        id, tier: 3, brief: names,
         data: {
           variant: "platform", label: p.name, sub: `${names} · ${stepsText(stepsOf(cs))}`, uses: true,
           info: {
@@ -102,6 +102,17 @@ export function chainCalls(m: Model, page: { platform: Address | null; service: 
     done.add(root);
     return root === s ? service(s) : platform(p);
   });
+}
+
+/** The id a chain's card has in the Dependencies list. */
+export const depOfCard = (id: string) => id.replace(/^uses:/, "dep:");
+
+/** The same chain for the Dependencies list: a card and what is behind it, or null for a target that is in no chain. */
+export function chainKid(targets: Target[], id: string): Kid | null {
+  const t = targets.find((x) => x.id === id);
+  if (!t) return null;
+  const kids = targets.filter((x) => x.parent === id).map((x) => chainKid(targets, x.id)!);
+  return { id: depOfCard(id), data: { ...t.data, uses: undefined, sub: t.brief }, ...(kids.length ? { kids, folds: true } : {}) };
 }
 
 /** The cards in front of each card, nearest first. */
