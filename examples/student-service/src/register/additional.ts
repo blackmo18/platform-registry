@@ -4,7 +4,7 @@ import type { Deps, School, StudentRecord, ValidRequest } from "./types";
 const TIMEOUT_MS = 2_000;
 const CACHE_SECONDS = 600;
 
-export async function getAdditionalData(request: ValidRequest, deps: Deps): Promise<StudentRecord> {
+export async function getAdditionalData(request: ValidRequest, deps: Pick<Deps, "now" | "uuid" | "schoolDay" | "schoolCache" | "schools">): Promise<StudentRecord> {
   return buildRecord(request, await resolveSchool(request.schoolId, deps), deps);
 }
 

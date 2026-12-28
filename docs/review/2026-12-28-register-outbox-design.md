@@ -1,6 +1,6 @@
-# Outbox for Register student: design for review
+# Outbox for Register student
 
-**Status: draft, nothing is built.** `register` v3 stays live until the draft is approved, built and swapped in.
+**Status: approved and built, not live.** `register` v3 stays live until the questions below are settled and v4 is swapped in.
 
 | Draft | File |
 |---|---|
@@ -31,13 +31,14 @@ flowchart LR
 
 The request, reply, events and webhook keep their contracts. Events now arrive up to about 5 seconds later.
 
-## Decisions to approve
+## Decisions, approved 2026-12-28
 
 | Decision | Why | Instead of |
 |---|---|---|
 | The outbox is a table in Student DB | Only the same database can share the transaction | its own database or a queue, which has the same gap again |
 | One row per channel | One channel's retry doesn't repeat the others | one row per student |
 | A scheduled feature sends the rows | Nothing new to run; it is visible as a feature | change data capture (Debezium): faster, but one more system to operate |
+| The rows of a channel are sent side by side (added while building) | A channel that never answers holds a run up for 5 s, not 5 s per row, which would delay the other channels too | one after the other |
 | Every 5 s, 100 rows a run | Nobody waits for these events. Up to 20 rows a second, about 6 registrations | sending right after the save as well: faster, two paths to test |
 | Claim 60 s, no new send after 45 s, 5 s per send | A crashed run's rows come back, and a slow run doesn't overlap the next | holding database locks while sending |
 | Sent rows are deleted | The table stays small, no cleanup job | keeping them as a history |
@@ -56,15 +57,27 @@ An outbox never loses an event, but it can send one twice: a crash after sending
 | `notify/dispatcher/route-notice` | **Unclear.** It recognises repeats by `requestId`, which `student-changed` doesn't have |
 | Partner systems on `registration-notice` | **Unknown.** The contract doesn't say a notice can repeat. If one partner fails, all get it again |
 
-## Questions for the review
+## Open before it goes live
 
-1. Who is alerted when a row fails 20 times, and who sends it again? The design only logs it. The registry has no alert channel for the Student Platform.
+1. Who is alerted when a row fails 20 times, and who sends it again? It is only logged. The registry has no alert channel for the Student Platform.
 2. Does `rollup` really skip a repeated `studentId`? If not, fix that first.
 3. Is it acceptable that partners can get a notice twice? If not, the outbox needs one row per partner.
 
-## After approval
+## What is built
 
-1. Settle question 2, then plan and build both features ([design-first.md](../design-first.md), stages 4 and 5). The outbox table needs a migration, and the `detail` of `student-db` should name it.
-   `code verify` already counts v4 as built: its links were copied from v3, and `saveStudent` exists but writes no outbox rows. So it can't guard this step; the tests must.
-2. Ship `publish-outbox` first. With an empty table it does nothing.
-3. Then swap in v4: `npm run versions -- student/student/register@v4 --replace`. In the other order, events would wait in the table.
+| Part | Where, in `examples/student-service/` |
+|---|---|
+| Table | `sql/outbox.sql` |
+| `publish-outbox` | `src/outbox/`, tests in `test/outbox.test.ts` |
+| `register@v4` | `src/register/v4/`, next to v3, which is unchanged. Tests in `test/register-v4.test.ts` |
+
+The SQL for claiming, removing and retrying was run once against PostgreSQL 16: four runs at the same time never got the same row. The repeated tests use an outbox in memory.
+
+**Not built**, since the sample has no server or database: saving the student and its outbox rows in one transaction (`insertWithEvents` is passed in, like `insert` in v3), and the 5-second scheduler that skips a run while one is going.
+
+## To go live
+
+1. Settle the three questions, write the two missing parts and create the table. The `detail` of `student-db` should name it.
+2. `npm run versions -- student/student/publish-outbox@v0 --status live --repo .` With an empty table it does nothing.
+3. `npm run versions -- student/student/register@v4 --replace`. In the other order, events would wait in the table.
+4. Move `src/register/v4/` over the v3 files, and correct the links in `code-map/`.

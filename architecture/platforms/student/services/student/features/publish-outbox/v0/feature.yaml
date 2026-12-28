@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: publish-outbox
-version: 0.1.0
+version: 0.2.0
 status: draft
 name: Publish outbox
 summary: Sends the events that registering a student left in the outbox, and tries again until each one is sent.
@@ -34,6 +34,7 @@ processes:
     in: [ClaimedRows]
     out: [StudentEventResults, StudentChangedResults, NoticeResults]
     rules:
+      - The rows of a channel are sent side by side, so a channel that never answers holds a run up for 5 s at most
       - No new send starts after 45 s, so sending is over before the claim ends
     calls:
       - to: send-by-channel

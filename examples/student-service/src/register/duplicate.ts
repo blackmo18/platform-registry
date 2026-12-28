@@ -23,7 +23,7 @@ export async function withRegistrationLock(idNumber: string, { locks, uuid, logE
 }
 
 /** False when the idNumber is already registered. */
-export async function checkDuplicate(request: ValidRequest, { db }: Pick<Deps, "db">): Promise<boolean> {
+export async function checkDuplicate(request: ValidRequest, { db }: { db: Pick<Deps["db"], "existsIdNumber"> }): Promise<boolean> {
   return !(await db.existsIdNumber(request.idNumber));
 }
 
