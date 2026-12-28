@@ -2,6 +2,8 @@
 
 How to turn what someone says, a Mermaid diagram or a Markdown document into this registry's YAML, and what each key looks like in the app. It is written for an AI assistant working with an architect, QE or engineer, and works the same by hand. The format itself is in [architecture-dsl.md](architecture-dsl.md).
 
+For one small change (add a step, connect two services), use the recipes in [write-design.md](write-design.md) instead.
+
 ## Procedure
 
 1. **Read what is there.** `npm run -s context` lists every platform, service and cross-platform dependency; add an address for one platform, service or feature. Reuse what exists before adding anything.

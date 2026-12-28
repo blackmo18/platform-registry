@@ -274,6 +274,8 @@ function declares(lines: string[], i: number, at: number, name: string): boolean
   const text = [after, ...lines.slice(i + 1, i + 12)].join("\n");
   for (let k = text.indexOf("("); k < text.length; k++) {
     if (text[k] === "(") depth++;
+    // A method an interface only names (Java, C#): a type before it, and `;` or `throws …;` after it.
+    if (text[k] === ")" && depth === 1 && /[\p{L}\p{N}_>\]?]\s+$/u.test(before) && /^\s*(?:throws\s[\w\s.,]+)?;/.test(text.slice(k + 1))) return true;
     if (text[k] === ")" && --depth === 0) return /^[^;{}=)]*\{/.test(text.slice(k + 1)) && !/^\s*[,)]/.test(text.slice(k + 1));
   }
   return false;

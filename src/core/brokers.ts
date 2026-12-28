@@ -7,6 +7,9 @@ export const BROKER_LABEL: Record<Broker, string> = {
   redis: "Redis", websocket: "WebSocket", mqtt: "MQTT", pulsar: "Pulsar", "azure-service-bus": "Service Bus", webhook: "Webhook",
 };
 
+/** Queues that take their messages from another broker's channel: an SQS queue subscribed to an SNS topic or an EventBridge bus. */
+export const subscribesTo = (queue: Broker, channel: Broker): boolean => queue === "sqs" && (channel === "sns" || channel === "eventbridge");
+
 /** AsyncAPI binding keys and server protocols → broker. Unknown protocols give no broker. */
 export const FROM_ASYNCAPI: Record<string, Broker> = {
   sqs: "sqs", sns: "sns", kafka: "kafka", "kafka-secure": "kafka", amqp: "rabbitmq", amqps: "rabbitmq", amqp1: "rabbitmq",

@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Feature, Model } from "@/core/model/types";
 import { loadVariant, replaceIn } from "./helpers";
@@ -65,6 +67,21 @@ describe("process flow", () => {
   it("rejects a step and a group with the same id", async () => {
     const m = await loadVariant((d) => replaceIn(d, REGISTER, "  - id: reject-duplicate", "  - id: get-additional-data"));
     expect(find(m, `Id "get-additional-data" is used by more than one`)).toMatchObject({ severity: "error", file: REGISTER });
+  });
+
+  it("lets a branch lead to a step of a group, and still reports a step it skips", async () => {
+    const FIND = "platforms/student/services/student/features/find/v1/feature.yaml";
+    const jumpTo = (to: string) => loadVariant(async (d) => {
+      const [before, rest] = readFileSync(path.join(d, FIND), "utf8").split("  - id: query-students\n");
+      const [inside, after] = rest.split("  - id: respond\n");
+      const branch = `    next:\n      when:\n        - nothing to look up -> respond\n        - else -> ${to}\n`;
+      const steps = `  - id: query-students\n${inside}`.replace(/^(?=.)/gm, "    ");
+      writeFileSync(path.join(d, FIND), `${before}${branch}  - group: Read\n    id: read\n    steps:\n${steps}  - id: respond\n${after}`);
+    });
+    expect(find(await jumpTo("query-students"), "is never reached")).toBeUndefined();
+    const skipped = await jumpTo("shape-response");
+    expect(find(skipped, `step "query-students" is never reached`)).toMatchObject({ severity: "error" });
+    expect(find(skipped, `group "read" is never reached`)).toBeUndefined();
   });
 
   it("reports a step nothing goes to", async () => {

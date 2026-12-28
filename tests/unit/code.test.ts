@@ -158,7 +158,7 @@ describe("a stack trace in any language's format", () => {
 const PLACES: [string, string, number][] = [
   ["ts/src/repository.ts", "StudentRepository.search", 13], ["ts/src/repository.ts", "Cache.search", 4], ["ts/src/repository.ts", "toStudent", 21],
   ["py/app/find.py", "StudentRepository.search", 7], ["py/app/find.py", "shape_response", 11], ["go/internal/repo.go", "(*Repo).Search", 7],
-  ["java/src/main/StudentRepository.java", "StudentRepository.search", 6], ["java/src/main/StudentRepository.java", "byName", 10], ["rust/src/repo.rs", "Repo::search", 6],
+  ["java/src/main/StudentRepository.java", "StudentRepository.search", 6], ["java/src/main/StudentRepository.java", "byName", 10], ["java/src/main/HistoryRepository.java", "HistoryRepository.saveHistory", 10], ["java/src/main/HistoryRepository.java", "HistoryRepository.findByIsbn", 13], ["rust/src/repo.rs", "Repo::search", 6],
   ["ruby/lib/student_repository.rb", "StudentRepository#exists?", 6], ["cs/Find/StudentRepository.cs", "StudentRepository.Search", 5],
   ["php/src/StudentRepository.php", "StudentRepository::search", 4], ["sql/find_student.sql", "find_student", 2],
 ];
@@ -209,7 +209,7 @@ describe("in a checkout", () => {
   it("verify passes, follows a moved function, and fails on a broken link", async () => {
     const ok = await call(["verify", "student/student", "--repo", repo]);
     expect(ok.code).toBe(0);
-    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no link:$/);
+    expect(ok.text).toMatch(/^student\/student: built 4 of 4 linked · \d+ step\(s\) with no link \(--all lists them\)$/);
     mkdirSync(path.join(service(), "src/db"));
     renameSync(path.join(service(), "src/find/repository.ts"), path.join(service(), "src/db/repository.ts"));
     writeFileSync(path.join(service(), "src/find/shape.ts"), "export const other = 1;\n");

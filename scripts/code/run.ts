@@ -149,7 +149,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const ok = checks.filter((x) => x.state === "built").length;
       const unsure = checks.filter((x) => x.state === "unsure").length;
       const next = checks.find((x) => x.state === "planned");
-      out(`${scope}: built ${ok} of ${checks.length} linked${unsure ? `, ${unsure} unsure` : ""}${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link:${values.all ? ` ${unlinked.map((e) => e.address).join(", ")}` : ""}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
+      out(`${scope}: built ${ok} of ${checks.length} linked${unsure ? `, ${unsure} unsure` : ""}${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link${values.all ? `: ${unlinked.map((e) => e.address).join(", ")}` : " (--all lists them)"}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
       return bad.length ? 1 : 0;
     }
     default:

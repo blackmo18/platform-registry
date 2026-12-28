@@ -10,8 +10,8 @@ export const http: EntryKind<string, "http"> = {
   resolve(ref, ctx) {
     const op = lookupOperation(ref, ctx, "http", "HTTP");
     if (isEntry(op)) return op;
-    // No response body (a 202 Accepted, a 204) means the caller only learns it was taken.
-    const reply = op.output.length ? "response" : "none";
+    // No response body (a 202 Accepted) means the caller only learns it was taken. A 204 says it is done: that is the answer.
+    const reply = op.output.length || op.ok?.startsWith("204") ? "response" : "none";
     return {
       protocol: "http", ref, badge: "HTTP", label: `${op.method} ${op.path}`,
       rows: [["Operation", op.operationId], ["Method", op.method], ["Path", op.path], ["Auth", op.auth ?? "—"], ["Success", op.ok ?? "—"]],

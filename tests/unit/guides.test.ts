@@ -6,6 +6,7 @@ import type { Feature } from "@/core/model/types";
 import { USAGE } from "../../scripts/code/run";
 import { append } from "../../scripts/scaffold/yaml";
 import { scaffold } from "../../scripts/scaffold";
+import { exportGroup } from "../../scripts/scaffold/export";
 import { parse } from "yaml";
 import { loadVariant } from "./helpers";
 
@@ -27,6 +28,41 @@ describe("docs/from-conversation.md", () => {
     const f = m.entities["student/student/transfer"] as Feature;
     expect(f.errors.map(([c]) => c)).toEqual(expect.arrayContaining(["422", "503"]));
   });
+});
+
+describe("docs/write-design.md", () => {
+  it("has an example conversation that is clean after every request", async () => {
+    const guide = read("docs/write-design.md");
+    const [recipes, example] = guide.split("\n## Example\n");
+    const [uses, processes] = [...example.matchAll(/```yaml\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const swap = /   ```yaml\n([\s\S]*?)   ```/.exec(recipes)![1].replace(/^ {3}/gm, "  ");
+    await loadVariant(async (d) => {
+      const clean = async () => expect((await new ArchitectureLoader(d).load()).model.diagnostics).toEqual([]);
+      const make = async (line: string) => {
+        const [, kind, address, entry, route] = /new -- (\S+) (\S+)(?: --entry (\S+) --path (\S+) --draft)?$/.exec(line)!;
+        await scaffold({ kind, address, root: d, entry, path: route, draft: !!entry });
+      };
+      const lines = [...example.matchAll(/^npm run new .*$/gm)].map((m) => m[0]);
+      expect(lines).toHaveLength(4);
+      for (const l of lines) await make(l);
+      await clean();
+
+      const service = path.join(d, "platforms/library/services/loans/service.yaml");
+      writeFileSync(service, readFileSync(service, "utf8").replace("uses: []\n", uses));
+      const feature = path.join(d, "platforms/library/services/loans/features/borrow/v0/feature.yaml");
+      const head = readFileSync(feature, "utf8").split("processes:")[0];
+      writeFileSync(feature, head + processes);
+      await clean();
+
+      const [, address, group] = /npm run export -- (\S+) (\S+)\n```\n\nThe group/.exec(example)!;
+      await exportGroup({ feature: address, group, root: d });
+      await clean();
+      const at = processes.indexOf("  - group:");
+      const swapped = processes.slice(0, at) + swap + processes.slice(processes.indexOf("  - id: respond"));
+      writeFileSync(feature, head + swapped.replace("else -> compute-due-date", `else -> ${group}`));
+      await clean();
+    });
+  }, 20_000); // Loads the whole registry four times.
 });
 
 describe("docs/code-mapping.md", () => {

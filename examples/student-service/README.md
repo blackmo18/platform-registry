@@ -12,4 +12,6 @@ npx vitest run examples
 npm run -s code -- verify student/student --repo .
 ```
 
+Two parts are built but not live yet: `src/outbox/` (`publish-outbox`, with its table in `sql/outbox.sql`) and `src/register/v4/` (`register@v4`). Until v4 replaces v3, `src/register/handler.ts` serves the endpoint.
+
 The tests in `test/` follow **What to check** of the feature's brief (`npm run -s context -- student/student/register`).
