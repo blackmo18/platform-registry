@@ -82,17 +82,18 @@ function callsBetween(m: Model, from: Service, to: Service) {
       st.calls.flatMap((c: Call) => {
         const t = c.to ? m.entities[c.to] : undefined;
         if (!t || (t.kind !== "service" && t.kind !== "feature") || (t.kind === "service" ? t.address : serviceOf(t.address)) !== to.address) return [];
-        return [{ by: h.kind === "feature" ? lineName(h) : `${h.name}()`, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, ...callParts(m, c) }];
+        return [{ by: h.kind === "feature" ? lineName(h) : `${h.name}()`, feature: t.kind === "feature" ? t.address : null, endpoint: t.kind === "feature" ? endpointOf(t.entry) : null, ...callParts(m, c) }];
       })));
 }
 
 /**
  * Adds to a service's details which of its endpoints are called, by which features. `pairs` are the services calling
  * and called: one pair on a service page; on a platform page, each of its services that has the dependency.
+ * `feature` keeps the calls to that one.
  */
-export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Service }[]): Info {
+export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Service }[], feature?: Address): Info {
   const several = (key: "from" | "to") => new Set(pairs.map((p) => p[key].address)).size > 1;
-  const calls = pairs.flatMap((p) => callsBetween(m, p.from, p.to).map((c) => ({ ...c, ...p })));
+  const calls = pairs.flatMap((p) => callsBetween(m, p.from, p.to).filter((c) => !feature || c.feature === feature).map((c) => ({ ...c, ...p })));
   const named = [...new Set(calls.flatMap((c) => c.endpoint ?? []))];
   const written = [...new Set(calls.flatMap((c) => (!c.endpoint && c.call ? c.call : [])))];
   const unnamed = calls.filter((c) => !c.endpoint && !c.call).length;
@@ -111,6 +112,9 @@ export function withCalls(m: Model, info: Info, pairs: { from: Service; to: Serv
     } : undefined,
   };
 }
+
+/** The features of another service that `from` calls, in the order its features and functions do. */
+export const featuresCalled = (m: Model, from: Service, to: Service): Address[] => [...new Set(callsBetween(m, from, to).flatMap((c) => c.feature ?? []))];
 
 const WORD = { create: "writes", update: "writes", delete: "writes", publish: "publishes", read: "reads", receive: "consumes", call: "calls", runs: "calls" } as const;
 

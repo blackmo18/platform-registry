@@ -187,8 +187,11 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
     }
     // Opened from a platform or service card: the card and what is behind it.
     const had = new Set(before.graph.nodes.map((n) => n.id));
-    const opened = graph.nodes.filter((n) => n.data.uses && !n.parentId && (!had.has(n.id) || (n.data.open && before.graph.nodes.some((b) => b.id === n.id && b.data.open === false))));
-    if (rf.current && wrapper.current && opened.some((n) => n.data.open) && opened.length > 1) reveal(rf.current, wrapper.current, opened, fitPadding);
+    // The Process, Entry and Dependencies folders are left where they are.
+    const wasFolded = new Set(before.graph.nodes.filter((n) => n.data.open === false && !n.data.branch).map((n) => n.id));
+    const toggled = graph.nodes.filter((n) => n.data.open && wasFolded.has(n.id));
+    const opened = [...toggled, ...graph.nodes.filter((n) => !n.parentId && !had.has(n.id))];
+    if (rf.current && wrapper.current && toggled.length && opened.length > toggled.length) reveal(rf.current, wrapper.current, opened, fitPadding);
     // Fit once React Flow holds the new positions: fitting now would frame the boxes where they were dragged to.
     const frame = before.resetNonce !== resetNonce ? requestAnimationFrame(() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 400)) : 0;
     const t = same ? 0 : setTimeout(() => setMoving(false), 420);

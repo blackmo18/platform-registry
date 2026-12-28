@@ -3,6 +3,7 @@ import type { Graph, Info } from "@/core/graph/types";
 import { nodeId } from "@/core/graph/ids";
 import { callParts } from "@/core/graph/views/calls";
 import { featureSpec } from "@/core/graph/views/feature";
+import { openChain } from "@/core/layout/chain";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Call, Feature, Model } from "@/core/model/types";
 import { lineKey } from "@/core/versions";
@@ -17,7 +18,8 @@ const rows = (i?: Info) => Object.fromEntries(i?.rows ?? []);
 const spec = (x: Model, a: string) => featureSpec(x, x.entities[a] as Feature);
 const target = (x: Model, a: string, to: string) => spec(x, a).process.targets.find((t) => t.id === nodeId.uses(to))!.data;
 const node = (g: Graph, id: string) => g.nodes.find((n) => n.id === id)!.data;
-const service = (x: Model, p: string, s: string) => pageView(x, { view: "service", platform: p, service: s })!.graph!;
+/** A service page with every platform and service card opened. */
+const service = (x: Model, p: string, s: string) => openChain(pageView(x, { view: "service", platform: p, service: s })!.graph!, new Set());
 const CREATE = "platforms/fees/services/payments/features/create-payment/v1/feature.yaml";
 const nameEndpoint = (d: string) => replaceIn(d, CREATE, "to: student/student\n", "to: student/student/find\n");
 
@@ -65,9 +67,10 @@ describe("a service it depends on, or that calls in", () => {
     expect(service(m, "fees", "payments").focus![nodeId.feature(lineKey(m.entities["fees/payments/payment-confirmed"] as Feature))]).toContain(nodeId.dep("fees/ledger"));
   });
 
-  it("marks an endpoint only the step names, and shows the platform on the box", () => {
+  it("marks an endpoint only the step names, behind its platform on the page", () => {
     const d = node(service(m, "fees", "payments"), nodeId.dep("student/student"));
-    expect(d.sub).toBe("Student Platform");
+    expect(d.variant).toBe("service");
+    expect(node(service(m, "fees", "payments"), nodeId.platform("student")).sub).toBe("Student Service");
     expect(rows(d.info)["Endpoints called"]).toBe("GET /students/{studentId} (as written in the step, not checked)");
   });
 
@@ -92,7 +95,7 @@ describe("lines say one word; the details box has the rest", () => {
   it("names what the service does there, with how: as the detail", () => {
     const g = service(m, "student", "student");
     const me = nodeId.service("student/student");
-    expect(line(g, me, nodeId.dep("school/schools"))).toMatchObject({ label: "calls", detail: "GET /schools" });
+    expect(line(g, me, nodeId.platform("school"))).toMatchObject({ label: "calls", detail: "GET /schools" });
     expect(line(g, me, nodeId.dep("student/res/student-events"))).toMatchObject({ label: "publishes", detail: "publish" });
     expect(line(g, me, nodeId.dep("student/res/student-db"))).toMatchObject({ label: "reads · writes", detail: "read / write" });
     expect(line(g, me, nodeId.dep("student/student/res/registration-locks")).label).not.toContain("owns");
@@ -102,7 +105,7 @@ describe("lines say one word; the details box has the rest", () => {
     const words = new Set(["calls", "uses", "owns", "has", "reads", "writes", "publishes", "consumes"]);
     for (const e of Object.values(m.entities)) {
       const g = e.kind === "platform" ? pageView(m, { view: "platform", platform: e.id })!.graph! : e.kind === "service" ? service(m, e.platform, e.id) : null;
-      for (const l of g?.edges ?? []) for (const w of l.label!.split(" · ")) expect(words, `${l.id}: ${l.label}`).toContain(w);
+      for (const l of g?.edges ?? []) for (const w of l.label?.split(" · ") ?? []) expect(words, `${l.id}: ${l.label}`).toContain(w);
     }
   });
 

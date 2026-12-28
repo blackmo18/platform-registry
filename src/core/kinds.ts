@@ -44,7 +44,7 @@ export const LEGENDS: Record<"home" | "homeFiltered" | "platform" | "service" | 
   home: ["client", "platform", "library"],
   homeFiltered: ["client", "service", "queue", "topic", "library"],
   platform: ["client", "service", "neighbour", "external", "database", "queue", "topic", "cache", "function"],
-  service: ["client", "service", "neighbour", "external", "database", "queue", "topic", "cache", "function"],
+  service: ["client", "platform", "service", "feature", "neighbour", "external", "database", "queue", "topic", "cache", "function"],
   feature: ["validation", "transform", "processing", "integration", "persistence", "messaging", "response", "function"],
   function: ["feature", "function", "service", "library"],
 };

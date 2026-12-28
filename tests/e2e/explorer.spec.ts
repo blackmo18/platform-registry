@@ -831,11 +831,36 @@ test("a call to another platform shows the platform, which opens to its services
   await expect(node(page, "uses:student/student")).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute("data-node-id", "uses:student");
 
+  // Dependencies has the same chain, folded on its own.
+  await node(page, "dep:student").locator(".cnt").click();
+  await expect(node(page, "dep:student/student")).toBeVisible();
+  await expect(node(page, "uses:student/student")).toHaveCount(0);
+
   // Inside the platform the service comes first, and a link to a feature behind it opens the way.
   await page.goto("/platform/fees/service/payments/feature/payment-confirmed");
   await expect(node(page, "uses:fees/ledger")).toBeVisible();
   await expect(node(page, "uses:fees/ledger/post-entry")).toHaveCount(0);
   await page.goto("/platform/fees/service/payments/feature/payment-confirmed#uses:fees/ledger/post-entry");
   await expect(selected(page)).toHaveAttribute("data-node-id", "uses:fees/ledger/post-entry");
+  expect(errors).toEqual([]);
+});
+
+test("a service page opens a platform to the service and features it calls, and keeps it open", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/platform/fees/service/payments");
+  await expect(node(page, "platform:student")).toBeVisible();
+  await expect(node(page, "dep:student/student")).toHaveCount(0);
+  await node(page, "platform:student").locator(".cnt").click();
+  await expect(node(page, "dep:student/student")).toBeVisible();
+  await node(page, "dep:fees/ledger").locator(".cnt").click();
+  await expect(node(page, "dep:fees/ledger/post-entry")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("platform-registry-layout:fees/payments"))).toContain("dep:fees/ledger");
+  await page.reload();
+  await expect(node(page, "dep:student/student")).toBeVisible();
+  await expect(node(page, "dep:fees/ledger/post-entry")).toBeVisible();
+  await page.evaluate(() => localStorage.clear());
+  // A link to a card behind a folded one opens the way to it.
+  await page.goto("/platform/student/service/student#dep:school/schools");
+  await expect(selected(page)).toHaveAttribute("data-node-id", "dep:school/schools");
   expect(errors).toEqual([]);
 });
