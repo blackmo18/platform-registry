@@ -55,6 +55,39 @@ An accepted risk can still turn out wrong. Test it, and go back to the design if
 2. Write the function at the planned place, and tests from the brief's **What to check** items for that step.
 3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`. `unsure` means the name is there but no declaration was found, so look yourself. Then a count, and the next step to build.
 
+**Ask before building** what the design leaves out and the code needs. Two builders of the same service had to guess all of these:
+
+- the body of an error reply
+- maximum lengths, trimming, and whether `"3"` or `1.5` is a number
+- how long to wait for another system (an SDK's default can be a minute or more)
+- the wait between tries of a queue message (in SQS, the queue's visibility timeout)
+- who creates the topics and queues: the app or the infrastructure
+- the order of checks when two fail: a 404 or a 409
+- package, setting names, region
+
+If nobody can answer, take the plainest option, leave the design as it is and list the choice in your answer.
+
 **If building shows that the design is wrong, stop.** Propose the YAML change, agree on it, change the YAML, then go on. If only the place differs, correct the link with `code set`. Never let the code differ quietly.
 
 `verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that.
+
+## Example: Spring Boot MVC with SNS and SQS
+
+What each part of a design became in two apps that were built from the design alone ([trial](review/2026-12-28-spring-boot-trial.md)):
+
+| In the design | In the code |
+|---|---|
+| `entry: http` | a method of the `@RestController` |
+| `entry.fn` | the `@Service` method it calls |
+| request and response in the contract | DTO records; `required`, limits and enums as validation annotations with `@Valid` |
+| a `validation` step | those annotations. They run in the controller, so other code that calls the service method skips them |
+| a `persistence` step | a repository method, or a private method of the service around it |
+| `0 rows -> reject-…`, a 404 or 409 | an exception, turned into the status by `@ResponseStatus` or a `@RestControllerAdvice` |
+| "the database enforces it too" | a `UNIQUE` constraint, and `DataIntegrityViolationException` → 409 |
+| `fn/publish-…` | a `@Component` with `SnsTemplate` |
+| `entry: message`, from an SQS queue | a method with `@SqsListener`; it throws to have the message tried again |
+| raw message delivery on | the listener takes the event itself, with no SNS envelope to unpack |
+| `idempotency: eventId` | a primary key on `event_id` and `ON CONFLICT DO NOTHING` |
+| `retry`, `dead-letter` | the queue's redrive policy, not code. 2 tries after the first is `maxReceiveCount` 3 |
+
+A publish must come after the commit: publishing inside a `@Transactional` method can announce a change that is then rolled back.
