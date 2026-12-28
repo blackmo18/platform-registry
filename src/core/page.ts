@@ -66,7 +66,7 @@ const HINTS: Record<ViewKind, string> = {
   home: "Click a platform to read about it · open it from the details box",
   platform: "Drag boxes or whole groups · click a box to see its connections",
   service: "Hover a feature on the right to see what it touches",
-  feature: "Moving lines show which step calls which dependency · click any card for details",
+  feature: "Moving lines show which step calls which dependency · round buttons open a platform or service · click any card for details",
   function: "Who calls this function, and what it takes and returns",
 };
 

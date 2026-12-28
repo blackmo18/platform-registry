@@ -10,6 +10,7 @@ import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reach
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
 import { calledRows, calledSub, callParts, cell } from "./calls";
+import { chainAbove, chainCalls } from "./providers";
 import { depId } from "./shared";
 
 /**
@@ -49,6 +50,8 @@ export interface FeatureSpec {
      */
     links: FlowLine[];
     targets: Target[];
+    /** Platform and service cards that hold others: they start folded. */
+    folded: string[];
   };
   aliases: Record<string, string>;
   focus: Record<string, string[]>;
@@ -61,6 +64,8 @@ export interface Target {
   /** Function cards are boxed by the level that may use them. */
   lane?: Reach;
   tier: Tier;
+  /** The platform or service card this one is behind: step → platform → service → feature. */
+  parent?: string;
 }
 
 /** A written link of the process: `when` always shows on the line ("else" for the else arm), `pass` when the line is lit. */
@@ -237,12 +242,12 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       users.set(k, [...(users.get(k) ?? []), { st, c, t: c.to ? m.entities[c.to] ?? null : null }]);
       aliases[nodeId.call(st.id, c.id)] = k;
     }
-  const targets: Target[] = [...users].map(([id, list]) => {
+  const called = [...users].map(([id, list]) => {
     const { c, t } = list[0];
     const numbers = [...new Set(list.map((u) => u.st.number))];
     const usedBy = `${numbers.length === 1 ? "step" : "steps"} ${numbers.join(", ")}`;
     const own = t ? infoOf(m, t, viewer) : missingInfo(c.missing ?? { ref: c.ref, reason: "not found" });
-    return {
+    const target: Target = {
       id,
       lane: t?.kind === "function" ? reachOf(t) : undefined,
       tier: tierOf(t, f.service),
@@ -272,7 +277,9 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         },
       } satisfies NodeData,
     };
+    return { target, entity: t, steps: numbers };
   });
+  const targets = chainCalls(m, viewer, called);
   const depOf = new Map([...users].map(([id, list]) => [id, depId(m, list[0].c.to, list[0].c.ref)]));
   for (const [id, list] of users) focus[id] = [...spine, id, depOf.get(id)!, ...new Set(list.map((u) => nodeId.process(u.st.id)))];
 
@@ -429,13 +436,19 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     const cards = [...depOf].filter(([, dep]) => dep === d).map(([id]) => id);
     focus[d] = [...spine, d, ...cards.flatMap((id) => focus[id])];
   }
+  // What lights a card lights the cards in front of it; those light everything this page calls through them.
+  const above = chainAbove(targets);
+  for (const t of targets) if (!focus[t.id]) focus[t.id] = t.data.faint ? [t.id] : [...spine, t.id];
+  for (const [id, up] of above) if (users.has(id)) for (const u of up) focus[u].push(...focus[id]);
+  for (const [k, ids] of Object.entries(focus)) focus[k] = [...new Set(ids.flatMap((id) => [id, ...(above.get(id) ?? [])]))];
+  const folded = [...new Set(targets.flatMap((t) => t.parent ?? []))];
   for (const io of ["input", "output"] as const)
     for (const fld of f[io]) aliases[`${io}:${fld.name}`] = io === "input" ? nodeId.inputFields : nodeId.outputFields;
 
   return {
     root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, draft: f.status === "draft" || undefined, info: featureInfo(m, f) } },
     left, ...(fn ? { fn } : {}),
-    process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets },
+    process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets, folded },
     aliases,
     focus,
   };

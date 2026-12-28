@@ -30,7 +30,7 @@ export interface SavedLayout {
 
 export function Explorer({ page, layout, shell }: { page: PageView; layout: SavedLayout | null; shell: Shell }) {
   const hash = useHash();
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set(page.tree?.process.folded));
   const [hover, setHover] = useState<string | null>(null);
   const [resetNonce, setResetNonce] = useState(0);
   const sideOpen = useUi((s) => s.sideOpen);
@@ -64,6 +64,15 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
       leave();
     };
   }, [page.key]);
+
+  // A link to a card behind a folded platform or service opens the way to it, once per selection, so it can be folded again.
+  const wanted = page.tree?.aliases[hash] ?? hash;
+  const [reached, setReached] = useState("");
+  if (wanted !== reached) {
+    setReached(wanted);
+    const way = cardsBefore(page.tree, wanted).filter((id) => closed.has(id));
+    if (way.length) setClosed(new Set([...closed].filter((id) => !way.includes(id))));
+  }
 
   /** Every node the page has with all branches open: what a layout was made from. */
   const allIds = useMemo(() => (page.tree ? layoutFeatureTree(page.tree, new Set()) : page.graph!).nodes.map((n) => n.id), [page.tree, page.graph]);
@@ -138,7 +147,9 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
       : [];
 
   const onNode = (n: GraphNode, fold: boolean) => {
-    if (fold && n.data.branch) {
+    if (fold && n.data.count != null) {
+      // Folding a platform or service away from under the selected card selects it instead.
+      if (selected && cardsBefore(page.tree, selected).includes(n.id)) setHash(n.id);
       setClosed((c) => {
         const next = new Set(c);
         if (next.has(n.id)) next.delete(n.id);
@@ -175,6 +186,14 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
       </div>
     </div>
   );
+}
+
+/** The platform and service cards in front of a card on a feature page: they must be open for it to show. */
+function cardsBefore(tree: PageView["tree"], id: string) {
+  const targets = tree?.process.targets ?? [];
+  const up: string[] = [];
+  for (let p = targets.find((t) => t.id === id)?.parent; p; p = targets.find((t) => t.id === p)?.parent) up.push(p);
+  return up;
 }
 
 const FIT = { top: "70px", right: "30px", bottom: "30px", left: "30px" } as const;

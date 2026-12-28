@@ -25,20 +25,20 @@ describe("a called endpoint, on a feature page", () => {
   it("names the platform, the service and the endpoint", () => {
     const d = target(m, "fees/payments/payment-confirmed", "fees/ledger/post-entry");
     expect(rows(d.info)).toMatchObject({ Platform: "Fees Platform", Service: "Ledger Service", Endpoint: "gRPC · rpc Ledger.PostEntry" });
-    expect(d.sub).toBe("Ledger Service · step 3");
+    expect(d.sub).toBe("rpc Ledger.PostEntry · step 3");
   });
 
   it("says the endpoint is the step's own words when the step names only the service", () => {
     const d = target(m, "fees/payments/create-payment", "student/student");
     expect(rows(d.info)).toMatchObject({ Platform: "Student Platform", Service: "Student Service", Endpoint: "GET /students/{studentId} (as written in the step, not checked)" });
-    expect(d).toMatchObject({ variant: "neighbour", sub: "Student Platform · step 2" });
+    expect(d).toMatchObject({ variant: "service", sub: "step 2" });
   });
 
   it("names it, with the other platform, once the step points at the feature", async () => {
     const x = await loadVariant(nameEndpoint);
     const d = target(x, "fees/payments/create-payment", "student/student/find");
     expect(rows(d.info).Endpoint).toBe("HTTP · GET /students/{id}");
-    expect(d.sub).toBe("Student Service · Student Platform · step 2");
+    expect(d.sub).toBe("GET /students/{id} · step 2");
   });
 
   it("heads each call of a step with its URL, method or name(), with no Call column", () => {

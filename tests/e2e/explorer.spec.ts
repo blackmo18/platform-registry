@@ -138,7 +138,7 @@ test("Re-arrange glides a dragged box back to its place", async ({ page }) => {
 
 test("highlighting or de-highlighting a node on a feature page does not rearrange dragged nodes", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
-  const box = node(page, "uses:school/schools");
+  const box = node(page, "uses:school");
   await expect(box).toBeVisible();
   await page.waitForTimeout(400);
   const initial = (await box.boundingBox())!;
@@ -155,7 +155,7 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
 
   // Highlighting the node must keep it where it was dragged.
   await box.click();
-  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school/schools");
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school");
   await page.waitForTimeout(500);
   const afterHighlight = (await box.boundingBox())!;
   expect(Math.abs(afterHighlight.x - dragged.x)).toBeLessThan(3);
@@ -171,7 +171,7 @@ test("highlighting or de-highlighting a node on a feature page does not rearrang
 
   // Highlighting another node and dragging while highlighted, then clearing, also preserves positions.
   await box.click();
-  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school/schools");
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:school");
   // Selecting fits the node's connections in view, so the box moves and may shrink: grab its centre once it stops.
   const lit = await settled(box);
   await page.mouse.move(lit.x + lit.width / 2, lit.y + lit.height / 2);
@@ -417,7 +417,7 @@ test("lines draw behind cards unless highlighted", async ({ page }) => {
   const z = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).zIndex) || 0));
   const cardZ = Math.min(...(await z(".react-flow__node-box")));
   expect(Math.max(...(await z(".react-flow__edges > svg")))).toBeLessThan(cardZ);
-  await node(page, "uses:school/schools").click();
+  await node(page, "uses:school").click();
   await expect(page.locator(".fe.lit").first()).toBeVisible();
   const litEdgeZ = await page.locator(".react-flow__edge:has(.fe.lit)").first().evaluate((e) => Number(getComputedStyle(e.closest("svg")!).zIndex) || 0);
   expect(litEdgeZ).toBeGreaterThan(cardZ);
@@ -726,10 +726,10 @@ test("functions are boxed by level, and the level chip sits on the box", async (
 test("step calls sit in three columns: own code, data stores, then everything beyond", async ({ page }) => {
   await page.goto("/platform/student/service/student/feature/register");
   const x = async (id: string) => (await node(page, id).boundingBox())!.x;
-  await expect(node(page, "uses:school/schools")).toBeVisible();
+  await expect(node(page, "uses:school")).toBeVisible();
   const own = await x("uses:student/student/lib/student-rules/check-age");
   const store = await x("uses:student/res/student-db");
-  const beyond = await x("uses:school/schools");
+  const beyond = await x("uses:school");
   expect(own).toBeLessThan(store);
   expect(store).toBeLessThan(beyond);
 });
@@ -814,5 +814,28 @@ test("the platform filter opens picked platforms up to their services, and the U
   await page.getByRole("button", { name: "Show all platforms" }).click();
   await expect(node(page, "platform:fees")).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
+  expect(errors).toEqual([]);
+});
+
+test("a call to another platform shows the platform, which opens to its services and their features", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/platform/fees/service/payments/feature/create-payment");
+  await expect(node(page, "uses:student")).toBeVisible();
+  await expect(node(page, "uses:student/student")).toHaveCount(0);
+  await node(page, "uses:student").locator(".cnt").click();
+  await expect(node(page, "uses:student/student")).toBeVisible();
+  await node(page, "uses:student/student").click();
+  await expect(page).toHaveURL(/#uses:student\/student$/);
+  // Folding it away selects the platform.
+  await node(page, "uses:student").locator(".cnt").click();
+  await expect(node(page, "uses:student/student")).toHaveCount(0);
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:student");
+
+  // Inside the platform the service comes first, and a link to a feature behind it opens the way.
+  await page.goto("/platform/fees/service/payments/feature/payment-confirmed");
+  await expect(node(page, "uses:fees/ledger")).toBeVisible();
+  await expect(node(page, "uses:fees/ledger/post-entry")).toHaveCount(0);
+  await page.goto("/platform/fees/service/payments/feature/payment-confirmed#uses:fees/ledger/post-entry");
+  await expect(selected(page)).toHaveAttribute("data-node-id", "uses:fees/ledger/post-entry");
   expect(errors).toEqual([]);
 });
