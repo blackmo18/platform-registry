@@ -40,6 +40,10 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 
 Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `src/core/layout/labels.ts`, `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
 
+## Feature page: calls to other services
+
+The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show everything the current service calls there; what this page does not call is faded. A link to a card behind a folded one opens the way to it. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
+
 ## Feature entries: one module per protocol
 
 A feature starts from exactly one `entry`: `http` (OpenAPI), `grpc` (.proto), `message` (AsyncAPI 3 channel), `schedule` (cron or every) or `webhook` (an inbound OpenAPI operation with its sender). Optional next to it, `fn` (`name`) is the function that code of the same service calls directly. It takes and returns what the contract says, so never write `input` or `output` under it next to an endpoint: reshape the request in a step. On a direct call to a feature, list the inputs passed (`sends: [id, lastName]`), so `check` can compare them; `fn` alone is a feature with no endpoint. An endpoint without `fn` is allowed and warned about only on that feature's page (`noFunction` in `src/core/page.ts`), never by `check`. Each protocol is one module in `src/core/entry/`, listed in `src/core/entry/index.ts`. A module owns its schema, its lookup in the contract and its "unused" check, and returns a protocol-neutral `EntryPoint`. Views read only `EntryPoint`: never branch on the protocol in `src/core/graph` or `src/ui`. Event schemas live in the service's `contracts/v<n>/asyncapi.yaml`, not in `events/*.schema.json`.

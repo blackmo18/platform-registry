@@ -111,7 +111,7 @@ function plainBoxId(taken: ReadonlyMap<string, unknown>) {
  * The process as boxes of steps, stacked with one gap. The calls sit in their own column, level with
  * their step where there is room and pushed down where there is not, in step order so lines never cross.
  */
-function layoutProcess(spec: FeatureSpec) {
+function layoutProcess(spec: FeatureSpec, closed: ReadonlySet<string>) {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
   const boxOf = new Map<string, string>();
@@ -229,10 +229,22 @@ function layoutProcess(spec: FeatureSpec) {
     });
   });
   const shift = Math.max(...col.values(), 0) * (W.stepBox + GAP);
-  const pending: Pending[] = spec.process.targets.map((target, order) => ({
-    target, order,
-    callers: spec.process.steps.flatMap((st) => st.uses.filter((u) => u.target === target.id).map((u) => ({ step: st.id, centre: centre.get(st.id)!, verb: u.verb }))),
-  }));
+  // A line goes to the first card of a chain (platform or service), whichever card behind it the step calls.
+  const { targets } = spec.process;
+  const behind = (t: Target): Target[] => targets.filter((k) => k.parent === t.id);
+  const chain = (t: Target): Chain => ({ target: t, kids: behind(t).map(chain) });
+  const idsOf = (c: Chain): string[] => [c.target.id, ...c.kids.flatMap(idsOf)];
+  const pending: Pending[] = targets.filter((t) => !t.parent).map((target, order) => {
+    const whole = chain(target);
+    const ids = new Set(idsOf(whole));
+    return {
+      target, order, kids: whole.kids,
+      callers: spec.process.steps.flatMap((st) => {
+        const verbs = [...new Set(st.uses.filter((u) => ids.has(u.target)).flatMap((u) => u.verb.split(" · ")))];
+        return verbs.length ? [{ step: st.id, centre: centre.get(st.id)!, verb: verbs.join(" · ") }] : [];
+      }),
+    };
+  });
   let callsTop = 0;
   let callsEnd = -Infinity;
   let edgeX = X.calls + shift;
@@ -243,15 +255,17 @@ function layoutProcess(spec: FeatureSpec) {
     const boxed = list.some((p) => p.target.lane);
     const x = edgeX + (boxed ? LEVEL.pad : 0);
     edgeX = x + SIZE.call + (boxed ? LEVEL.pad : 0) + GAP;
-    const placed = placeColumn(list, x, nodes, edges, boxOf);
+    const placed = placeColumn(list, x, nodes, edges, boxOf, closed);
     callsTop = Math.min(callsTop, placed.top);
     callsEnd = Math.max(callsEnd, placed.end);
   }
   return { nodes, edges, boxOf, boxes, middle: (callsTop + Math.max(maxBottom, callsEnd)) / 2 };
 }
 
+/** A card and the cards behind it: a platform's services, a service's features. */
+type Chain = { target: Target; kids: Chain[] };
 /** A card the steps use, with every step that uses it: where each one sits and the verb on its line. */
-type Pending = { target: Target; order: number; callers: { step: string; centre: number; verb: string }[] };
+type Pending = Chain & { order: number; callers: { step: string; centre: number; verb: string }[] };
 const middleOf = (ps: Pending[]) => {
   const ys = ps.flatMap((p) => p.callers.map((c) => c.centre));
   return ys.reduce((a, y) => a + y, 0) / ys.length;
@@ -262,15 +276,29 @@ const middleOf = (ps: Pending[]) => {
  * of function cards, with the middle of its cards' steps. Sorted by where they want to be and stacked
  * without overlap, so lines from earlier steps stay above lines from later ones.
  */
-function placeColumn(list: Pending[], x: number, nodes: GraphNode[], edges: GraphEdge[], boxOf: Map<string, string>) {
+function placeColumn(list: Pending[], x: number, nodes: GraphNode[], edges: GraphEdge[], boxOf: Map<string, string>, closed: ReadonlySet<string>) {
   type Item = { want: number; order: number; height: number; boxed: boolean; place: (top: number) => void };
   // One line per step, many steps to one card. Its verb shows when the line is lit.
   const link = (p: Pending) => {
     for (const c of p.callers) edges.push(edge(c.step, p.target.id, { animated: true, variant: p.target.data.variant, arrow: true, label: c.verb, quiet: true }));
   };
+  /** An open platform or service is as tall as the cards behind it, which sit in the next column to the right. */
+  const shown = (c: Chain) => (closed.has(c.target.id) ? [] : c.kids);
+  const heightOfChain = (c: Chain): number => Math.max(SIZE.useH, shown(c).reduce((h, k) => h + heightOfChain(k) + SIZE.gap, -SIZE.gap));
+  const draw = (c: Chain, cx: number, top: number) => {
+    const { id, data } = c.target;
+    nodes.push(at(id, c.kids.length ? { ...data, count: c.kids.length, open: !closed.has(id) } : data, cx, top + (heightOfChain(c) - SIZE.useH) / 2));
+    let y = top;
+    for (const k of shown(c)) {
+      const faint = !!k.target.data.faint;
+      edges.push(edge(id, k.target.id, { variant: k.target.data.variant, animated: !faint, arrow: !faint }));
+      draw(k, cx + SIZE.call + GAP, y);
+      y += heightOfChain(k) + SIZE.gap;
+    }
+  };
   const items: Item[] = list.filter((p) => !p.target.lane).map((p) => ({
-    want: middleOf([p]) - SIZE.useH / 2, order: p.order, height: SIZE.useH, boxed: false,
-    place: (top) => { nodes.push(at(p.target.id, p.target.data, x, top)); link(p); },
+    want: middleOf([p]) - heightOfChain(p) / 2, order: p.order, height: heightOfChain(p), boxed: false,
+    place: (top) => { draw(p, x, top); link(p); },
   }));
   for (const reach of REACH_ORDER) {
     const inBox = list.filter((p) => p.target.lane === reach).sort((a, b) => middleOf([a]) - middleOf([b]) || a.order - b.order);
@@ -409,7 +437,7 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
 
   // Right side: the process
   const open = !closed.has(spec.process.id);
-  const process = open ? layoutProcess(spec) : { nodes: [], edges: [], boxOf: new Map<string, string>(), boxes: new Map<string, Step[]>(), middle: 30 };
+  const process = open ? layoutProcess(spec, closed) : { nodes: [], edges: [], boxOf: new Map<string, string>(), boxes: new Map<string, Step[]>(), middle: 30 };
   const midR = process.middle;
   const processNode = at(spec.process.id, { ...spec.process.data, open, count: spec.process.steps.length }, X.rightBranch, midR - 26);
   edges.push(...process.edges, branchEdge(rootId, spec.process.id, false));

@@ -9,6 +9,7 @@ import { placeLabels, type Side } from "@/core/layout/labels";
 import type { Pins } from "@/core/layout/pins";
 import type { Point, Rect } from "@/core/layout/route";
 import { BOX, LANE_PADDING } from "@/core/layout/sizes";
+import { SIZE as LAID } from "@/core/layout/tree";
 import { EdgeMarkers, edgeTypes, type FlowEdge } from "./edge";
 import { nodeTypes } from "./nodes";
 import { useHighlight } from "../state/highlight";
@@ -36,6 +37,18 @@ const MIN_ZOOM = 0.2;
 function fit(flow: ReactFlowInstance<FlowNode, FlowEdge>, el: HTMLElement | null, graph: Graph, padding: Padding, duration = 0) {
   if (!graph.bounds || !el) return void flow.fitView({ padding, maxZoom: 1, duration });
   void flow.setViewport(getViewportForBounds(graph.bounds, el.clientWidth, el.clientHeight, MIN_ZOOM, 1, padding), { duration });
+}
+
+/** Slides the view just enough to show cards that were folded away, at the same zoom, clear of the details box. */
+function reveal(flow: ReactFlowInstance<FlowNode, FlowEdge>, el: HTMLElement, cards: GraphNode[], padding: Padding) {
+  const { x, y, zoom } = flow.getViewport();
+  const room = (side: "top" | "right" | "bottom" | "left") => (typeof padding === "object" ? parseFloat(String(padding[side] ?? 0)) : 0);
+  const slide = (from: number, to: number, low: number, high: number) => (from < low || to - from > high - low ? low - from : to > high ? high - to : 0);
+  const xs = cards.map((n) => n.position.x * zoom + x);
+  const ys = cards.map((n) => n.position.y * zoom + y);
+  const dx = slide(Math.min(...xs), Math.max(...xs) + LAID.call * zoom, room("left"), el.clientWidth - room("right"));
+  const dy = slide(Math.min(...ys), Math.max(...ys) + LAID.useH * zoom, room("top"), el.clientHeight - room("bottom"));
+  if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 400 });
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -172,6 +185,10 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
         return graph.nodes.map((n) => toNode(n, had.has(n.id) ? "" : "enter"));
       });
     }
+    // Opened from a platform or service card: the card and what is behind it.
+    const had = new Set(before.graph.nodes.map((n) => n.id));
+    const opened = graph.nodes.filter((n) => n.data.uses && !n.parentId && (!had.has(n.id) || (n.data.open && before.graph.nodes.some((b) => b.id === n.id && b.data.open === false))));
+    if (rf.current && wrapper.current && opened.some((n) => n.data.open) && opened.length > 1) reveal(rf.current, wrapper.current, opened, fitPadding);
     // Fit once React Flow holds the new positions: fitting now would frame the boxes where they were dragged to.
     const frame = before.resetNonce !== resetNonce ? requestAnimationFrame(() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 400)) : 0;
     const t = same ? 0 : setTimeout(() => setMoving(false), 420);

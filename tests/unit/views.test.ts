@@ -37,7 +37,7 @@ function routes(model: Model): Route[] {
 
 const graphFor = (model: Model, r: Route): Graph => {
   const page = pageView(model, r)!;
-  return page.tree ? layoutFeatureTree(page.tree, new Set()) : page.graph!;
+  return page.tree ? layoutFeatureTree(page.tree, new Set(page.tree.process.folded)) : page.graph!;
 };
 const graphOf = (r: Route): Graph => graphFor(m, r);
 
@@ -360,7 +360,7 @@ describe("views", () => {
     const calls = (pick: (id: string) => boolean) => g.nodes.filter((n) => n.id.startsWith("uses:") && pick(n.id)).map((n) => n.id);
     expect(calls((id) => /check-age|build-student-record/.test(id)).map(col)).toEqual([1, 1]);
     expect(calls((id) => /registration-locks|student-db|school-cache/.test(id)).map(col)).toEqual([2, 2, 2]);
-    expect(calls((id) => /schools$|school-day|student-events|notifications-topic|registration-notice/.test(id)).map(col)).toEqual([3, 3, 3, 3, 3]);
+    expect(calls((id) => /^uses:school$|school-day|student-events|notifications-topic|registration-notice/.test(id)).map(col)).toEqual([3, 3, 3, 3, 3]);
     // Nothing overlaps in a column, level boxes included.
     const tops = g.nodes.filter((n) => !n.parentId && (n.id.startsWith("uses:") || /^group:calls-/.test(n.id)));
     for (const c of xs) {
