@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Graph } from "@/core/graph/types";
 import { layoutGraph } from "@/core/layout";
 import { openChain } from "@/core/layout/chain";
+import { applyPins, type Pins } from "@/core/layout/pins";
 import { rectOf } from "@/core/layout/sizes";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Model } from "@/core/model/types";
@@ -113,5 +114,27 @@ describe("a platform page's calls to other platforms", () => {
     const keep = highlightFor(g, "dep:school/schools", null).keep!;
     expect(keep.has("service:student/student") && keep.has("platform:school")).toBe(true);
     expect(keep.has("service:student/reporting") || keep.has("dep:identity/auth")).toBe(false);
+  });
+});
+
+describe("opening a card that was moved by hand", () => {
+  it("draws what is behind it beside where it is now", async () => {
+    const onPage = (g: Graph, id: string) => {
+      const n = g.nodes.find((x) => x.id === id)!;
+      const lane = g.nodes.find((x) => x.id === n.parentId);
+      return { x: n.position.x + (lane?.position.x ?? 0), y: n.position.y + (lane?.position.y ?? 0) };
+    };
+    for (const graph of [platform(plain, "student"), page(plain, "student", "student")]) {
+      const g = await layoutGraph(graph);
+      const moved = "platform:school";
+      const box = g.nodes.find((n) => n.id === moved)!.parentId ?? moved;
+      // As a drop saves it: every box pinned with the card still folded.
+      const pins: Pins = Object.fromEntries(openChain(g, folded(g)).nodes.map((n) => [n.id, { ...n.position, ...(n.parentId ? { parent: n.parentId } : {}), ...(n.type === "lane" ? { w: n.width!, h: n.height! } : {}) }]));
+      pins[box] = { ...pins[box], y: pins[box].y + 3000 };
+      const o = applyPins(openChain(g, new Set()), pins, undefined, new Map(g.chain!.map((c) => [c.node.id, c.parent]))).graph;
+      const [a, b] = [onPage(o, moved), onPage(o, "dep:school/schools")];
+      expect(b.x).toBeGreaterThan(a.x);
+      expect(Math.abs(b.y - a.y)).toBeLessThan(200);
+    }
   });
 });

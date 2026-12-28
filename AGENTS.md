@@ -71,7 +71,7 @@ A page's box positions have two layers, and neither ever changes `architecture/`
 
 Both layers also keep `folds`: the cards opened or folded with their round button, only where that differs from how the page starts (`src/core/layout/folds.ts`). Opening or folding starts a draft like a drop does; a card opened only by a link is not kept until something else is. Re-arrange keeps the folds.
 
-A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place (one that would overlap a sibling, at the top level or in the same lane, moves below it), a lane grows to hold its boxes and pushes its siblings below or to its right by as much, and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
+A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place, and a card behind an opened one stays beside it (one that would overlap a sibling, at the top level or in the same lane, moves below it), a lane grows to hold its boxes and pushes its siblings below or to its right by as much, and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
 
 ## Using a feature as context for code, tests and review
 
