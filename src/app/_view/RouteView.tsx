@@ -22,7 +22,8 @@ async function Resolved({ route }: { route: Promise<Route> }) {
   if (!page) notFound();
   // Read apart from the page (its own cache and tag), so saving a layout never re-runs the page layout.
   const layout = await readLayout(page.key);
-  return <Explorer key={page.key} page={page} layout={layout} shell={shell} />;
+  // The landing page keeps its diagram when a platform filter changes it in place (see <Explorer>); other pages start afresh.
+  return <Explorer key={page.view === "home" ? "home" : page.key} page={page} layout={layout} shell={shell} />;
 }
 
 export function LoadingView() {
