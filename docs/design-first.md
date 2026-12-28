@@ -11,7 +11,7 @@ For a service or feature that doesn't exist yet. The YAML is reviewed before the
 | 5. Build one step at a time | `verify` counts the step as built | `npm run -s code -- verify <p>/<s> --repo <checkout>` |
 | 6. Ship | nothing is "not built yet" | `npm run versions -- <p>/<s>/<f>@v<n> --status live --repo <checkout>` |
 
-Stages 1 to 3 follow [from-conversation.md](from-conversation.md).
+Stages 1 to 3 follow [from-conversation.md](from-conversation.md). For all six in one example, with a design that is rejected first, read [design-conversation.md](design-conversation.md).
 
 ## While it is a draft
 

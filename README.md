@@ -38,7 +38,7 @@ Open http://localhost:3000. While `npm run dev` runs, saving any file under `arc
 
 **Read [docs/architecture-dsl.md](docs/architecture-dsl.md).** It covers how to declare platforms, services, features, functions, libraries, resources and clients, and how to connect them. It also lists the rules `check` enforces and the conventions to follow. Its reference tables of every key and allowed value are generated from the schemas.
 
-To turn a conversation, a Mermaid diagram or a document into YAML, follow [docs/from-conversation.md](docs/from-conversation.md). To design a service before building it, follow [docs/design-first.md](docs/design-first.md).
+To turn a conversation, a Mermaid diagram or a document into YAML, follow [docs/from-conversation.md](docs/from-conversation.md). To design a service before building it, follow [docs/design-first.md](docs/design-first.md). For an example from first idea to code, read [docs/design-conversation.md](docs/design-conversation.md).
 
 In short, each entity has its own file, and its folder decides what it belongs to:
 
