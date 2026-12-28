@@ -50,14 +50,11 @@ describe("calls to other services, as platform → service → feature", () => {
     expect(has(open, "process:post-ledger", "uses:fees/ledger/post-entry")).toBe(false);
   });
 
-  it("opens to everything the current service calls there, fading what this feature does not call", () => {
-    const g = draw(m, A, "all");
-    const faint = (id: string) => !!node(g, id).data.faint;
-    expect(["uses:student/student", "uses:student/student/find"].map(faint)).toEqual([false, false]);
-    expect(["uses:student/reporting", "uses:student/student/filter"].map(faint)).toEqual([true, true]);
-    expect(node(g, "uses:student/student").data).toMatchObject({ count: 2, open: true });
-    expect(node(g, "uses:student/student/filter").data.info.rows).toContainEqual(["Called by", "Record confirmed payment"]);
-    expect(has(g, "uses:student", "uses:student/reporting") && has(g, "uses:student/student", "uses:student/student/filter")).toBe(true);
+  it("opens to only what this page calls, not what the service's other features call", () => {
+    const behind = (a: string) => cards(draw(m, a, "all")).filter((id) => /^uses:student(\/(student|reporting)(\/[a-z-]+)?)?$/.test(id)).sort();
+    expect(behind(A)).toEqual(["uses:student", "uses:student/student", "uses:student/student/find"]);
+    expect(behind("fees/payments/payment-confirmed")).toEqual(["uses:student", "uses:student/reporting", "uses:student/reporting/rollup", "uses:student/student", "uses:student/student/filter"]);
+    expect(node(draw(m, "fees/payments/payment-confirmed", "all"), "uses:student").data).toMatchObject({ count: 2, open: true });
   });
 
   it("keeps chained cards apart, open or folded", () => {
@@ -72,10 +69,9 @@ describe("calls to other services, as platform → service → feature", () => {
       }
   });
 
-  it("lights the whole way from the step to the feature, and only the way to a faded one", () => {
+  it("lights the whole way from the step to the feature", () => {
     const { focus } = spec(m, A);
     const way = ["uses:student", "uses:student/student", "uses:student/student/find"];
     for (const id of ["process:check-student", "uses:student", "uses:student/student/find"]) expect(focus[id], id).toEqual(expect.arrayContaining([...way, "process:check-student"]));
-    expect(focus["uses:student/student/filter"].sort()).toEqual(["uses:student", "uses:student/student", "uses:student/student/filter"]);
   });
 });

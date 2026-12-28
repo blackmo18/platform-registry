@@ -42,7 +42,7 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature page: calls to other services
 
-The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show everything the current service calls there; what this page does not call is faded. A link to a card behind a folded one opens the way to it. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
+The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show only what this page calls: never a service or feature it does not call, faded or not. A link to a card behind a folded one opens the way to it. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
 
 ## Feature entries: one module per protocol
 
