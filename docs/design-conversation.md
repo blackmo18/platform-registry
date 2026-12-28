@@ -521,3 +521,5 @@ The story ends with the process in [`register/v3/feature.yaml`](../architecture/
 **Still open today**, as `npm run -s context -- student/student/register` lists: `dual-write`, `async-no-failure-path`, and the missing descriptions of the three publish steps.
 
 A draft, `register@v4` with `publish-outbox`, is meant to close them: [Outbox for Register student](review/2026-12-28-register-outbox-design.md).
+
+Real agents later designed the same feature without knowing this one: [Trial](review/2026-12-28-agent-design-trial.md).
