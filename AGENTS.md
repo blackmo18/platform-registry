@@ -73,6 +73,15 @@ A page shows the draft, else the saved file, else the automatic layout. `applyPi
 
 Before changing code behind a feature, writing its tests, or reviewing a change to it, run `npm run context -- <platform>/<service>/<feature>` and read the whole brief. Treat **What to check** as prompts for acceptance criteria and tests, not as a finished list, and raise every item under **Gaps to resolve in review** with the person instead of guessing. The brief is built from `src/core/context.ts`; see `docs/using-as-context.md`.
 
+## Short design requests
+
+For a request such as "add a step", "group these", "create a service", "convert to a function" or "connect X to Y", follow `docs/write-design.md`: its rules on every request, then the recipe.
+
+- Write only what was asked, plus what `check` needs for it. Reviewing the design is the architect's part: name a problem in one line, and still write what was asked unless a rule forbids it.
+- Never connect a service to another platform's database, though `check` allows it. Call the owning service.
+- After an id changes or moves, correct every branch, call and `code-map/` line that names it.
+- `check` does not notice a `TODO` or an example value left by `npm run new`: replace it or name it in your answer.
+
 ## From conversation, Mermaid or Markdown to YAML
 
 When someone describes, sketches or pastes a system or process, follow `docs/from-conversation.md`. For something not built yet, go on with `docs/design-first.md`.
