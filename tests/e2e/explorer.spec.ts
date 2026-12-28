@@ -914,14 +914,14 @@ test("the theme follows the system until one is chosen, and the choice survives 
   expect(errors).toEqual([]);
 });
 
-for (const [scheme, tint, green] of [["light", "rgb(220, 252, 231)", "rgb(21, 128, 61)"], ["dark", "rgb(18, 48, 29)", "rgb(34, 197, 94)"]] as const)
-  test(`breadcrumbs are highlighted on hover and while pressed (${scheme})`, async ({ page }) => {
+for (const [scheme, green] of [["light", "rgb(21, 128, 61)"], ["dark", "rgb(34, 197, 94)"]] as const)
+  test(`breadcrumbs turn green on hover, text only, and fill while pressed (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(FEATURE);
     for (const link of await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").all()) {
       await link.hover();
-      await expect(link).toHaveCSS("background-color", tint);
       await expect(link).toHaveCSS("color", green);
+      await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     }
     await page.mouse.down();
     await expect(page.locator(".crumbs a[aria-current]")).toHaveCSS("background-color", green);

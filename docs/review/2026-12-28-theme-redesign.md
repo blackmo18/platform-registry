@@ -25,7 +25,7 @@ The canvas holds no theme JSON, only the drawn boards, so the values below were 
 |---|---|---|---|
 | `--mute` | `#4b5563` | `#a3a3a3` | The chevron grey is too faint for small text. |
 | `--line` | `#e5e7eb` | `#2e2e2e` | Light is the top bar's border. In dark the dot colour hardly shows as a border on `#161616`. |
-| `--accs` | `#dcfce7` | `#12301d` | A tint of the green, for hover and the picked search result. |
+| `--accs` | `#dcfce7` | `#12301d` | A tint of the green, for the picked search result and an active platform filter. |
 | `--hover` | `#f3f4f6` | `#262626` | Canvas and panels are now both white, so a hover needs its own colour. |
 | `--c-cache`, `--c-transform` | `#db2777` | `#f472b6` | Both were green and would look like features and selection, which now use the green accent. They never share a legend. |
 
@@ -33,7 +33,7 @@ The other kind colours (service, database, queue, …) keep their values: they c
 
 ## Behaviour
 
-- **Breadcrumbs.** Plain links with chevrons; the current page is underlined in green. Hover and keyboard focus give a green tint and green text; pressing fills the link with solid green.
+- **Breadcrumbs.** Plain links with chevrons; the current page is underlined in green. Hover and keyboard focus turn only the text green (the owner preferred this to a tinted background); pressing fills the link with solid green.
 - **Theme button.** Both boards have one in the top bar. With no choice made, the page follows the system. A click is kept in localStorage (`platform-registry-theme`) and applied by a script in `<head>`, so a reload does not flash the other theme.
 - **API reference.** Swagger UI only draws for light backgrounds, so it stays light in both.
 

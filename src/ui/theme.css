@@ -21,7 +21,7 @@ code,.mono{font-family:var(--f-mono),ui-monospace,monospace;font-size:13.5px;ove
 .crumbs{display:flex;flex-wrap:wrap;gap:2px;align-items:center;font-size:14px;line-height:20px}
 .crumbs a{color:var(--ink);font-weight:500;text-decoration:none;padding:6px 8px;border-radius:6px;transition:background-color .15s,color .15s}
 .crumbs a[aria-current]{font-weight:600;font-size:15px;text-decoration:underline;text-decoration-color:var(--under);text-decoration-thickness:2px;text-underline-offset:6px}
-.crumbs a:hover,.crumbs a:focus-visible{background:var(--accs);color:var(--acc)}
+.crumbs a:hover,.crumbs a:focus-visible{color:var(--acc)}
 .crumbs a:active{background:var(--acc);color:var(--on-acc);text-decoration-color:currentColor}
 .crumbs .sep{display:flex;color:var(--sep);margin-right:2px}
 .crumbs .sep .ui-i{width:14px;height:14px;stroke-width:1.6}
