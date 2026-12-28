@@ -899,3 +899,31 @@ test("a service page opens a platform to the service and features it calls, and 
   await expect(selected(page)).toHaveAttribute("data-node-id", "dep:school/schools");
   expect(errors).toEqual([]);
 });
+
+test("the theme follows the system until one is chosen, and the choice survives a reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(FEATURE);
+  expect(await canvas()).toBe("rgb(15, 15, 15)");
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  expect(await canvas()).toBe("rgb(255, 255, 255)");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+  expect(await canvas()).toBe("rgb(255, 255, 255)");
+  expect(errors).toEqual([]);
+});
+
+for (const [scheme, tint, green] of [["light", "rgb(220, 252, 231)", "rgb(21, 128, 61)"], ["dark", "rgb(18, 48, 29)", "rgb(34, 197, 94)"]] as const)
+  test(`breadcrumbs are highlighted on hover and while pressed (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(FEATURE);
+    for (const link of await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").all()) {
+      await link.hover();
+      await expect(link).toHaveCSS("background-color", tint);
+      await expect(link).toHaveCSS("color", green);
+    }
+    await page.mouse.down();
+    await expect(page.locator(".crumbs a[aria-current]")).toHaveCSS("background-color", green);
+    await page.mouse.up();
+  });
