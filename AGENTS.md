@@ -42,7 +42,7 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature page: calls to other services
 
-The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show everything the current service calls there; what this page does not call is faded. A link to a card behind a folded one opens the way to it. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
+The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show only what this page calls: never a service or feature it does not call, faded or not. A link to a card behind a folded one opens the way to it. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
 
 ## Feature entries: one module per protocol
 
@@ -64,6 +64,8 @@ A page's box positions have two layers, and neither ever changes `architecture/`
 
 - **Draft, in the browser.** Each drop (`onNodeDragStop`) pins every box on the page and keeps it in localStorage under `platform-registry-layout:<page key>` (`src/ui/state/layouts.ts`). Nothing is written during a drag; writes are debounced and idle. A box dropped on a sibling pushes it: both give way, inside their lane, before the page is pinned (`pushApart` in `src/core/layout/collide.ts`); boxes the drop does not reach stay put. Re-arrange makes a draft of the automatic layout (`auto`).
 - **Saved file.** Save in the layout panel (`npm run dev` only) calls the `saveLayout` action, which writes `layouts/<page key>.json` (`src/server/layouts.ts`, `LAYOUTS_DIR` overrides the folder). The file is committed, so the team shares it. `RouteView` reads it with `readLayout` (cache tag `layouts`, apart from the page's own cache) and passes it to `Explorer`.
+
+Both layers also keep `folds`: the cards opened or folded with their round button, only where that differs from how the page starts (`src/core/layout/folds.ts`). Opening or folding starts a draft like a drop does; a card opened only by a link is not kept until something else is. Re-arrange keeps the folds.
 
 A page shows the draft, else the saved file, else the automatic layout. `applyPins` (`src/core/layout/pins.ts`) applies pins by node id: a pin whose node is gone or whose parent changed is dropped, unpinned boxes keep their automatic place (one that would overlap a sibling, at the top level or in the same lane, moves below it), a lane grows to hold its boxes and pushes its siblings below or to its right by as much, and `seen` (every id the page had, all branches open) tells new boxes from folded ones. Keep `applyPins` pure and linear, and keep drag handling free of storage and state writes.
 

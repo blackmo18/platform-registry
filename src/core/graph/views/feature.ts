@@ -438,7 +438,7 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
   }
   // What lights a card lights the cards in front of it; those light everything this page calls through them.
   const above = chainAbove(targets);
-  for (const t of targets) if (!focus[t.id]) focus[t.id] = t.data.faint ? [t.id] : [...spine, t.id];
+  for (const t of targets) if (!focus[t.id]) focus[t.id] = [...spine, t.id];
   for (const [id, up] of above) if (users.has(id)) for (const u of up) focus[u].push(...focus[id]);
   for (const [k, ids] of Object.entries(focus)) focus[k] = [...new Set(ids.flatMap((id) => [id, ...(above.get(id) ?? [])]))];
   const folded = [...new Set(targets.flatMap((t) => t.parent ?? []))];

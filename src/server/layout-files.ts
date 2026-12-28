@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Folds } from "@/core/layout/folds";
 import { LayoutSchema, type Pins } from "@/core/layout/pins";
 
 /** Plain file helpers behind `layouts.ts`, without the Next cache, so they can be tested with a temp folder. */
@@ -17,8 +18,8 @@ export function layoutPath(dir: string, key: string) {
   return file;
 }
 
-/** The pins (and seen ids) in a page's file; null when the file is missing or invalid (invalid ones are reported). */
-export async function readLayoutFile(dir: string, key: string): Promise<{ pins: Pins; seen?: string[] } | null> {
+/** The pins (and folds, and seen ids) in a page's file; null when the file is missing or invalid (invalid ones are reported). */
+export async function readLayoutFile(dir: string, key: string): Promise<{ pins: Pins; folds?: Folds; seen?: string[] } | null> {
   let file: string;
   try {
     file = layoutPath(dir, key);
@@ -34,7 +35,7 @@ export async function readLayoutFile(dir: string, key: string): Promise<{ pins: 
   try {
     const layout = LayoutSchema.parse(JSON.parse(text));
     if (layout.page !== key) throw new Error(`file is for page "${layout.page}"`);
-    return { pins: layout.pins, ...(layout.seen ? { seen: layout.seen } : {}) };
+    return { pins: layout.pins, ...(layout.folds ? { folds: layout.folds } : {}), ...(layout.seen ? { seen: layout.seen } : {}) };
   } catch (error) {
     console.warn(`Ignoring invalid layout ${file}:`, error instanceof Error ? error.message : error);
     return null;
@@ -42,13 +43,14 @@ export async function readLayoutFile(dir: string, key: string): Promise<{ pins: 
 }
 
 /** Writes pretty JSON with sorted keys, so a re-save of the same layout is a clean diff; null deletes the file. */
-export async function writeLayoutFile(dir: string, key: string, pins: Pins | null, seen?: string[]) {
+export async function writeLayoutFile(dir: string, key: string, pins: Pins | null, seen?: string[], folds?: Folds) {
   const file = layoutPath(dir, key);
   if (!pins) return rm(file, { force: true });
   const sorted = Object.fromEntries(Object.keys(pins).sort().map((id) => {
     const { x, y, w, h, parent } = pins[id];
     return [id, Object.fromEntries(Object.entries({ x, y, w, h, parent }).filter(([, v]) => v !== undefined))];
   }));
+  const open = folds && Object.keys(folds).length ? { folds: Object.fromEntries(Object.entries(folds).sort(([a], [b]) => (a < b ? -1 : 1))) } : {};
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify({ version: 1, page: key, pins: sorted, ...(seen ? { seen: [...new Set(seen)].sort() } : {}) }, null, 2)}\n`);
+  await writeFile(file, `${JSON.stringify({ version: 1, page: key, pins: sorted, ...open, ...(seen ? { seen: [...new Set(seen)].sort() } : {}) }, null, 2)}\n`);
 }

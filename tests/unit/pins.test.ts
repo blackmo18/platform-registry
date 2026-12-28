@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Graph, GraphNode } from "@/core/graph/types";
-import { applyPins, fingerprintOfPins, LayoutSchema, PinsSchema } from "@/core/layout/pins";
+import { applyPins, fingerprintOfLayout, LayoutSchema, PinsSchema } from "@/core/layout/pins";
 import { BOX, LANE_PADDING, rectOf } from "@/core/layout/sizes";
 import { layoutGraph } from "@/core/layout";
 import { pageView, type Route } from "@/core/page";
@@ -185,7 +185,7 @@ describe("pins schema and fingerprint", () => {
   });
 
   it("fingerprints ignore key order", () => {
-    expect(fingerprintOfPins({ a: { x: 1, y: 2 }, b: { x: 3, y: 4 } })).toBe(fingerprintOfPins({ b: { y: 4, x: 3 }, a: { y: 2, x: 1 } }));
-    expect(fingerprintOfPins({ a: { x: 1, y: 2 } })).not.toBe(fingerprintOfPins({ a: { x: 1, y: 3 } }));
+    expect(fingerprintOfLayout({ a: { x: 1, y: 2 }, b: { x: 3, y: 4 } })).toBe(fingerprintOfLayout({ b: { y: 4, x: 3 }, a: { y: 2, x: 1 } }));
+    expect(fingerprintOfLayout({ a: { x: 1, y: 2 } })).not.toBe(fingerprintOfLayout({ a: { x: 1, y: 3 } }));
   });
 });

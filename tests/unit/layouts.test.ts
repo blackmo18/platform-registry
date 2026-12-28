@@ -47,6 +47,12 @@ describe("layout files", () => {
     await writeLayoutFile(dir, "home", { a: { x: 1, y: 2 } });
     expect(await readLayoutFile(dir, "home")).toEqual({ pins: { a: { x: 1, y: 2 } } });
   });
+  it("round-trips what is opened and folded, and leaves it out when nothing is", async () => {
+    await writeLayoutFile(dir, "home", {}, ["a", "b"], { b: true, a: false });
+    expect(await readLayoutFile(dir, "home")).toEqual({ pins: {}, folds: { a: false, b: true }, seen: ["a", "b"] });
+    await writeLayoutFile(dir, "home", {}, [], {});
+    expect(await readFile(path.join(dir, "home.json"), "utf8")).not.toContain("folds");
+  });
   it("returns null for an invalid file, or one made for another page", async () => {
     await writeLayoutFile(dir, "home", { a: { x: 0, y: 0 } });
     const { writeFile } = await import("node:fs/promises");

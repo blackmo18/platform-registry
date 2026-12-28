@@ -251,3 +251,30 @@ test("a box dropped on another pushes it clear, and both are kept there", async 
   expect(Math.abs(again.x - at.x)).toBeLessThan(2);
   expect(Math.abs(again.y - at.y)).toBeLessThan(2);
 });
+
+test("what is opened and folded stays after a reload, and Re-arrange keeps it", async ({ page }) => {
+  await page.goto("/platform/fees/service/payments/feature/create-payment");
+  const fold = (id: string) => node(page, id).locator(".cnt").click();
+  await settled(page, "uses:student");
+  await fold("uses:student");
+  await expect(node(page, "uses:student/student")).toBeVisible();
+  await fold("api");
+  await expect(node(page, "api:endpoint")).toHaveCount(0);
+  await expect(state(page)).toHaveAttribute("data-state", "draft");
+  await expect(page.getByTestId("layout-save")).toBeVisible();
+  await expect.poll(() => stored(page, "fees/payments/create-payment")).toContain('"api":false');
+  const check = async () => {
+    await expect(node(page, "uses:student/student")).toBeVisible();
+    await expect(node(page, "api:endpoint")).toHaveCount(0);
+  };
+  await page.reload();
+  await check();
+  await page.getByTestId("layout-rearrange").click();
+  await check();
+  // Back at how the page starts, there is nothing to keep.
+  await settled(page, "uses:student");
+  await fold("api");
+  await fold("uses:student");
+  await expect(state(page)).toHaveAttribute("data-state", "auto");
+  await expect.poll(() => stored(page, "fees/payments/create-payment")).toBeNull();
+});

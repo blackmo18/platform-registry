@@ -290,8 +290,7 @@ function placeColumn(list: Pending[], x: number, nodes: GraphNode[], edges: Grap
     nodes.push(at(id, c.kids.length ? { ...data, count: c.kids.length, open: !closed.has(id) } : data, cx, top + (heightOfChain(c) - SIZE.useH) / 2));
     let y = top;
     for (const k of shown(c)) {
-      const faint = !!k.target.data.faint;
-      edges.push(edge(id, k.target.id, { variant: k.target.data.variant, animated: !faint, arrow: !faint }));
+      edges.push(edge(id, k.target.id, { variant: k.target.data.variant, animated: true, arrow: true }));
       draw(k, cx + SIZE.call + GAP, y);
       y += heightOfChain(k) + SIZE.gap;
     }

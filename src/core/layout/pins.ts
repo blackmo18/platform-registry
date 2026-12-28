@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Graph, GraphNode } from "../graph/types";
 import { fnv1a, stableStringify } from "../model/fingerprint";
 import { CONTROLS_ROOM } from "./dagre";
+import type { Folds } from "./folds";
 import { LANE_PADDING, rectOf } from "./sizes";
 
 /**
@@ -27,12 +28,14 @@ const num = z.number().finite();
 export const PinSchema = z.strictObject({ x: num, y: num, w: num.positive().optional(), h: num.positive().optional(), parent: z.string().min(1).optional() });
 export const PinsSchema = z.record(z.string().min(1), PinSchema).refine((p) => Object.keys(p).length <= MAX_PINS, `at most ${MAX_PINS} pins`);
 export const SeenSchema = z.array(z.string().min(1)).max(MAX_PINS);
+/** Cards folded or opened by hand (see `folds.ts`). */
+export const FoldsSchema = z.record(z.string().min(1), z.boolean()).refine((f) => Object.keys(f).length <= MAX_PINS, `at most ${MAX_PINS} folds`);
 /** The file `layouts/<page>.json`. `seen` is every node id the page had when the layout was made. */
-export const LayoutSchema = z.strictObject({ version: z.literal(1), page: z.string().min(1), pins: PinsSchema, seen: SeenSchema.optional() });
+export const LayoutSchema = z.strictObject({ version: z.literal(1), page: z.string().min(1), pins: PinsSchema, folds: FoldsSchema.optional(), seen: SeenSchema.optional() });
 export type Layout = z.infer<typeof LayoutSchema>;
 
-/** Changes when any pin changes, whatever the key order. Tells a draft whether the saved layout moved under it. */
-export const fingerprintOfPins = (pins: Pins) => fnv1a(stableStringify(pins));
+/** Changes when any pin or fold changes, whatever the key order. Tells a draft whether the saved layout moved under it. */
+export const fingerprintOfLayout = (pins: Pins, folds?: Folds) => fnv1a(stableStringify(folds && Object.keys(folds).length ? { pins, folds } : pins));
 
 /** Space kept between a nudged box and the pinned box it was moved clear of. */
 const GAP = 40;
