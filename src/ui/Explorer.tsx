@@ -1,9 +1,11 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { saveLayout } from "@/app/actions";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { homeFilterView, saveLayout } from "@/app/actions";
 import type { GraphNode } from "@/core/graph/types";
 import { openChain, wayTo } from "@/core/layout/chain";
 import { closedWith, foldsOf, type Folds } from "@/core/layout/folds";
+import { homeUrl, type HomeFilter } from "@/core/home-filter";
 import { applyPins, fingerprintOfLayout, type Pins } from "@/core/layout/pins";
 import { layoutFeatureTree } from "@/core/layout/tree";
 import type { PageView } from "@/core/page";
@@ -31,8 +33,9 @@ export interface SavedLayout {
   fingerprint: string;
 }
 
-export function Explorer({ page, layout, shell }: { page: PageView; layout: SavedLayout | null; shell: Shell }) {
+export function Explorer({ page: served, layout: servedLayout, shell }: { page: PageView; layout: SavedLayout | null; shell: Shell }) {
   const hash = useHash();
+  const router = useRouter();
   const [hover, setHover] = useState<string | null>(null);
   const [resetNonce, setResetNonce] = useState(0);
   const sideOpen = useUi((s) => s.sideOpen);
@@ -40,14 +43,26 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   const setDock = useUi((s) => s.setDock);
   const showLabels = useUi((s) => s.showLabels);
   const setShowLabels = useUi((s) => s.setShowLabels);
+  const locked = useUi((s) => s.locked);
+  const setLocked = useUi((s) => s.setLocked);
   const narrow = useNarrow();
 
   useEffect(() => void useUi.persist.rehydrate(), []);
 
+  // The page on screen: the one the server rendered, or one a platform filter swapped in (`showFilter`), so the diagram
+  // stays mounted instead of being drawn again. A server render that brings another page replaces it.
+  const [page, setPage] = useState(served);
+  const [fromServer, setFromServer] = useState(served);
   // Layouts: the saved file (kept here after a save, so no re-render is needed) and this browser's draft.
   // The draft is unknown until the first client render, so the canvas waits for it and then draws pinned in one go.
-  const [saved, setSaved] = useState(layout);
+  const [saved, setSaved] = useState(servedLayout);
   const [draft, setDraft] = useState<Draft | null | undefined>(undefined);
+  if (fromServer !== served) {
+    setFromServer(served);
+    setPage(served);
+    setSaved(servedLayout);
+    setDraft(readDraft(served.key));
+  }
   const [draftFailed, setDraftFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -57,6 +72,10 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
   useEffect(() => {
     latest.current = draft;
   }, [draft]);
+  const onScreen = useRef(page.key);
+  useEffect(() => {
+    onScreen.current = page.key;
+  }, [page.key]);
   useEffect(() => {
     const key = page.key;
     const leave = () => flushDraftWrite(key);
@@ -135,6 +154,8 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
     const r = await saveLayout(page.key, pins, sent.seen, sent.folds).catch(() => ({ ok: false as const, reason: "Could not reach the server" }));
     setSaving(false);
     if (!r.ok) return setSaveError(r.reason);
+    // The view was changed by a platform filter while saving: the file is now this page's saved layout, so its draft is done.
+    if (onScreen.current !== page.key) return void scheduleDraftWrite(page.key, null, setDraftFailed);
     setSaved(pins ? { pins, folds: sent.folds, seen: sent.seen, fingerprint: r.fingerprint ?? fingerprintOfLayout(pins, sent.folds) } : null);
     // Only clear the draft if nothing was dragged while the save ran.
     setDraft((d) => (d === sent ? null : d));
@@ -176,14 +197,38 @@ export function Explorer({ page, layout, shell }: { page: PageView; layout: Save
     setHash(n.id);
   };
 
+  /**
+   * A platform filter change: the landing page for it is read without a navigation and swapped in, so nothing is drawn
+   * again from nothing. The choice still goes in the URL (Back undoes it). Only the latest choice is shown if several come quickly.
+   */
+  const [busy, startFilter] = useTransition();
+  const askedFilter = useRef(0);
+  const showFilter = (next: HomeFilter | null) => {
+    const url = homeUrl(next);
+    const id = ++askedFilter.current;
+    startFilter(async () => {
+      const view = await homeFilterView(next).catch(() => null);
+      if (id !== askedFilter.current) return;
+      // Could not be read here: the page is loaded the ordinary way.
+      if (!view) return void router.push(url);
+      window.history.pushState(null, "", url);
+      setHash(null);
+      setHover(null);
+      setLinked(new Set());
+      setPage(view.page);
+      setSaved(view.layout);
+      setDraft(readDraft(view.page.key));
+    });
+  };
+
   const dockOpen = dockPref ?? !narrow;
   return (
     <div className="app">
-      <TopBar crumbs={page.crumbs} filter={page.filter} shell={shell} />
+      <TopBar crumbs={page.crumbs} filter={page.filter} onFilter={showFilter} busy={busy} shell={shell} />
       <div className={cx("main", !sideOpen && "sc")}>
         <div className="canvas" data-view={page.view}>
           <Legend variants={page.legend} />
-          {draft !== undefined && <Canvas graph={graph} onMoved={onMoved} showLabels={showLabels} resetNonce={resetNonce} onNode={onNode} onPane={() => setHash(null)} fitPadding={dockOpen && !narrow ? FIT_WITH_DOCK : FIT} />}
+          {draft !== undefined && <Canvas graph={graph} scene={page.key} onMoved={onMoved} showLabels={showLabels} locked={locked} onLock={() => setLocked(!locked)} resetNonce={resetNonce} onNode={onNode} onPane={() => setHash(null)} fitPadding={dockOpen && !narrow ? FIT_WITH_DOCK : FIT} />}
           <p className="canvas-hint">{page.hint}</p>
           <DetailsDock
             info={info}

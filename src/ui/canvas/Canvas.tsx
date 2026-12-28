@@ -1,5 +1,5 @@
 "use client";
-import { Background, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
+import { Background, ControlButton, Controls, getViewportForBounds, ReactFlow, useNodesState, type FitViewOptions, type Node, type ReactFlowInstance } from "@xyflow/react";
 
 type Padding = NonNullable<FitViewOptions["padding"]>;
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -16,6 +16,8 @@ import { useHighlight } from "../state/highlight";
 
 interface Props {
   graph: Graph;
+  /** Which page the graph is of. A new one is fitted to the view; the same page with a new graph (a fold) is not. */
+  scene: string;
   /** Bumped by Re-arrange: boxes glide back to their laid-out places. */
   resetNonce: number;
   /** `fold` is set when the click was on a branch's fold button rather than on its body. */
@@ -25,6 +27,9 @@ interface Props {
   fitPadding: Padding;
   /** Routed graphs only: show every line label. Off, a label shows when its line is lit. */
   showLabels: boolean;
+  /** Locked: boxes cannot be dragged, and the diagram is not panned by dragging the background (middle button still pans). */
+  locked: boolean;
+  onLock: () => void;
   /** Called once when a drag ends, with where every box is now (not while it is being dragged). */
   onMoved?: (pins: Pins) => void;
 }
@@ -147,7 +152,7 @@ function labelSpots(g: Graph, nodes: FlowNode[], shows: (edge: string) => boolea
  * The diagram. Nodes are React Flow state so they can be dragged; when the graph changes (a branch
  * folds) or Re-arrange is pressed, existing boxes glide to their new places and only new ones fade in.
  */
-export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabels, onMoved }: Props) {
+export function Canvas({ graph, scene, resetNonce, onNode, onPane, fitPadding, showLabels, locked, onLock, onMoved }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes.map((n) => toNode(n)));
   const lit = useHighlight((s) => s.lit);
   // Worked out while drawing, from where the boxes are: nothing is stored, also during a drag.
@@ -156,7 +161,7 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
   const labelAt = useMemo(() => (graph.routed && (showLabels || only) ? labelSpots(graph, nodes, (id) => showLabels || !!only?.has(id)) : null), [graph, nodes, showLabels, only]);
   const edges = toEdges(graph, showLabels, lit, labelAt);
   const rf = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
-  const shown = useRef({ graph, resetNonce });
+  const shown = useRef({ graph, resetNonce, scene });
   const wrapper = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState(false);
   const began = useRef<Point | null>(null);
@@ -177,8 +182,10 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
 
   useEffect(() => {
     const before = shown.current;
-    if (before.graph === graph && before.resetNonce === resetNonce) return;
-    shown.current = { graph, resetNonce };
+    if (before.graph === graph && before.resetNonce === resetNonce && before.scene === scene) return;
+    shown.current = { graph, resetNonce, scene };
+    // Another page (a platform filter swapped it in): it is fitted to the view, and nothing is revealed.
+    const moved = before.scene !== scene;
     // A graph that only confirms where the boxes were dropped (a saved or kept layout) changes nothing on screen.
     const same = samePlaces(rf.current?.getNodes() ?? [], graph);
     if (!same) {
@@ -194,21 +201,21 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
     const wasFolded = new Set(before.graph.nodes.filter((n) => n.data.open === false && !n.data.branch).map((n) => n.id));
     const toggled = graph.nodes.filter((n) => n.data.open && wasFolded.has(n.id));
     const opened = [...toggled, ...graph.nodes.filter((n) => !n.parentId && !had.has(n.id))];
-    if (rf.current && wrapper.current && toggled.length && opened.length > toggled.length) reveal(rf.current, wrapper.current, opened, graph.nodes, fitPadding);
+    if (!moved && rf.current && wrapper.current && toggled.length && opened.length > toggled.length) reveal(rf.current, wrapper.current, opened, graph.nodes, fitPadding);
     // Fit once React Flow holds the new positions: fitting now would frame the boxes where they were dragged to.
-    const frame = before.resetNonce !== resetNonce ? requestAnimationFrame(() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 400)) : 0;
+    const frame = moved || before.resetNonce !== resetNonce ? requestAnimationFrame(() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 400)) : 0;
     const t = same ? 0 : setTimeout(() => setMoving(false), 420);
     return () => {
       clearTimeout(t);
       cancelAnimationFrame(frame);
     };
-  }, [graph, resetNonce, setNodes, fitPadding]);
+  }, [graph, scene, resetNonce, setNodes, fitPadding]);
 
   return (
     <>
       <EdgeMarkers />
       <ReactFlow
-        className={moving ? "moving" : undefined}
+        className={`${moving ? "moving " : ""}${locked ? "locked" : ""}`.trim() || undefined}
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChange}
@@ -220,6 +227,8 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
         minZoom={MIN_ZOOM}
         maxZoom={1.6}
         nodesConnectable={false}
+        nodesDraggable={!locked}
+        panOnDrag={locked ? [1] : true}
         zIndexMode="manual"
         onInit={(i) => {
           rf.current = i;
@@ -237,7 +246,13 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
         proOptions={{ hideAttribution: false }}
       >
         <Background gap={22} size={1.4} color="var(--dot)" />
-        <Controls showInteractive={false} onFitView={() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 200)} fitViewOptions={{ padding: fitPadding, maxZoom: 1 }} />
+        <Controls showInteractive={false} onFitView={() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 200)} fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}>
+          <ControlButton className={locked ? "lk on" : "lk"} onClick={onLock} aria-pressed={locked} title={locked ? "Unlock the diagram: boxes can be moved again" : "Lock the diagram: stops boxes and the diagram moving by accident"}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d={locked ? "M4.5 7V5a3.5 3.5 0 0 1 7 0v2 M3.5 7h9v7h-9z" : "M4.5 7V5a3.5 3.5 0 0 1 6.9-.9 M3.5 7h9v7h-9z"} />
+            </svg>
+          </ControlButton>
+        </Controls>
       </ReactFlow>
     </>
   );

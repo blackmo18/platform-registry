@@ -1,5 +1,5 @@
 import { addr, candidates, ID_PATTERN, listedIn, REGISTRY_FILE, VERSIONED_KINDS, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
-import { BROKER_LABEL, brokerOf } from "../brokers";
+import { BROKER_LABEL, brokerOf, subscribesTo } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, entryFn, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
@@ -382,7 +382,7 @@ export function link(files: ParsedFile[]): Model {
       if (!res.to) return;
       r.events.push(res.to);
       const ev = entities[res.to] as EventEntity;
-      if (r.broker && ev.broker && r.broker !== ev.broker)
+      if (r.broker && ev.broker && r.broker !== ev.broker && !(r.type === "queue" && subscribesTo(r.broker, ev.broker)))
         report({ ...at, severity: "warning", message: `${r.name} runs on ${BROKER_LABEL[r.broker]}, but channel "${ev.id}" is bound to ${BROKER_LABEL[ev.broker]} in ${ev.source.file}.`, hint: "Make the resource's broker and the channel's binding agree." });
     });
   }

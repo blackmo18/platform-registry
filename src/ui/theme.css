@@ -69,10 +69,10 @@ button.fc{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .db .opt{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer}
 .btn.rearr{min-height:32px;flex:none;font-size:13px;padding:0 11px}
 .dp{width:100%;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgb(0 0 0 / .28)}
-.dh{display:grid;grid-template-columns:auto minmax(0,1fr) 22px;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 12px 8px 14px;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer;border-radius:12px}
-.dh .tag{margin:0}
-.dh strong{font-family:var(--f-display),sans-serif;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dh svg{width:20px;height:20px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.dh{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 12px 8px 14px;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer;border-radius:12px}
+.dh .tag{margin:0;flex:none}
+.dh strong{flex:1;min-width:0;font-family:var(--f-display),sans-serif;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dh svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
 .dh:hover svg,.dh:focus-visible svg{stroke:var(--acc)}
 .dp.open .dh svg{transform:rotate(180deg)}
 .dp.open .dh{border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
@@ -147,6 +147,9 @@ th{color:var(--mute);font-weight:600}
 .react-flow__controls{box-shadow:none;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .react-flow__controls-button{background:var(--panel);border-bottom:1px solid var(--line);width:32px;height:32px}
 .react-flow__controls-button svg{fill:var(--ink)}
+.react-flow__controls-button.lk svg{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.react-flow__controls-button.lk.on{background:var(--acc)}
+.react-flow__controls-button.lk.on svg{stroke:#fff}
 .react-flow__attribution{background:transparent}
 .react-flow__attribution a{color:var(--mute)}
 .legend{position:absolute;left:12px;top:12px;z-index:5;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:6px 10px;border-radius:8px;max-width:calc(100% - 350px)}

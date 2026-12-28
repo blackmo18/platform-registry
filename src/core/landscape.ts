@@ -74,12 +74,13 @@ export function serviceView(m: Model, address: Address): ServiceView {
     if (!events.has(ev)) events.set(ev, { from: new Set(), to: new Set() });
     events.get(ev)![side].add(who);
   };
-  for (const x of steps) {
-    // A message on a topic or queue is the event that travels on it.
-    const t = m.entities[x.c.to ?? ""];
-    if (t?.kind === "event") note(t.address, "from", at(x));
-    else if (t?.kind === "resource" && x.f.emits.some((e) => e.to === t.address && e.effect === "publish")) for (const ev of (t as Resource).events) note(ev, "from", at(x));
-  }
+  for (const f of new Set(steps.map((x) => x.f)))
+    for (const e of f.emits.filter((e) => e.effect === "publish")) {
+      // A message on a topic or queue is the event that travels on it.
+      const t = m.entities[e.to];
+      const evs = t?.kind === "event" ? [t.address] : t?.kind === "resource" ? (t as Resource).events : [];
+      for (const ev of evs) for (const c of e.calls) note(ev, "from", `${f.address}#${c.step}`);
+    }
   for (const f of all(m, "feature") as Feature[]) if (f.entry.event && f.status !== "archived") note(f.entry.event, "to", f.address);
   const mine = [...events].filter(([ev, x]) => service(m, ev) === address || [...x.from, ...x.to].some((w) => w.startsWith(`${address}/`)));
   return {

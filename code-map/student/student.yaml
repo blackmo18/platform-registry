@@ -23,3 +23,21 @@ student/student/register@v3#add-school-details: src/register/additional.ts#getAd
 student/student/fn/get-additional-data: src/register/additional.ts#getAdditionalData
 student/student/fn/build-student-record: src/register/additional.ts#buildStudentRecord
 student/student/lib/student-rules@v1/check-age: src/rules/check-age.ts#checkAge
+student/student/register@v4: src/register/v4/handler.ts#registerStudent
+student/student/register@v4#validate-input: src/register/validate.ts#validateInput
+student/student/register@v4#check-duplicate: [ src/register/duplicate.ts#checkDuplicate, src/register/duplicate.ts#withRegistrationLock ]
+student/student/register@v4#reject-duplicate: src/register/duplicate.ts#rejectDuplicate
+student/student/register@v4#get-additional-data: src/register/additional.ts#getAdditionalData
+student/student/register@v4#resolve-school: src/register/additional.ts#resolveSchool
+student/student/register@v4#build-record: src/register/additional.ts#buildRecord
+student/student/register@v4#save-student: src/register/v4/save.ts#saveStudentAndEvents
+student/student/register@v4#respond: src/register/save.ts#respondCreated
+student/student/register@v4#add-school-details: src/register/additional.ts#getAdditionalData
+student/student/publish-outbox@v0: src/outbox/handler.ts#publishOutbox
+student/student/publish-outbox@v0#claim-rows: [ src/outbox/handler.ts#claimRows, src/outbox/repository.ts#OutboxRepository.claim ]
+student/student/publish-outbox@v0#send-rows: src/outbox/send.ts#sendRows
+student/student/publish-outbox@v0#send-by-channel: src/outbox/send.ts#sendRows
+student/student/publish-outbox@v0#send-student-registered: src/outbox/send.ts#sendStudentRegistered
+student/student/publish-outbox@v0#send-student-changed: src/outbox/send.ts#sendStudentChanged
+student/student/publish-outbox@v0#send-registration-notice: src/outbox/send.ts#sendRegistrationNotice
+student/student/publish-outbox@v0#record-results: src/outbox/record.ts#recordResults

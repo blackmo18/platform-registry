@@ -56,7 +56,8 @@ Start with one feature that people often debug, not the whole service.
 | A step is one function | that function, not the handler that calls it |
 | A step is spread over a few functions | each of them, up to three: `set <step> <a> <b>` |
 | One function does several steps | the group, if they are in one; otherwise the same function on each step |
-| The handler or entry point | the feature itself: `set student/student/find <path#symbol>` |
+| The handler or entry point | the feature itself: `set student/student/find <path#symbol>`. With an `entry.fn`, that function (in MVC, the service method, not the controller's) |
+| A step of a service function | `set student/student/fn/<id>#<step> <path#symbol>` |
 | SQL, a template, a config file | the file, without `#` |
 | A shared library function | the function's address: `lib/shared/validate-uuid`. Its library needs a `repo:` |
 | A plain reply, or a step a framework does | nothing: `where` falls back to the group or feature |

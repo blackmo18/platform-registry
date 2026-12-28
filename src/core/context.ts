@@ -55,7 +55,7 @@ const FAILURE_WORDS = /\b[45]\d\d\b|\btimeout\b|\bfail|\berror\b|\bretr|\bdown\b
  */
 const PLACEHOLDERS = /^(?:What this \w+ does\.|Checks the request\.|Returns the (?:result|reply)\.|Acts on what was received\.|Checks the request really comes from the sender\.)$|\bTODO\b/;
 /** A rule that says what becomes of a write when a later step fails. */
-const UNDO_WORDS = /\breleas(?:e[sd]?|ing)\b|\bund(?:o|oes|one)\b|\broll(?:s|ed)? back\b|\brevert(?:s|ed)?\b|\bcompensat|\bexpires?\b|\bmeant to stay\b/i;
+const UNDO_WORDS = /\breleas(?:e[sd]?|ing)\b|\bund(?:o|oes|one)\b|\broll(?:s|ed)? back\b|\brevert(?:s|ed)?\b|\bcompensat|\bexpires?\b|\bmeant to stay\b|\bnothing (?:is |was )?(?:saved|stored|changed|updated|deleted)\b/i;
 const ATOMIC_WORDS = /\boutbox\b|\bsame transaction\b|\btransactional(?:ly)? publish|\bCDC\b|\bdebezium\b/i;
 
 const payload = (p: Payload) => (p.names?.length ? `[${p.names.join(", ")}]` : p.text);
@@ -109,11 +109,17 @@ export function featureBrief(m: Model, address: Address): Brief {
     ...codeOf(st.code),
     number: st.number, id: st.id, group: st.group, label: st.label, does: st.does, in: payload(st.in), out: payload(st.out), rules: st.rules,
     next: st.next === "end" ? ["end"] : (st.next ?? []).map((n) => (n.when ? `${n.to} when ${n.when}` : n.otherwise ? `${n.to} otherwise` : n.to)),
-    calls: st.calls.map((c) => {
+    calls: st.calls.flatMap((c) => {
       const target = c.group ? `group ${c.group}` : name(c.to, c.ref);
       const t = c.to ? m.entities[c.to] : undefined;
       const verb = c.group ? "runs" : t ? callVerb(c, st, t as Entity, consumed) : "calls";
-      return [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
+      const line = [`${verb} ${target}`, c.sends && `sends ${c.sends}`, c.gets && `gets ${c.gets}`].filter(Boolean).join(" · ");
+      // A function of the service is part of this feature: its rules and calls are what has to be built and tested.
+      const inside = t?.kind === "function" ? t.steps.flatMap((s) => [
+        ...s.rules.map((r) => `in ${t.name}, ${s.label}: rule: ${r}`),
+        ...s.calls.map((x) => `in ${t.name}, ${s.label}: ${[`to ${x.group ? `group ${x.group}` : name(x.to, x.ref)}`, x.sends && `sends ${x.sends}`, x.gets && `gets ${x.gets}`].filter(Boolean).join(" · ")}`),
+      ]) : [];
+      return [line, ...inside];
     }),
   }));
 
@@ -224,7 +230,9 @@ export function featureBrief(m: Model, address: Address): Brief {
     gaps.push({ kind: "no-errors", text: "Neither the contract nor any step says how it can fail, so callers are told nothing can." });
   const writes = f.emits.filter((e) => e.effect !== "publish");
   const publishes = f.emits.filter((e) => e.effect === "publish");
-  const atomic = f.steps.some((st) => ATOMIC_WORDS.test(proseOf(st)));
+  // What a called function says about it counts too: converting a step to a function moves its rules there.
+  const called = f.steps.flatMap((st) => st.calls.flatMap((c) => { const t = c.to ? m.entities[c.to] : undefined; return t?.kind === "function" ? t.steps : []; }));
+  const atomic = [...f.steps, ...called].some((st) => ATOMIC_WORDS.test(proseOf(st)));
   // A cache write that is lost is refilled; a database row without its event (or the reverse) is not.
   const dbWrites = writes.filter((w) => (m.entities[w.to] as Entity | undefined)?.kind === "resource" && (m.entities[w.to] as { type?: string }).type === "database");
   if (dbWrites.length && publishes.length && !atomic) {
@@ -251,7 +259,8 @@ export function featureBrief(m: Model, address: Address): Brief {
         st.calls.some((c) => c.to === target) ? [`${e.name} (${e.address}), step ${st.id}`]
         : st.calls.some((c) => c.to === f.service) ? [`${e.name} (${e.address}), step ${st.id}: calls the service without naming the feature, so it may not be this one`]
         : []);
-    if (e.kind === "client") return (e as Client).uses.some((u) => u.to === f.service) ? [`${e.name} (${e.address}), client app`] : [];
+    // A client reaches endpoints only, never a clock, a queue or a sender's webhook.
+    if (e.kind === "client" && f.entry.reply === "response" && !f.entry.inProcess) return (e as Client).uses.some((u) => u.to === f.service) ? [`${e.name} (${e.address}), client app`] : [];
     return [];
   });
   const callers = callersOf(address);

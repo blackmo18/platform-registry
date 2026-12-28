@@ -235,7 +235,8 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
         grew = true;
       }
   }
-  for (const id of ids) if (!reached.has(id)) report({ ...at(id), message: `${label(id)} is never reached: nothing before it goes to it.`, hint: "Add it to an earlier step's next:, call it from a step, or remove the next: that skips it." });
+  // A branch may lead straight to a step of a group: the group is reached with it.
+  for (const id of ids) if (!reached.has(id) && !groupOf.get(id)?.steps.some((s) => reached.has(s))) report({ ...at(id), message: `${label(id)} is never reached: nothing before it goes to it.`, hint: "Add it to an earlier step's next:, call it from a step, or remove the next: that skips it." });
 
   // What is available at each node: the entry's payload, then everything handed on along every path to it.
   const availIn = new Map<string, Avail>([[start, new Set(c.entry)]]);

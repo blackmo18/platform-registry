@@ -36,7 +36,7 @@ export function http(method: string | undefined, ctx: EntryContext): EntryPlan {
   const takesBody = method === "post" || method === "put" || method === "patch";
   const operationId = addOperation(ctx, method, ctx.path ?? `/${ctx.feature}`, {
     ...(takesBody ? { requestBody: { required: true, content: json(ID_ONLY) } } : { parameters: [{ name: "id", in: "query", schema: { type: "string" } }] }),
-    responses: { [method === "post" ? "201" : "200"]: { description: method === "post" ? "Created" : "OK", content: json(ID_ONLY) } },
+    responses: method === "delete" ? { "204": { description: "Deleted" } } : { [method === "post" ? "201" : "200"]: { description: method === "post" ? "Created" : "OK", content: json(ID_ONLY) } },
   });
   return {
     entry: { http: operationId },
