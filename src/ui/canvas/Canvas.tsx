@@ -40,12 +40,15 @@ function fit(flow: ReactFlowInstance<FlowNode, FlowEdge>, el: HTMLElement | null
 }
 
 /** Slides the view just enough to show cards that were folded away, at the same zoom, clear of the details box. */
-function reveal(flow: ReactFlowInstance<FlowNode, FlowEdge>, el: HTMLElement, cards: GraphNode[], padding: Padding) {
+function reveal(flow: ReactFlowInstance<FlowNode, FlowEdge>, el: HTMLElement, cards: GraphNode[], nodes: GraphNode[], padding: Padding) {
   const { x, y, zoom } = flow.getViewport();
   const room = (side: "top" | "right" | "bottom" | "left") => (typeof padding === "object" ? parseFloat(String(padding[side] ?? 0)) : 0);
   const slide = (from: number, to: number, low: number, high: number) => (from < low || to - from > high - low ? low - from : to > high ? high - to : 0);
-  const xs = cards.map((n) => n.position.x * zoom + x);
-  const ys = cards.map((n) => n.position.y * zoom + y);
+  // A card in a lane is placed relative to it.
+  const lanes = new Map(nodes.map((n) => [n.id, n.position]));
+  const at = cards.map((n) => ({ x: n.position.x + (lanes.get(n.parentId ?? "")?.x ?? 0), y: n.position.y + (lanes.get(n.parentId ?? "")?.y ?? 0) }));
+  const xs = at.map((p) => p.x * zoom + x);
+  const ys = at.map((p) => p.y * zoom + y);
   const dx = slide(Math.min(...xs), Math.max(...xs) + LAID.call * zoom, room("left"), el.clientWidth - room("right"));
   const dy = slide(Math.min(...ys), Math.max(...ys) + LAID.useH * zoom, room("top"), el.clientHeight - room("bottom"));
   if (dx || dy) void flow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 400 });
@@ -191,7 +194,7 @@ export function Canvas({ graph, resetNonce, onNode, onPane, fitPadding, showLabe
     const wasFolded = new Set(before.graph.nodes.filter((n) => n.data.open === false && !n.data.branch).map((n) => n.id));
     const toggled = graph.nodes.filter((n) => n.data.open && wasFolded.has(n.id));
     const opened = [...toggled, ...graph.nodes.filter((n) => !n.parentId && !had.has(n.id))];
-    if (rf.current && wrapper.current && toggled.length && opened.length > toggled.length) reveal(rf.current, wrapper.current, opened, fitPadding);
+    if (rf.current && wrapper.current && toggled.length && opened.length > toggled.length) reveal(rf.current, wrapper.current, opened, graph.nodes, fitPadding);
     // Fit once React Flow holds the new positions: fitting now would frame the boxes where they were dragged to.
     const frame = before.resetNonce !== resetNonce ? requestAnimationFrame(() => rf.current && fit(rf.current, wrapper.current, graph, fitPadding, 400)) : 0;
     const t = same ? 0 : setTimeout(() => setMoving(false), 420);

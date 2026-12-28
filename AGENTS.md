@@ -42,7 +42,9 @@ Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, 
 
 ## Feature and service pages: calls to other services
 
-The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show only what this page calls: never a service or feature it does not call, faded or not. A link to a card behind a folded one opens the way to it. The Dependencies list on the left has the same chain, mirrored (`dep:` ids), folded on its own. Code: `src/core/graph/views/providers.ts`, `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
+The owner chose this order: a call to another platform goes step → platform → service → feature; a call inside the platform goes step → service → feature. Platform and service cards start folded and take the lines of what is behind them. Opened, they show only what this page calls: never a service or feature it does not call, faded or not. A link to a card behind a folded one opens the way to it. The Dependencies list on the left has the same chain, mirrored (`dep:` ids), folded on its own. Code: `src/core/graph/views/providers.ts` (feature pages), `src/core/graph/views/used.ts` (service and platform pages), `placeColumn` in `src/core/layout/tree.ts`. Tests: `tests/unit/providers.test.ts`.
+
+A platform page has one card per other platform whose services it uses, in "Provided by other platforms"; what is behind it is drawn past the lane, which grows to make room. Services that call in keep one card each (`service:` ids).
 
 A service page does the same with everything the service calls: it goes to the platform's card, or to the service's inside the platform. The server lays the page out folded; `openChain` (`src/core/layout/chain.ts`) places what is behind an opened card in the browser. `uses` may name a service or a feature: both land in the same chain.
 

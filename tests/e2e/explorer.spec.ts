@@ -864,3 +864,14 @@ test("a service page opens a platform to the service and features it calls, and 
   await expect(selected(page)).toHaveAttribute("data-node-id", "dep:school/schools");
   expect(errors).toEqual([]);
 });
+
+test("a platform page opens another platform to the services it calls, and keeps it open", async ({ page }) => {
+  await page.goto("/platform/student");
+  await expect(node(page, "platform:school")).toBeVisible();
+  await expect(node(page, "dep:school/schools")).toHaveCount(0);
+  await node(page, "platform:school").locator(".cnt").click();
+  await expect(node(page, "dep:school/schools")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("platform-registry-layout:student"))).toContain("platform:school");
+  await page.reload();
+  await expect(node(page, "dep:school/schools")).toBeVisible();
+});

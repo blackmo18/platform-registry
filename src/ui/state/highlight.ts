@@ -43,6 +43,7 @@ export function highlightFor(graph: Graph, sel: string | null, hover: string | n
   const touching = graph.edges.filter((e) => members.has(e.source) || members.has(e.target));
   const keep = new Set([...members, ...touching.flatMap((e) => [e.source, e.target])]);
   const chained = chainOf(graph, key);
+  for (const id of graph.also?.[key] ?? []) chained.add(id).add(key);
   for (const id of chained) keep.add(id);
   for (const n of [...graph.nodes].reverse()) if (n.parentId && keep.has(n.id)) keep.add(n.parentId);
   return { sel, keep, lit: new Set([...touching, ...graph.edges.filter((e) => chained.has(e.source) && chained.has(e.target))].map((e) => e.id)) };

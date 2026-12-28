@@ -144,7 +144,7 @@ export interface Chained {
 export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  /** Service page: what is behind its platform and service cards, each after its parent. They start folded. */
+  /** Service and platform pages: what is behind their platform and service cards, each after its parent. They start folded. */
   chain?: Chained[];
   /** For server-laid-out views: lanes and the nodes inside them (before layout). */
   groups?: Group[];
@@ -152,6 +152,8 @@ export interface Graph {
   root?: string;
   /** Extra hash ids that select a node, e.g. legacy "process_1_lookup" → "process:lookup". */
   aliases?: Record<string, string>;
+  /** Nodes lit besides the neighbours when a key is selected or hovered. */
+  also?: Record<string, string[]>;
   /** Nodes lit when a key is selected or hovered, where plain neighbours are not enough. */
   focus?: Record<string, string[]>;
   /** What the details box shows when nothing is selected. */
