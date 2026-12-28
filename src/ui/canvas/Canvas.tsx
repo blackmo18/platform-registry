@@ -109,8 +109,11 @@ function labelSpots(g: Graph, nodes: FlowNode[], shows: (edge: string) => boolea
   const rects = new Map<string, Rect>();
   const titles: Rect[] = [];
   for (const n of nodes) {
-    const p = (n.parentId && at.get(n.parentId)?.position) || { x: 0, y: 0 };
-    const place = { x: p.x + n.position.x, y: p.y + n.position.y };
+    const place = { ...n.position };
+    for (let p = n.parentId ? at.get(n.parentId) : undefined; p; p = p.parentId ? at.get(p.parentId) : undefined) {
+      place.x += p.position.x;
+      place.y += p.position.y;
+    }
     if (n.type === "lane") titles.push({ ...LANE_TITLE, x: place.x + LANE_TITLE.x, y: place.y + LANE_TITLE.y });
     else rects.set(n.id, { ...place, width: n.measured?.width ?? BOX.w, height: n.measured?.height ?? BOX.h });
   }
@@ -119,7 +122,7 @@ function labelSpots(g: Graph, nodes: FlowNode[], shows: (edge: string) => boolea
     const target = rects.get(e.target);
     return e.label && shows(e.id) && source && target ? [{ id: e.id, label: e.label, source, target, from: SIDES[e.sourceHandle?.[1] ?? "b"], to: SIDES[e.targetHandle?.[1] ?? "t"] }] : [];
   });
-  const lanes = nodes.filter((n) => n.type === "lane");
+  const lanes = nodes.filter((n) => n.type === "lane" && !n.parentId);
   const within = lanes.length ? { left: Math.min(...lanes.map((n) => n.position.x)), right: Math.max(...lanes.map((n) => n.position.x + sizeOf(n).w)) } : undefined;
   return placeLabels(lines, { boxes: [...rects.values()], titles, within });
 }

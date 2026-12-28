@@ -31,7 +31,8 @@ export function SearchPalette({ index, open, onClose }: { index: SearchEntry[]; 
     onClose();
     setQ("");
     const [path, hash] = e.href.split("#");
-    if (path === pathname) setHash(hash ?? null);
+    // A filtered landing page may not have the box: open the whole landscape instead.
+    if (path === pathname && !window.location.search) setHash(hash ?? null);
     else router.push(e.href);
   };
 

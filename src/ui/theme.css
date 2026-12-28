@@ -376,3 +376,21 @@ a.lref:hover{text-decoration-color:currentColor}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .warnbox{border:1px solid var(--c-async);border-left-width:4px;border-radius:8px;padding:8px 10px;margin:10px 0}.warnbox p{margin:0 0 6px}.warnbox pre{margin:0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .wrap td{overflow-wrap:anywhere}.calls{table-layout:fixed;margin-top:10px}.calls th{overflow-wrap:anywhere}.calls .lead th{border-bottom:0;padding-bottom:0;color:var(--ink)}.calls .lead .mute{font-weight:400;margin-right:4px}.calls .heads th{border-bottom:0;padding-bottom:0}.calls td{padding-top:2px}
+
+/* Landing page filter: the picker, the opened platforms, and the connected ones drawn faded. */
+.pf{position:relative}
+.pf .tb.on{border-color:#fff;background:#ffffff2a}
+.pf .tb svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2}
+.pfl{max-width:min(420px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfm{position:absolute;left:0;top:calc(100% + 6px);z-index:20;width:max-content;min-width:240px;max-width:calc(100vw - 32px);max-height:60vh;overflow-y:auto;display:grid;gap:2px;padding:10px;background:var(--panel);color:var(--ink);border:1.5px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgb(0 0 0 / .28);font-size:14px}
+.pfm label{display:flex;align-items:center;gap:9px;min-height:34px;padding:0 6px;border-radius:6px;cursor:pointer}
+.pfm label:hover{background:var(--bg)}
+.pfm label.off{color:var(--mute);cursor:default}
+.pfm input{width:16px;height:16px;accent-color:var(--acc)}
+.pfm hr{width:100%;border:0;border-top:1px solid var(--line);margin:6px 0}
+.pfm .btn{margin-top:6px}.pfm .btn:disabled{opacity:.5;cursor:default}
+.lane.plat{border:2.5px solid var(--k);background:var(--bg)}
+.lane.nested.plat .lh{font-size:17px;color:var(--ink)}
+.lane.plat.faint{border-style:dashed;border-width:1.5px;opacity:.7}
+.lane.plat.faint.dim{opacity:.25}
+.bx.faint:not(.sel,.near,.dim){opacity:.6}

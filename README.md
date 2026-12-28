@@ -6,7 +6,7 @@ Architecture as code. You describe platforms, services, features and functions i
 
 | Term | Meaning |
 |---|---|
-| Landscape | All the platforms together. It is a set of platforms, not a set of microservices |
+| Landscape | All the platforms together. It is a set of platforms, not a set of microservices. "Show:" on the home page picks some platforms and opens them up to their services |
 | Platform | A product area owned by one team, made of one or more services |
 | Service | A part of one platform with its own owner, features and contracts, whether it runs alone (a microservice) or shares an app |
 | Entry point | A way to start one of its features: an **endpoint** (HTTP, gRPC, message, schedule, webhook) from outside, or an **entry function** that only its own code calls |

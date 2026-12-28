@@ -23,6 +23,8 @@ beforeAll(async () => {
 
 function routes(model: Model): Route[] {
   const out: Route[] = [{ view: "home" }];
+  const ids = model.platforms;
+  for (const only of [false, true]) out.push(...ids.map((p): Route => ({ view: "home", filter: { platforms: [p], only } })), { view: "home", filter: { platforms: [...ids], only } }, { view: "home", filter: { platforms: ids.slice(0, 2), only } });
   for (const e of Object.values(model.entities)) {
     const p = e.address.split("/");
     if (e.kind === "platform") out.push({ view: "platform", platform: e.id });

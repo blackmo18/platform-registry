@@ -35,7 +35,8 @@ The owner chose this for `/`. Do not change it unless they ask for it.
 - Line labels are short on every page: a word (`calls`, `uses`, `reads`, `writes`, `publishes`, `consumes`, `owns`), or here the service's name. The full text is the line's `detail`, shown only in the details box.
 - Line labels are hidden by default. "Show connection labels" in the details box turns them all on; a selected box still shows its own. A label slides along its line, or just beside it, to stay off boxes and other labels (`src/core/layout/labels.ts`); boxes and curves never move for it.
 - Dragging a box updates the bezier curves automatically.
-- Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` only.
+- Other pages keep their own layouts. Everything above is switched on by `routed: true` in `src/core/graph/views/home.ts` and, for the filtered page, `home-filtered.ts` only.
+- The platform filter ("Show:" in the top bar, `/?platforms=fees,student&only=1`) keeps the bands and curves. A picked platform is a box around its services, and lines go from service to service (`calls`, `uses`, `consumes`, …). A platform they connect to is faded and shows only the services involved; `only=1` hides it. A service belongs to the platform whose folder it is in, never to a tag. With no filter the page is unchanged.
 
 Code: `layoutRouted` in `src/core/layout/dagre.ts`, `src/core/layout/route.ts`, `src/core/layout/labels.ts`, `toEdges` in `src/ui/canvas/Canvas.tsx`. Tests in `tests/unit/views.test.ts` guard it.
 
