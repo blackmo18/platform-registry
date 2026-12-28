@@ -57,13 +57,31 @@ describe("calls to other services, as platform → service → feature", () => {
     expect(node(draw(m, "fees/payments/payment-confirmed", "all"), "uses:student").data).toMatchObject({ count: 2, open: true });
   });
 
+  it("gives the Dependencies list the same chain, folded on its own", () => {
+    const deps = (g: Graph) => g.nodes.filter((n) => /^dep:(student|fees\/ledger)(\/|$)/.test(n.id)).map((n) => n.id).sort();
+    expect(deps(draw(m, A))).toEqual(["dep:student"]);
+    expect(node(draw(m, A), "dep:student").data).toMatchObject({ variant: "platform", sub: "Student Service", count: 1, open: false, left: true });
+    expect(deps(draw(m, A, ["uses:student"]))).toEqual(["dep:student"]);
+    const g = draw(m, A, "all");
+    expect(deps(g)).toEqual(["dep:student", "dep:student/student", "dep:student/student/find"]);
+    expect(has(g, "group:deps", "dep:student") && has(g, "dep:student", "dep:student/student") && has(g, "dep:student/student", "dep:student/student/find")).toBe(true);
+    expect(node(g, "dep:student/student/find").data.sub).toBe("GET /students/{id}");
+    // Each column is further left, and no card covers another.
+    const x = (id: string) => node(g, id).position.x;
+    expect(x("dep:student/student/find")).toBeLessThan(x("dep:student/student"));
+    expect(x("dep:student/student")).toBeLessThan(x("dep:student"));
+    // Inside this platform it starts at the service.
+    expect(deps(draw(plain, "fees/payments/payment-confirmed"))).toEqual(["dep:fees/ledger"]);
+    expect(spec(m, A).focus["dep:student"]).toEqual(expect.arrayContaining(["uses:student", "process:check-student", "dep:student"]));
+  });
+
   it("keeps chained cards apart, open or folded", () => {
     for (const f of Object.values(m.entities).filter((e): e is Feature => e.kind === "feature"))
       for (const open of [[], "all"] as const) {
         const g = draw(m, f.address, open === "all" ? "all" : []);
-        const loose = g.nodes.filter((n) => n.id.startsWith("uses:") && !n.parentId);
+        const loose = g.nodes.filter((n) => /^(uses|dep):/.test(n.id) && !n.parentId);
         for (const [i, a] of loose.entries())
-          for (const b of loose.slice(i + 1)) expect(Math.abs(a.position.x - b.position.x) >= 310 || Math.abs(a.position.y - b.position.y) >= 86, `${f.address}: ${a.id} and ${b.id}`).toBe(true);
+          for (const b of loose.slice(i + 1)) expect(Math.abs(a.position.x - b.position.x) >= (a.id.startsWith("dep:") || b.id.startsWith("dep:") ? 220 : 310) || Math.abs(a.position.y - b.position.y) >= 86, `${f.address}: ${a.id} and ${b.id}`).toBe(true);
         const ids = new Set(g.nodes.map((n) => n.id));
         for (const e of g.edges) expect(ids.has(e.source) && ids.has(e.target), e.id).toBe(true);
       }

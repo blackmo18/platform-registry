@@ -134,9 +134,18 @@ export interface Group {
   reach?: Reach;
 }
 
+/** A card behind a platform or service card, drawn when that one is opened (see `openChain`). */
+export interface Chained {
+  parent: string;
+  node: GraphNode;
+  edge: GraphEdge;
+}
+
 export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** Service page: what is behind its platform and service cards, each after its parent. They start folded. */
+  chain?: Chained[];
   /** For server-laid-out views: lanes and the nodes inside them (before layout). */
   groups?: Group[];
   /** The node shown in the details box when nothing is selected. */

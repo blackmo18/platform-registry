@@ -36,7 +36,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
   const tag = data.essential ? "Essential" : KINDS[data.variant].label;
   return (
     <div
-      className={cx("bx", state, (data.io || data.uses) && "call", data.branch && "grp", data.left && data.branch && "l", data.big && "big", data.essential && "essential", data.missing && "missing", data.faint && "faint")}
+      className={cx("bx", state, (data.io || data.uses) && "call", data.branch && "grp", data.left && data.branch && "l", data.left && !data.branch && data.count != null && "folds-left", data.big && "big", data.essential && "essential", data.missing && "missing", data.faint && "faint")}
       style={colorOf(data)}
       data-node-id={id}
     >

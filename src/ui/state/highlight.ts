@@ -1,6 +1,7 @@
 "use client";
 import { create } from "zustand";
 import type { Graph } from "@/core/graph/types";
+import { wayTo } from "@/core/layout/chain";
 
 /**
  * What is lit on the canvas. Each node and edge subscribes to its own slice of this store,
@@ -41,6 +42,19 @@ export function highlightFor(graph: Graph, sel: string | null, hover: string | n
   for (const n of graph.nodes) if (n.parentId && members.has(n.parentId)) members.add(n.id);
   const touching = graph.edges.filter((e) => members.has(e.source) || members.has(e.target));
   const keep = new Set([...members, ...touching.flatMap((e) => [e.source, e.target])]);
+  const chained = chainOf(graph, key);
+  for (const id of chained) keep.add(id);
   for (const n of [...graph.nodes].reverse()) if (n.parentId && keep.has(n.id)) keep.add(n.parentId);
-  return { sel, keep, lit: new Set(touching.map((e) => e.id)) };
+  return { sel, keep, lit: new Set([...touching, ...graph.edges.filter((e) => chained.has(e.source) && chained.has(e.target))].map((e) => e.id)) };
+}
+
+/** On a page with platform and service cards that open: the way from the page's own box to this card, and everything behind it. */
+function chainOf(graph: Graph, key: string): Set<string> {
+  const chain = graph.chain ?? [];
+  const cards = new Set(chain.flatMap((c) => [c.parent, c.node.id]));
+  if (!cards.has(key) && key !== graph.root) return new Set();
+  // Parents come before what is behind them, so one pass finds it all.
+  const behind = new Set(key === graph.root ? cards : [key]);
+  for (const c of chain) if (behind.has(c.parent)) behind.add(c.node.id);
+  return new Set([...behind, ...wayTo(chain, key), ...(graph.root ? [graph.root] : [])]);
 }

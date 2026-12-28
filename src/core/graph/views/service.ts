@@ -1,11 +1,11 @@
 import { isDefaultLine, lineKey } from "../../versions";
-import type { Address } from "../../address";
-import type { Client, Feature, Library, Model, Service } from "../../model/types";
+import { platformOf, type Address } from "../../address";
+import type { Client, Feature, Library, Model, Platform, Service } from "../../model/types";
 import { box, edge, edgeSet, nodeSet } from "../build";
 import { nodeId } from "../ids";
-import { clientInfo, libraryInfo, reachOf, REACH_GROUP, REACH_ORDER, serviceInfo, subOf } from "../info";
-import type { Graph, Group } from "../types";
-import { relationOf, withCalls } from "./calls";
+import { clientInfo, endpointOf, infoOf, libraryInfo, platformInfo, reachOf, REACH_GROUP, REACH_ORDER, serviceInfo, subOf } from "../info";
+import type { Chained, Graph, Group } from "../types";
+import { featuresCalled, relationOf, withCalls } from "./calls";
 import { depId, dependencyNode, functionNode } from "./shared";
 
 /** One service: who calls it on the left, everything it depends on to the right, its own functions too. */
@@ -36,12 +36,55 @@ export function serviceGraph(m: Model, s: Service): Graph {
     }
   }
 
-  // Dependencies, declared or used by features.
+  // Dependencies, declared or used by features. Another service, or a feature of one, is a chain: platform → service →
+  // feature, or service → feature inside this platform. Only the first card is on the page until it is opened.
+  const chain: Chained[] = [];
+  const wayOf = new Map<Address, string[]>();
+  const usedServices = new Map<Address, { features: Set<Address>; how: string[] }>();
   for (const u of s.uses) {
-    const n = dependencyNode(m, u.to, u.missing, viewer);
     const t = u.to ? m.entities[u.to] : undefined;
-    if (t?.kind === "service" && n.data.info) n.data.info = withCalls(m, n.data.info, [{ from: s, to: t }]);
-    const id = nodes.add(n);
+    const to = t?.kind === "service" ? t.address : t?.kind === "feature" ? t.service : null;
+    if (!to || to === s.address) continue;
+    const seen = usedServices.get(to) ?? { features: new Set(featuresCalled(m, s, m.entities[to] as Service)), how: [] };
+    if (t!.kind === "feature") seen.features.add(t!.address);
+    if (u.how) seen.how.push(u.how);
+    usedServices.set(to, seen);
+  }
+  const addService = (a: Address, parent?: string) => {
+    const t = m.entities[a] as Service;
+    const { features, how } = usedServices.get(a)!;
+    const pair = [{ from: s, to: t }];
+    const names = [...features].map((f) => m.entities[f].name).join(", ");
+    const node = box(nodeId.dep(a), { variant: "service", label: t.name, sub: names || subOf(t), info: withCalls(m, serviceInfo(m, t, viewer), pair) });
+    const detail = [...new Set(how)].join(" · ") || undefined;
+    if (parent) chain.push({ parent, node, edge: edge(parent, node.id, { detail }) });
+    else edges.add(edge(center, nodes.add(node), { label: "calls", detail }));
+    const way = [...(parent ? [parent] : []), node.id];
+    wayOf.set(a, way);
+    for (const fa of features) {
+      const f = m.entities[fa] as Feature;
+      const kid = box(nodeId.dep(fa), { variant: "feature", label: f.name, sub: f.entry.label, draft: f.status === "draft" || undefined, info: withCalls(m, infoOf(m, f, viewer), pair, fa) });
+      chain.push({ parent: node.id, node: kid, edge: edge(node.id, kid.id, { detail: endpointOf(f.entry) }) });
+      wayOf.set(fa, [...way, kid.id]);
+    }
+  };
+  const addPlatform = (pa: Address) => {
+    const p = m.entities[pa] as Platform;
+    const mine = [...usedServices.keys()].filter((a) => platformOf(a) === pa);
+    const id = nodes.add(box(nodeId.platform(pa), { variant: "platform", label: p.name, sub: mine.map((a) => m.entities[a].name).join(", "), info: withCalls(m, platformInfo(m, p), mine.map((a) => ({ from: s, to: m.entities[a] as Service }))) }));
+    edges.add(edge(center, id, { label: "calls", detail: [...new Set(mine.flatMap((a) => usedServices.get(a)!.how))].join(" · ") || undefined }));
+    for (const a of mine) addService(a, id);
+  };
+  for (const u of s.uses) {
+    const t = u.to ? m.entities[u.to] : undefined;
+    const service = t?.kind === "service" ? t.address : t?.kind === "feature" ? t.service : null;
+    if (service && usedServices.has(service)) {
+      if (wayOf.has(service)) continue;
+      if (platformOf(service) === s.platform) addService(service);
+      else addPlatform(platformOf(service)!);
+      continue;
+    }
+    const id = nodes.add(dependencyNode(m, u.to, u.missing, viewer));
     edges.add(edge(center, id, { label: relationOf(m, s, u.to), detail: u.how }));
   }
   for (const fa of s.functions) {
@@ -65,10 +108,9 @@ export function serviceGraph(m: Model, s: Service): Graph {
   for (const fa of s.features.filter(isDefaultLine)) {
     const f = m.entities[fa] as Feature;
     const deps = f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => {
-      // A call to another service's feature lights that service: this page draws services, not their features.
-      const t = c.to ? m.entities[c.to] : undefined;
-      return depId(m, t?.kind === "feature" && t.service !== s.address ? t.service : c.to, c.ref);
-    }));
+      // A call to another service lights the cards on the way to it, open or not.
+      return (c.to && wayOf.get(c.to)) || [depId(m, c.to, c.ref)];
+    }).flat());
     focus[nodeId.feature(lineKey(f))] = [center, ...callers, ...deps];
   }
   // Function cards boxed by the level that may use them; lines still end on the cards.
@@ -76,7 +118,7 @@ export function serviceGraph(m: Model, s: Service): Graph {
     id: nodeId.group(`fn-${reach}`), ...REACH_GROUP[reach], reach,
     items: nodes.list().filter((n) => n.id.startsWith("fn:") && reachOf(m.entities[n.id.slice(3)]) === reach).map((n) => n.id),
   })).filter((g) => g.items.length);
-  return { nodes: nodes.list(), edges: edges.list(), focus, groups, root: center, direction: "RIGHT" };
+  return { nodes: nodes.list(), edges: edges.list(), focus, groups, ...(chain.length ? { chain } : {}), root: center, direction: "RIGHT" };
 }
 
 export type { Address };

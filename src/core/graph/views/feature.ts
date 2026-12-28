@@ -10,7 +10,7 @@ import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reach
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
 import { calledRows, calledSub, callParts, cell } from "./calls";
-import { chainAbove, chainCalls } from "./providers";
+import { chainAbove, chainCalls, chainKid, depOfCard } from "./providers";
 import { depId } from "./shared";
 
 /**
@@ -52,6 +52,8 @@ export interface FeatureSpec {
     targets: Target[];
     /** Platform and service cards that hold others: they start folded. */
     folded: string[];
+    /** The platform or service card in front of a card, beside the steps and under Dependencies. */
+    before: Record<string, string>;
   };
   aliases: Record<string, string>;
   focus: Record<string, string[]>;
@@ -66,6 +68,8 @@ export interface Target {
   tier: Tier;
   /** The platform or service card this one is behind: step → platform → service → feature. */
   parent?: string;
+  /** Its second line under Dependencies, where the steps are left out. */
+  brief?: string;
 }
 
 /** A written link of the process: `when` always shows on the line ("else" for the else arm), `pass` when the line is lit. */
@@ -104,6 +108,8 @@ export interface Kid {
   /** Function cards are boxed by the level that may use them. */
   lane?: Reach;
   kids?: Omit<Kid, "lane">[];
+  /** A platform or service card: what hangs off it folds. */
+  folds?: boolean;
 }
 
 const branch = (label: string, count: number, left: boolean, title: string): NodeData => ({ variant: "branch", label, branch: true, count, left, info: { variant: "branch", title, description: "Click the box to highlight what it connects. Use the round button to fold or unfold it." } });
@@ -207,10 +213,21 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         : { variant: "missing", label: `Missing: ${c.ref}`, sub: c.missing?.expectedFile, missing: true, info: missingInfo(c.missing ?? { ref: c.ref, reason: "not found" }) },
     });
   }
+  /** Calls to other services are one card per platform (or service, inside this one), in the place of the first. */
+  const chainDeps = (targets: Target[], above: Map<string, string[]>) => {
+    const out = new Map<string, Kid>();
+    for (const [id, k] of deps) {
+      const card = id.replace(/^dep:/, "uses:");
+      const root = above.get(card)?.at(-1) ?? card;
+      const chained = above.get(card)?.length || targets.some((t) => t.parent === card);
+      const kid = (chained && chainKid(targets, root)) || k;
+      if (!out.has(kid.id)) out.set(kid.id, kid);
+    }
+    return [...out.values()];
+  };
   // Resources and services first, in the order steps call them; then the functions, boxed by level, narrowest first.
   const rank = (k: Kid) => (k.lane ? 1 + REACH_ORDER.indexOf(k.lane) : 0);
-  const kids = [...deps.values()].map((k, i) => ({ k, i })).sort((a, b) => rank(a.k) - rank(b.k) || a.i - b.i).map(({ k }) => k);
-  left.push({ id: nodeId.group("deps"), data: branch("Dependencies", deps.size, true, "Dependencies"), kids });
+  const sorted = (list: Kid[]) => list.map((k, i) => ({ k, i })).sort((a, b) => rank(a.k) - rank(b.k) || a.i - b.i).map(({ k }) => k);
 
   // Process
   const aliases: Record<string, string> = {};
@@ -280,6 +297,9 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     return { target, entity: t, steps: numbers };
   });
   const targets = chainCalls(m, viewer, called);
+  const above = chainAbove(targets);
+  const depKids = sorted(chainDeps(targets, above));
+  left.push({ id: nodeId.group("deps"), data: branch("Dependencies", depKids.length, true, "Dependencies"), kids: depKids });
   const depOf = new Map([...users].map(([id, list]) => [id, depId(m, list[0].c.to, list[0].c.ref)]));
   for (const [id, list] of users) focus[id] = [...spine, id, depOf.get(id)!, ...new Set(list.map((u) => nodeId.process(u.st.id)))];
 
@@ -437,18 +457,25 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
     focus[d] = [...spine, d, ...cards.flatMap((id) => focus[id])];
   }
   // What lights a card lights the cards in front of it; those light everything this page calls through them.
-  const above = chainAbove(targets);
   for (const t of targets) if (!focus[t.id]) focus[t.id] = [...spine, t.id];
   for (const [id, up] of above) if (users.has(id)) for (const u of up) focus[u].push(...focus[id]);
+  // The Dependencies list has the same cards, each lighting what its twin beside the steps does.
+  const before: Record<string, string> = {};
+  for (const t of targets) {
+    if (!t.parent && !targets.some((k) => k.parent === t.id)) continue;
+    focus[depOfCard(t.id)] = [...(focus[depOfCard(t.id)] ?? []), ...focus[t.id], depOfCard(t.id)];
+    above.set(depOfCard(t.id), above.get(t.id)!.map(depOfCard));
+    if (t.parent) Object.assign(before, { [t.id]: t.parent, [depOfCard(t.id)]: depOfCard(t.parent) });
+  }
   for (const [k, ids] of Object.entries(focus)) focus[k] = [...new Set(ids.flatMap((id) => [id, ...(above.get(id) ?? [])]))];
-  const folded = [...new Set(targets.flatMap((t) => t.parent ?? []))];
+  const folded = [...new Set(Object.values(before))];
   for (const io of ["input", "output"] as const)
     for (const fld of f[io]) aliases[`${io}:${fld.name}`] = io === "input" ? nodeId.inputFields : nodeId.outputFields;
 
   return {
     root: { id: nodeId.feature(lineKey(f)), data: { variant: "feature", label: lineName(f), sub: subOf(f), big: true, draft: f.status === "draft" || undefined, info: featureInfo(m, f) } },
     left, ...(fn ? { fn } : {}),
-    process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets, folded },
+    process: { id: nodeId.group("process"), data: branch("Process", f.steps.length, false, "Process"), groups, steps, links, targets, folded, before },
     aliases,
     focus,
   };

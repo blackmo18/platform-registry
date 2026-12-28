@@ -21,8 +21,8 @@ const HEAD = { chars: 28, width: 228 };
 /** Widths a group's pills are drawn at (.emt, .par, .asy, .fin, .swp, .ends in theme.css), a little generous, and the gap between them. */
 const PILL = { emits: 38, parallel: 98, async: 70, final: 60, changed: 112, swap: 50, ends: 56, gap: 6 };
 
-/** The height a box is drawn at (see .sch in theme.css): title and padding, then one 26px row per field. */
-export const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : SIZE.cardH);
+/** The height a box is drawn at (see .sch in theme.css): title and padding, then one 26px row per field; without fields, a title may take two lines. */
+export const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : stepHeight(d));
 const at = (id: string, data: NodeData, x: number, y: number): GraphNode => ({ id, type: "box", position: { x, y }, data });
 const branchEdge = (from: string, to: string, left: boolean): GraphEdge => edge(from, to, { arrow: false, ...(left ? { sourceHandle: "sl", targetHandle: "tr" } : {}) });
 
@@ -370,13 +370,15 @@ export function layoutFeatureTree(spec: FeatureSpec, closed: ReadonlySet<string>
   // they stack in a further column, and the box sits level with their middle.
   const hang = (k: Omit<Kid, "lane">, x: number) => {
     const top = y;
-    for (const g of k.kids ?? []) {
+    const open = !k.folds || !closed.has(k.id);
+    const kids = open ? (k.kids ?? []) : [];
+    for (const g of kids) {
       edges.push(branchEdge(k.id, g.id, true));
       hang(g, x === kidsX ? grandX : x - GAP - SIZE.box);
     }
     const h = heightOf(k.data);
-    const ky = k.kids?.length ? Math.max(top, (top + y - SIZE.row) / 2 - h / 2) : y;
-    left.push(at(k.id, { ...k.data, left: true }, x, ky));
+    const ky = kids.length ? Math.max(top, (top + y - SIZE.row) / 2 - h / 2) : y;
+    left.push(at(k.id, { ...k.data, left: true, ...(k.folds ? { open, count: k.kids!.length } : {}) }, x, ky));
     y = Math.max(y, ky + h + SIZE.row);
   };
   /** A branch and what hangs off it. `shift` moves it left, to make room for the function between it and the feature. */
