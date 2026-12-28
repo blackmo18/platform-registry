@@ -170,7 +170,7 @@ repo: github.com/example-org/fees
 description: Takes school fee payments from parents and keeps the ledger.
 ```
 
-A platform with no services is a warning.
+A platform with no services is an error, so create it together with its first service.
 
 ### Service
 
@@ -572,6 +572,8 @@ events:                      # queues and topics: the channels they carry
   - fees/payments/ev/payment-recorded
 ```
 
+**An SQS queue subscribed to an SNS topic** (or to an EventBridge bus) lists the topic's channel in its own `events:`. The topic lists the same channel, and the feature that reads the queue has that channel as its `entry: { message: … }`. Say in `detail` whether raw message delivery is on: with it the queue's message is the event itself, without it the event is text inside SNS's envelope, and the code that reads it differs.
+
 An `external` resource is a system outside your platforms, such as a payment provider or an SMS gateway. It needs a `url`, or a `ref` to the platform or service it really is, if that is modelled here.
 
 ### Client
@@ -624,6 +626,7 @@ webhooks:
 | a step publishing a message | `calls: [{ to: ev/<channel> }]`, or the queue or topic that carries it | the feature's step |
 | a feature consuming a message | `entry: { message: <p>/<s>/ev/<channel> }` | the feature |
 | a queue or topic carrying a channel | `events: [<p>/<s>/ev/<channel>]` | the resource |
+| an SQS queue subscribed to an SNS topic | the topic's channel in `events:` of both | both resources |
 | failed messages going to a queue | `outcome: { dead-letter: res/<queue> }` | the feature |
 | a webhook sender | `entry: { webhook: { from: <name or address> } }` | the feature |
 | a function used by a step | `calls: [{ to: fn/<id> }]` or `lib/<l>/<fn>` | the feature's step |
@@ -789,14 +792,14 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 **Warnings**
 - An operation, rpc or received channel that no feature starts from.
-- A queue or topic whose `broker` disagrees with its channel's binding.
+- A queue or topic whose `broker` disagrees with its channel's binding. An SQS queue may list an SNS or EventBridge channel: it is subscribed to it.
 - An `outcome:` on an entry that replies, or `overlap` on an entry that is not a schedule.
 - A cycle of services that use each other.
 - A feature or function that calls a resource, or another service (or its feature or event), that its service does not list under `uses`. Calls to libraries and to the service's own functions and features don't count.
 - A step that calls its own service by the service's address: inside a service, name the function or feature.
 - `effect:` on a call to a feature of the same service, which doesn't use it.
 - A call to another service, its feature, or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
-- A platform with no services, or a library with no functions.
+- A library with no functions. (A platform with no services is an error.)
 - An `essential` function that nobody else may call: a service function, or a `private` library function.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
 - A bare id that fits more than one thing, for example `schools` once both the Schools Service and a `schools` database exist. It names every match and how to write each (`res/schools`, `school/schools`), and goes on reading it as the first.

@@ -49,6 +49,14 @@ const fieldsOf = (s: Schema | undefined): Field[] =>
     rule: fieldRule(s?.required?.includes(name), p.description),
   }));
 
+/** A response body. A list shows the fields of its items as `[].title`; a body without named fields is one row. */
+const bodyOf = (s: Schema | undefined): Field[] => {
+  if (!s) return [];
+  if (s.type !== "array") return fieldsOf(s);
+  const items = fieldsOf(s.items).map((f) => ({ ...f, name: `[].${f.name}` }));
+  return items.length ? items : [{ name: "[]", type: typeName(s.items), rule: undefined }];
+};
+
 const jsonBody = (c?: Record<string, { schema?: Schema }>) => c?.["application/json"]?.schema ?? Object.values(c ?? {})[0]?.schema;
 
 export const openApiAdapter: ContractAdapter<ApiContract> = {
@@ -92,7 +100,7 @@ export const openApiAdapter: ContractAdapter<ApiContract> = {
             ...params.map((p) => ({ name: p.name, type: typeName(p.schema), rule: [p.in, fieldRule(p.required, p.description)].filter(Boolean).join(" · ") })),
             ...fieldsOf(jsonBody(op.requestBody?.content)),
           ],
-          output: fieldsOf(jsonBody(ok?.[1].content)),
+          output: bodyOf(jsonBody(ok?.[1].content)),
           errors: responses.filter(([code]) => !code.startsWith("2")).map(([code, r]) => [code, r.description ?? ""]),
           source: { file, line: where[0] },
           ...(op.deprecated ? { deprecated: true } : {}),

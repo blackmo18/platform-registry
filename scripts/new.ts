@@ -41,8 +41,9 @@ const USAGE =
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { entry: { type: "string" }, "create-parent": { type: "boolean" }, path: { type: "string" }, from: { type: "string" }, draft: { type: "boolean" }, "dry-run": { type: "boolean" } },
+    options: { entry: { type: "string" }, "create-parent": { type: "boolean" }, path: { type: "string" }, from: { type: "string" }, draft: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" } },
   });
+  if (values.help) return console.log(USAGE);
   const [kind, address] = positionals;
   if (!kind || !address || positionals.length > 2) throw new Error(USAGE);
   const changes = await scaffold({

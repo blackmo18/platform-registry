@@ -14,7 +14,7 @@ An architect and a developer design **Register student** with an agent that writ
 | [6. Build](#6-build) | A test shows that the design is wrong. Design first, then code | `0.3.0`, 38 tests pass |
 | [7. Ship, then debug](#7-ship-then-debug) | The draft goes live. A stack trace leads back to its step | `live` |
 
-The stages are those of [design-first.md](design-first.md).
+The stages are those of [design-first.md](design-first.md), and the review follows its [Review and approve](design-first.md#review-and-approve).
 
 ## 1. First design
 
@@ -46,6 +46,8 @@ npm run -s context -- school/schools
 > **Developer:** Full name, ID number, school and age. For the school, just read the `schools` table, it's one query and we skip a network call. And yes, wait, so we know everyone was told.
 
 > **Agent:** I can draft that. One warning first: `school-db` belongs to the School Platform, which offers an endpoint for this. No other platform reads that database today. I'll write it as you said and raise it in the review.
+
+(Today the agent wouldn't write that call: [write-design.md](write-design.md#connect-x-to-y) says to refuse it and offer the endpoint. The story keeps it to show what a review is for.)
 
 ```bash
 npm run new -- feature student/student/register --entry http:post --path /students --draft

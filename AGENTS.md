@@ -78,6 +78,7 @@ Before changing code behind a feature, writing its tests, or reviewing a change 
 For a request such as "add a step", "group these", "create a service", "convert to a function" or "connect X to Y", follow `docs/write-design.md`: its rules on every request, then the recipe.
 
 - Write only what was asked, plus what `check` needs for it. Reviewing the design is the architect's part: name a problem in one line, and still write what was asked unless a rule forbids it.
+- No code is planned or written until the architect approves the design; `check` passing is not approval. Record a review as "Review and approve" in `docs/design-first.md` says.
 - Never connect a service to another platform's database, though `check` allows it. Call the owning service.
 - After an id changes or moves, correct every branch, call and `code-map/` line that names it.
 - `check` does not notice a `TODO` or an example value left by `npm run new`: replace it or name it in your answer.

@@ -62,7 +62,7 @@ describe("docs/write-design.md", () => {
       writeFileSync(feature, head + swapped.replace("else -> compute-due-date", `else -> ${group}`));
       await clean();
     });
-  });
+  }, 20_000); // Loads the whole registry four times.
 });
 
 describe("docs/code-mapping.md", () => {

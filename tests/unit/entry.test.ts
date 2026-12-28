@@ -1,3 +1,4 @@
+import { serviceView } from "@/core/landscape";
 import { describe, expect, it } from "vitest";
 import { asyncApiAdapter } from "@/core/contracts/asyncapi";
 import { grpcAdapter } from "@/core/contracts/grpc";
@@ -117,6 +118,34 @@ describe("entry points in the sample", async () => {
   });
 });
 
+describe("a publisher behind a function", () => {
+  it("still names the feature that publishes", async () => {
+    const FIND = "platforms/student/services/student/features/find/v1/feature.yaml";
+    const m2 = await loadVariant(async (d) => {
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(`${d}/platforms/student/services/student/functions/announce.yaml`, `apiVersion: registry/v1
+kind: function
+id: announce
+version: 0.1.0
+name: announce
+type: function
+description: Announces it.
+signature: { input: [{ name: id, type: string }], output: [] }
+processes:
+  - id: publish
+    kind: messaging
+    label: Publish
+    does: Publishes it.
+    in: [id]
+    calls: [{ to: ev/student-registered, sends: student.registered, gets: ack }]
+`);
+      await replaceIn(d, FIND, "    does: Drops internal columns.\n", "    does: Drops internal columns.\n    calls: [{ to: fn/announce, sends: id }]\n");
+    });
+    expect(Object.fromEntries((m2.entities["student/reporting/rollup"] as Feature).entry.rows)["Published by"]).toContain("Find student");
+    expect(serviceView(m2, "student/student").events.find((e) => e.address === "student/student/ev/student-registered")!.from).toContain("student/student/find#shape-response");
+  });
+});
+
 describe("entry diagnostics", () => {
   const ROLLUP = "platforms/student/services/reporting/features/rollup/v1/feature.yaml";
   const GRPC = "platforms/school/services/schools/features/get-school-grpc/v1/feature.yaml";
@@ -151,6 +180,11 @@ describe("entry diagnostics", () => {
   it("warns when a queue's broker and its channel's binding disagree", async () => {
     const m = await loadVariant((d) => replaceIn(d, "platforms/student/resources/notifications-topic/v1/resource.yaml", "broker: sns", "broker: sqs"));
     expect(find(m, "bound to SNS")).toMatchObject({ severity: "warning" });
+  });
+
+  it("lets an SQS queue subscribe to an SNS topic by listing its channel", async () => {
+    const m = await loadVariant((d) => replaceIn(d, "platforms/notify/resources/notify-inbox/v1/resource.yaml", "  - notify/dispatcher/ev/notify-inbox", "  - notify/dispatcher/ev/notify-inbox\n  - student/student/ev/student-changed"));
+    expect(find(m, "bound to SNS")).toBeUndefined();
   });
 
   it("asks to move an old event schema file into asyncapi.yaml", async () => {

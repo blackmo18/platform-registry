@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BROKER_LABEL } from "../brokers";
+import { emitsOf } from "../model/effects";
 import type { EventEntity, Feature, Resource } from "../model/types";
 import { namesWithLines } from "../versions";
 import { unresolved, type EntryKind } from "./types";
@@ -29,10 +30,10 @@ export const message: EntryKind<string, "message"> = {
     const event = entry.event;
     const all = Object.values(ctx.entities);
     const through = all.filter((e): e is Resource => e.kind === "resource" && e.events.includes(event));
-    // A publisher calls the channel itself, or a queue or topic carrying it without consuming the channel.
+    // A publisher publishes to the channel itself, or to a queue or topic carrying it, in a step or in a function it calls.
     const carriers = new Set(through.map((t) => t.address));
     const publishers = all.filter((e): e is Feature => e.kind === "feature" && e.address !== feature && e.entry.event !== event
-      && e.steps.some((s) => s.calls.some((c) => c.to === event || (!!c.to && carriers.has(c.to)))));
+      && emitsOf(e.steps, e.entry, ctx.entities).some((x) => x.effect === "publish" && (x.to === event || carriers.has(x.to))));
     return {
       ...entry,
       rows: [...entry.rows, ["Published by", namesWithLines(publishers) || "—"], ["Through", through.map((t) => t.name).join(", ") || "—"]],

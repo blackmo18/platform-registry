@@ -10,7 +10,7 @@ Recipes for short requests: "add a step", "group these", "create a service", "co
 4. **Never invent** an owner, a runtime, a field, a failure path or a number. Leave it out, or leave the `TODO` that `npm run new` wrote, and name it in your answer. `check` does not notice a `TODO`: `grep -rn "TODO\|What this" <the files you made>`.
 5. **Look at `status` before changing a line.** `draft`: edit it. `live`: say it is live, bump `version`, and edit in place only if callers notice nothing; if they would, ask first (see [Versions](architecture-dsl.md#7-versions-and-explicit-loading)). `archived`: never.
 6. **An id is an address.** After changing, moving or removing one, `grep -rn "<old id>" architecture code-map` and correct every branch, call and link.
-7. **Finish with `npm run check`**: 0 errors and 0 warnings. Fix the cause; never delete what was asked for to silence it.
+7. **Finish with `npm run check`**: 0 errors and 0 warnings. Fix the cause; never delete what was asked for to silence it. A platform fails until it has a service, so make both before you check.
 8. **Answer in a few lines:** what you wrote, the page's link, what is still open. The architect reviews the design. If you see a problem, say it in one line and still write what was asked, unless a rule of `AGENTS.md` or `check` forbids it.
 
 ## Which recipe
@@ -34,6 +34,7 @@ Recipes for short requests: "add a step", "group these", "create a service", "co
 | a platform | `npm run new -- platform <p>` | owner. A platform needs a service: ask for the first one |
 | a service | `npm run new -- service <p>/<s>` | platform, owner, runtime, who may call it (`facing`) |
 | a feature | `npm run new -- feature <p>/<s>/<f> --entry <kind> --draft` | what starts it |
+| an event | `npm run new -- asyncapi <p>/<s>` if the service has none, then replace its `todo-happened` channel | the fields, and what makes two of them the same (an `eventId`?) |
 | a function of a service | `npm run new -- function <p>/<s>/fn/<id>` | what goes in and out |
 | a function several services share | `npm run new -- library <p>/lib/<l>`, then `-- function <p>/lib/<l>/<id>` | |
 | a database, cache, queue or topic | `npm run new -- resource <p>/res/<id>`, then set `type` | type, if the name doesn't say |
@@ -41,7 +42,7 @@ Recipes for short requests: "add a step", "group these", "create a service", "co
 
 - `--entry` is `http:post --path /loans`, `grpc`, `queue:sqs`, `topic:kafka`, `every:15m`, `cron:"0 3 * * *"`, `webhook --from <sender>`, or `fn` when only code of the same service calls it.
 - `facing` is `client` (apps may call it), `platforms` (other platforms may) or `internal` (its own platform only).
-- `npm run new` puts example values in some files: the `id` field in a contract, a function's `signature`, a schedule's `retry`. Replace them with what was said, or list them as open.
+- `npm run new` puts example values in some files: the `id` field in a contract, a function's `signature`, a schedule's or queue's `retry` and `idempotency`. `attempts` counts the tries after the first. Replace them with what was said, or list them as open.
 - "Microservice", "module" or "API" means a service. "Our system" is usually a platform.
 
 ## Write a step
@@ -133,6 +134,7 @@ First find what X and Y are. A line is written on the side that depends on the o
 | step → library function | `calls: - to: lib/<l>/<fn>` | the step |
 | step → feature of the same service | `calls: - to: <p>/<s>/<feature>`, no `effect` | the step |
 | service → service or resource, no step known yet | `uses: - { to: <address>, how: <what for> }` | `service.yaml` |
+| SNS topic → SQS queue | the topic's channel in the queue's `events:` too, and `detail` says whether raw message delivery is on (ask) | the queue's `resource.yaml` |
 | app → service | `uses: - { to: <p>/<s>, how: HTTPS }` | `client.yaml` |
 | feature ← event of another service | `entry: { message: <p>/<s>/ev/<channel> }` | the receiving feature |
 | platform → platform | no such line: it is drawn from their services. Ask which service calls which | |
@@ -173,7 +175,7 @@ First find what X and Y are. A line is written on the side that depends on the o
    If a step called the group, change that call to `to: fn/<id>` and remove the group instead.
 4. A branch that led to the group's first step now leads to this step.
 
-**A step.** `npm run new -- function <p>/<s>/fn/<id>`. Its `signature` is the step's `in` and `out`. The step stays, keeps its `label`, and gets `calls: - to: fn/<id>`. Move the step's own `calls` and `rules` into the function's `processes:`.
+**A step.** `npm run new -- function <p>/<s>/fn/<id>`. Its `signature` is the step's `in` and `out`. The step stays, keeps its `label`, and gets `calls: - to: fn/<id>`. Move the step's own `calls` and `rules` into the function's `processes:`. If several features have the same step, each keeps its own step and calls the one function; what differs between them is an input (`change`). A function that returns nothing has `output: []`.
 
 **Then:** correct the moved steps' lines in `code-map/`. Who else needs it? Only the same service can call it. For other services, make it a library function.
 
