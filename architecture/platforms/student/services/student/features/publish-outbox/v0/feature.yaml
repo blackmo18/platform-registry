@@ -1,0 +1,107 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: publish-outbox
+version: 0.1.0
+status: draft
+name: Publish outbox
+summary: Sends the events that registering a student left in the outbox, and tries again until each one is sent.
+contract: v2             # the entry is a clock; its messages are those of the service
+entry:
+  schedule:
+    every: 5s
+  fn: { name: publishOutbox }
+outcome:
+  overlap: skip
+processes:
+  - id: claim-rows
+    kind: persistence
+    label: Claim rows
+    does: Takes up to 100 outbox rows that are due, so no other run sends them at the same time.
+    out: [ClaimedRows]
+    rules:
+      - A claim lasts 60 s. If the run crashes, the claim expires and a later run takes the rows
+      - Rows marked failed are not taken
+      - Nothing due → nothing is sent and the run ends
+    calls:
+      - to: student-db
+        sends: "UPDATE outbox SET claimedUntil = now() + 60 s WHERE id IN (SELECT rows due, not claimed, not failed LIMIT 100 FOR UPDATE SKIP LOCKED)"
+        gets: 0 rows | rows { id, channel, payload, attempts }
+  - id: send-rows
+    kind: messaging
+    label: Send rows
+    does: Sends the claimed rows and waits until every one is sent or has failed.
+    in: [ClaimedRows]
+    out: [StudentEventResults, StudentChangedResults, NoticeResults]
+    rules:
+      - No new send starts after 45 s, so sending is over before the claim ends
+    calls:
+      - to: send-by-channel
+        sends: "[ClaimedRows]"
+        gets: a result per row
+  - group: Send by channel
+    id: send-by-channel
+    description: Each channel sends its own rows, so one that is down does not hold up the others.
+    parallel: true
+    in: [ClaimedRows]
+    out:
+      StudentEventResults: send-student-registered
+      StudentChangedResults: send-student-changed
+      NoticeResults: send-registration-notice
+    steps:
+      - id: send-student-registered
+        kind: messaging
+        label: Send student.registered
+        does: Publishes the rows for Kafka.
+        in: [ClaimedRows]
+        out: [StudentEventResults]
+        rules:
+          - No ack in 5 s → the row counts as failed this time
+        calls:
+          - to: student-events
+            sends: student.registered { studentId, schoolId, occurredAt }
+            gets: ack { partition, offset } | error
+      - id: send-student-changed
+        kind: messaging
+        label: Send student-changed
+        does: Publishes the rows for SNS, which passes them on to other platforms' queues.
+        in: [ClaimedRows]
+        out: [StudentChangedResults]
+        rules:
+          - No MessageId in 5 s → the row counts as failed this time
+        calls:
+          - to: notifications-topic
+            sends: "student-changed { studentId, schoolId, change: registered }"
+            gets: MessageId | error
+      - id: send-registration-notice
+        kind: messaging
+        label: Send registration notice
+        does: Posts the rows to every subscribed partner system.
+        in: [ClaimedRows]
+        out: [NoticeResults]
+        rules:
+          - A subscriber that does not answer 2xx in 5 s → the row counts as failed this time
+          - A retry posts to every subscriber again, also those that already got it
+        calls:
+          - to: ev/registration-notice
+            sends: "POST registration-notice { studentId, schoolId }"
+            gets: 2xx from each subscriber | error
+  - id: record-results
+    kind: persistence
+    label: Record results
+    does: Removes the rows that were sent and plans the next try for the others.
+    in: [StudentEventResults, StudentChangedResults, NoticeResults]
+    rules:
+      - A crash before this step sends the rows again, so receivers must ignore a studentId they already handled
+      - Not tried in this run → the claim is given back, attempts stay as they are
+      - Failed → next try after 5 s, doubled each time up to 15 min
+      - Failed 20 times → marked failed, kept, and logged as an error with its id and channel
+    calls:
+      - to: student-db
+        id: remove-sent
+        sends: DELETE FROM outbox WHERE id IN (sent)
+        gets: ok
+      - to: student-db
+        id: plan-retry
+        sends: "UPDATE outbox SET claimedUntil, attempts, nextTryAt, lastError, failed WHERE id IN (not sent)"
+        gets: ok

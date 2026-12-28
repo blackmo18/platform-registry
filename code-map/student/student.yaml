@@ -32,9 +32,4 @@ student/student/register@v4#resolve-school: src/register/additional.ts#resolveSc
 student/student/register@v4#build-record: src/register/additional.ts#buildRecord
 student/student/register@v4#save-student: src/register/save.ts#saveStudent
 student/student/register@v4#respond: src/register/save.ts#respondCreated
-student/student/register@v4#publish-event: src/register/notify.ts#publishEvent
-student/student/register@v4#notify-all: src/register/notify.ts#notifyAll
-student/student/register@v4#publish-event-student: src/register/notify.ts#publishStudentEvent
-student/student/register@v4#publish-event-topic: src/register/notify.ts#publishStudentChanged
-student/student/register@v4#publish-event-notice: src/register/notify.ts#postRegistrationNotice
 student/student/register@v4#add-school-details: src/register/additional.ts#getAdditionalData

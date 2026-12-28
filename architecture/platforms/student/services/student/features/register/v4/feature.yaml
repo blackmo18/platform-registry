@@ -5,7 +5,7 @@ id: register
 version: 4.0.0
 status: draft          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
-summary: Creates a student after confirming the school exists in the School Directory.
+summary: Creates a student after confirming the school exists in the School Directory. Other systems are told through the outbox.
 contract: v2             # dateOfBirth replaces age
 entry:
   http: registerStudent
@@ -123,25 +123,20 @@ processes:
             gets: registeredDay
   - group: Persistence and Response
     id: persistence-and-response
-    description: Saves the student, tells others and replies.
+    description: Saves the student with the events to send, and replies.
     in: [StudentRecord]
     next: end # the reject step below is only reached by its link
     steps:
       - id: save-student
         kind: persistence
-        label: Save student
-        does: Inserts in one transaction; unique index guards double submits.
+        label: Save student and events
+        does: Saves the student and the events to send, all or nothing. The Publish outbox feature sends them.
         in: [StudentRecord]
         out: [SavedStudent]
-        calls:
-          - to: student-db
-            sends: INSERT Student { studentId, fullName, idNumber, school, dateOfBirth }
-            gets: studentId · createdAt
-      - id: publish-event
-        kind: messaging
-        label: Publish event
-        does: Tells other systems a student was registered.
-        in: [SavedStudent]
+        rules:
+          - Student and outbox rows are written in the same transaction; if one fails, nothing is saved
+          - One outbox row per channel, so a retry on one channel does not send on the others again
+          - The unique index on idNumber guards double submits → 409
         map:
           - from: student.studentId
             to: event.studentId
@@ -150,57 +145,19 @@ processes:
           - from: student.createdAt
             to: event.occurredAt
         calls:
-          - async: true
-            to: notify-all
-            sends: "[SavedStudent] → student.registered { studentId, schoolId, occurredAt }"
-          # - async: true
-          #   to: student-events
-          #   sends: student.registered { studentId, schoolId, occurredAt }
-          #   gets: ack { partition, offset }
-          # - async: true
-          #   to: notifications-topic
-          #   sends: "student-changed { studentId, schoolId, change: registered }"
-          #   gets: MessageId
-          # - async: true
-          #   to: ev/registration-notice
-          #   sends: "POST registration-notice { studentId, schoolId }"
-          #   gets: 2xx from each subscriber
+          - to: student-db
+            sends: INSERT Student { studentId, fullName, idNumber, school, dateOfBirth }
+            gets: studentId · createdAt | idNumber taken → 409
+          - to: student-db
+            id: outbox
+            sends: "INSERT outbox 3 rows { id, channel, payload, attempts: 0, nextTryAt: now() }"
+            gets: ok
       - id: respond
         kind: response
         label: Respond
         does: Returns 201 Created with the saved student.
         in: [SavedStudent]
         out: 201 Created with the Student
-  - id: notify-all
-    group: Notify all
-    description: Tells other systems a student was registered.
-    in: [SavedStudent]
-    parallel: true
-    steps:
-      - id: publish-event-student
-        kind: messaging
-        label: Publish event - student
-        calls:
-          - async: true
-            to: student-events
-            sends: student.registered { studentId, schoolId, occurredAt }
-            gets: ack { partition, offset }
-      - id: publish-event-topic
-        kind: messaging
-        label: Publish event - student topic
-        calls:
-          # - async: true
-          - to: notifications-topic
-            sends: "student-changed { studentId, schoolId, change: registered }"
-            gets: MessageId
-      - id: publish-event-notice
-        kind: messaging
-        label: Publish event - notice
-        calls:
-          - async: true
-            to: ev/registration-notice
-            sends: "POST registration-notice { studentId, schoolId }"
-            gets: 2xx from each subscriber
   - id: reject-duplicate
     kind: response
     label: Reject duplicate
