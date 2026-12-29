@@ -926,7 +926,9 @@ for (const [scheme, green] of [["light", "rgb(21, 128, 61)"], ["dark", "rgb(34, 
     await page.mouse.down();
     const pressed = page.locator(".crumbs a[aria-current]");
     await expect(pressed).toHaveCSS("color", green);
-    await expect(pressed).toHaveCSS("box-shadow", /0\.14\) 0px 0px 12px 3px/);
+    await expect(pressed).toHaveCSS("text-shadow", /0\.6\) 0px 0px 8px/);
+    await expect(pressed).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(pressed).toHaveCSS("box-shadow", "none");
     await page.mouse.up();
   });
 
