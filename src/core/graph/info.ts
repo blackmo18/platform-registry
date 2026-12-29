@@ -1,3 +1,4 @@
+import { PATTERNS, STYLES, type Pattern } from "../patterns";
 import { lineName, lineRows } from "../versions";
 import { freezeCommand } from "../commands";
 import { libraryOf, scopeOf, type Address } from "../address";
@@ -13,6 +14,17 @@ import type { Info, Reach } from "./types";
 
 export const sourceOf = (e: Entity) => `architecture/${e.source.file}:${e.source.line}`;
 /** code links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
+/** A step's or group's pattern, as rows of its details box. */
+export function patternRows(p: Pattern | undefined): [string, string][] {
+  if (!p) return [];
+  // The symbol is enough here; `code where` and the brief give the path.
+  const named = (n: string) => {
+    const symbols = p.parts.find((x) => x.name === n)?.code?.map((c) => c.symbol).filter(Boolean);
+    return symbols?.length ? `${n} (${symbols.join(", ")})` : n;
+  };
+  return [["Pattern", PATTERNS[p.use].name], ["Why", p.why], ...p.roles.map((r): [string, string] => [r.role.replace(/^./, (c) => c.toUpperCase()), r.names.map(named).join(", ")])];
+}
+
 export function codeInfo(m: Model, owner: Address, code: CodeRef[] | undefined): Pick<Info, "code"> {
   if (!code?.length) return {};
   const repo = repoOf(m.entities, owner);
@@ -106,7 +118,7 @@ export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }
   return {
     variant: variantOf(s, viewer), title: s.name, description: s.description, source: sourceOf(s),
     rows: [["Platform", m.entities[s.platform]?.name ?? s.platform], ["Facing", `${FACING_LABEL[s.facing]}: ${FACING_NOTE[s.facing]}`], ...(s.provides ? [["Provides", s.provides] as [string, string]] : []),
-      ["Code", s.code ?? s.id], ["Version", s.version], ["Owner", s.owner], ["Runtime", s.runtime], ["Repository", s.repo ?? "—"], ["Features", names(m, s.features)],
+      ["Code", s.code ?? s.id], ["Version", s.version], ["Owner", s.owner], ["Runtime", s.runtime], ...(s.style ? [["Style", `${STYLES[s.style].name}: ${s.layers.map((l) => l.id).join(", ")}`] as [string, string]] : []), ["Repository", s.repo ?? "—"], ["Features", names(m, s.features)],
       ["Contracts", s.contracts.map((c) => c.split("/").pop()).join(", ") || "—"], ...(s.events.length ? [["Channels", names(m, s.events)] as [string, string]] : []),
       ...(s.resources.length ? [["Own resources", names(m, s.resources)] as [string, string]] : []), ...(s.libraries.length ? [["Own libraries", names(m, s.libraries)] as [string, string]] : [])],
     action: { label: "Open service diagram", href: urlOf(s.address) },

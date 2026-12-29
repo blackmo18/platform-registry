@@ -61,7 +61,26 @@ Start with one feature that people often debug, not the whole service.
 | SQL, a template, a config file | the file, without `#` |
 | A shared library function | the function's address: `lib/shared/validate-uuid`. Its library needs a `repo:` |
 | A plain reply, or a step a framework does | nothing: `where` falls back to the group or feature |
+| A part of a pattern, a layer of a style | see [Patterns and styles](#patterns-and-styles) |
 | Not written yet, on a draft feature | the planned place, with `--planned` instead of `--repo` |
+
+## Patterns and styles
+
+A design with a `pattern:` or `style:` has two more kinds of address:
+
+| Address | Link |
+|---|---|
+| `<feature>#<step>/<part>` | the interface or class that plays that role |
+| `<service>#<layer>` | the layer's folder, without `#` |
+
+```bash
+npm run -s code -- set library/loans/borrow-book#check-book/book-catalog "src/main/java/com/example/loans/application/port/BookCatalog.java#BookCatalog" --repo <checkout>
+```
+
+- Link the step itself to the code that **uses** the pattern, not to the wiring that puts the parts together. The wiring may name every part; the step may not.
+- Give each part its own file. In a shared file every name is there anyway, so `verify` can only say `unsure`.
+
+`verify` then has a line per pattern and style: `holds`, `unsure`, `not built yet`, or `broken` with the file and the name that shouldn't be there. **`broken` counts on a draft too** when the code is there and wrong.
 
 ## What the file looks like
 

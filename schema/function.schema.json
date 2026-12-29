@@ -382,6 +382,59 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "pattern": {
+                "type": "object",
+                "properties": {
+                  "use": {
+                    "type": "string",
+                    "enum": [
+                      "adapter",
+                      "facade",
+                      "strategy",
+                      "factory",
+                      "template-method",
+                      "decorator"
+                    ],
+                    "description": "The pattern"
+                  },
+                  "why": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The reason it was chosen, so a reviewer can judge it"
+                  },
+                  "roles": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part>"
+                  }
+                },
+                "required": [
+                  "use",
+                  "why",
+                  "roles"
+                ],
+                "additionalProperties": false,
+                "description": "How the code behind it is arranged. It never changes what happens"
               }
             },
             "required": [
@@ -457,6 +510,59 @@
               "parallel": {
                 "description": "Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this",
                 "type": "boolean"
+              },
+              "pattern": {
+                "type": "object",
+                "properties": {
+                  "use": {
+                    "type": "string",
+                    "enum": [
+                      "adapter",
+                      "facade",
+                      "strategy",
+                      "factory",
+                      "template-method",
+                      "decorator"
+                    ],
+                    "description": "The pattern"
+                  },
+                  "why": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The reason it was chosen, so a reviewer can judge it"
+                  },
+                  "roles": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                        },
+                        {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part>"
+                  }
+                },
+                "required": [
+                  "use",
+                  "why",
+                  "roles"
+                ],
+                "additionalProperties": false,
+                "description": "How the code behind it is arranged. It never changes what happens"
               },
               "steps": {
                 "minItems": 1,
@@ -700,6 +806,59 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "pattern": {
+                      "type": "object",
+                      "properties": {
+                        "use": {
+                          "type": "string",
+                          "enum": [
+                            "adapter",
+                            "facade",
+                            "strategy",
+                            "factory",
+                            "template-method",
+                            "decorator"
+                          ],
+                          "description": "The pattern"
+                        },
+                        "why": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The reason it was chosen, so a reviewer can judge it"
+                        },
+                        "roles": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                          },
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                              },
+                              {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+                                }
+                              }
+                            ]
+                          },
+                          "description": "Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part>"
+                        }
+                      },
+                      "required": [
+                        "use",
+                        "why",
+                        "roles"
+                      ],
+                      "additionalProperties": false,
+                      "description": "How the code behind it is arranged. It never changes what happens"
                     }
                   },
                   "required": [

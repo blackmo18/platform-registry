@@ -1,4 +1,5 @@
 import type { Address } from "./address";
+import { PATTERNS, rulesInWords, STYLES, type Pattern } from "./patterns";
 import { codeText, inRepo, repoOf, type CodeRef } from "./code-ref";
 import { isDefaultLine, loadedBy } from "./versions";
 import { callVerb, consumedBy, needsEffect } from "./model/effects";
@@ -26,10 +27,12 @@ export interface Brief {
   file: string;
   /** Where the feature is written, or will be for a draft: paths from the root of the repo. */
   code?: string[];
-  service: { address: Address; name: string; owner: string; runtime: string; repo?: string };
+  service: { address: Address; name: string; owner: string; runtime: string; repo?: string; style?: { name: string; layers: { id: string; what: string; code?: string[] }[]; avoids: [string, string][] } };
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
   steps: { number: string; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[]; code?: string[] }[];
   sideEffects: string[];
+  /** How the code of a step or group is arranged, its functions' included. */
+  patterns: { name: string; at: string; why: string; roles: { role: string; what: string; names: { name: string; code?: string[] }[] }[]; rules: string[]; test: string }[];
   /** Per step and group: each name it takes in and who makes it. */
   dataflow: string[];
   callers: string[];
@@ -38,7 +41,7 @@ export interface Brief {
   diagnostics: Diagnostic[];
 }
 
-export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "async" | "parallel" | "delivery";
+export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcome" | "remote-change" | "dependency" | "async" | "parallel" | "delivery" | "pattern";
 /** Words that say what happens on failure, in a rule or a call's gets. */
 const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
 
@@ -122,6 +125,24 @@ export function featureBrief(m: Model, address: Address): Brief {
       return [line, ...inside];
     }),
   }));
+
+  // ---- Patterns: how the code is arranged ----
+  const patterns: Brief["patterns"] = [];
+  const addPatterns = (o: Pick<Feature, "steps" | "groups" | "name">, inside?: string) => {
+    for (const x of [...o.groups, ...o.steps]) {
+      const p: Pattern | undefined = x.pattern;
+      if (!p) continue;
+      const def = PATTERNS[p.use];
+      const label = "label" in x ? x.label : x.title;
+      const codeFor = (name: string, is: string) => (is === "part" ? codeOf(p.parts.find((y) => y.name === name)?.code) : is === "step" ? codeOf(o.steps.find((y) => y.id === name)?.code) : {});
+      patterns.push({
+        name: def.name, at: inside ? `${label}, in ${inside}` : label, why: p.why, test: def.test, rules: rulesInWords(p, "its own code"),
+        roles: p.roles.map((r) => ({ role: r.role, what: def.roles[r.role].what, names: r.names.map((name) => ({ name, ...codeFor(name, r.is) })) })),
+      });
+    }
+  };
+  addPatterns(f);
+  for (const t of new Set(f.steps.flatMap((st) => st.calls.map((c) => (c.to ? m.entities[c.to] : undefined))))) if (t?.kind === "function") addPatterns(t, t.name);
 
   // ---- Scenarios: what to check ----
   const success = f.entry.rows.find(([k]) => k === "Success")?.[1];
@@ -215,6 +236,7 @@ export function featureBrief(m: Model, address: Address): Brief {
       const said = FAILURE.test([...st.rules, st.does ?? "", c.gets ?? ""].join("\n"));
       if (!said) gaps.push({ kind: "async-no-failure-path", text: `${nodeName(st.id)} sends to ${name} with async: true, and nothing says what happens when that fails. Nobody waits for it, so say how a failure is retried, logged or noticed.`, at: `#process:${st.id}` });
     }
+  for (const p of patterns) scenarios.push({ kind: "pattern", text: `${p.name} at ${p.at}: ${p.test}.` });
   // A parallel group: some of its steps can fail while the others succeed.
   for (const g of f.groups.filter((x) => x.parallel))
     scenarios.push({ kind: "parallel", text: `${g.title} runs ${g.steps.length} steps side by side: cover one failing while the others succeed, and what the group does then.`, at: g.id });
@@ -276,7 +298,8 @@ export function featureBrief(m: Model, address: Address): Brief {
 
   return {
     address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`, ...codeOf(f.code),
-    service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo },
+    service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo,
+      ...(s.style ? { style: { name: STYLES[s.style].name, layers: s.layers.map((l) => ({ id: l.id, what: STYLES[s.style!].layers[l.id], ...codeOf(l.code) })), avoids: STYLES[s.style].avoids } } : {}) },
     entry: {
       label: f.entry.label, badge: f.entry.badge,
       rows: [...f.entry.rows, ...(f.entry.fn && !f.entry.inProcess ? [["Function", `${f.entry.fn.name}()`] as [string, string]] : []), ...(f.entry.fn?.rows ?? [])],
@@ -284,7 +307,7 @@ export function featureBrief(m: Model, address: Address): Brief {
       output: f.entry.output.map((x) => `${x.name}: ${x.type}${x.rule ? ` (${x.rule})` : ""}`),
       errors: f.entry.errors, outcome,
     },
-    steps, sideEffects: f.emits.map((e) => `${e.label} (${e.detail}) at ${e.calls.map((c) => c.step).join(", ")}`), dataflow, callers,
+    steps, sideEffects: f.emits.map((e) => `${e.label} (${e.detail}) at ${e.calls.map((c) => c.step).join(", ")}`), dataflow, callers, patterns,
     scenarios, gaps,
     diagnostics: m.diagnostics.filter((d) => d.file === f.source.file),
   };
@@ -303,6 +326,11 @@ export function briefMarkdown(b: Brief): string {
     out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${word(v.status)}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
   if (b.code) out.push(`- ${b.status === "draft" ? "Planned source" : "Source"}: ${b.code.map((c) => `\`${c}\``).join(", ")}`);
   out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
+  const placed = (code: string[] | undefined) => (code ? `: ${code.map((c) => `\`${c}\``).join(", ")}` : "");
+  if (b.service.style) {
+    const st = b.service.style;
+    list(`Style of the service: ${st.name}`, [...st.layers.map((l) => `${l.id}, ${l.what}${placed(l.code)}`), `Never: ${st.avoids.map(([x, y]) => `${x} uses ${y}`).join("; ")}`]);
+  }
   out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
   list("Input", b.entry.input);
   list("Output", b.entry.output);
@@ -318,6 +346,15 @@ export function briefMarkdown(b: Brief): string {
     if (st.next.length) out.push(`   - next: ${st.next.join("; ")}`);
   }
   out.push("");
+  if (b.patterns.length) {
+    out.push("## Patterns (how the code is arranged)", "");
+    for (const p of b.patterns) {
+      out.push(`- **${p.name}** at ${p.at}. Why: ${p.why}`);
+      for (const r of p.roles) out.push(`   - ${r.role}, ${r.what}: ${r.names.map((n) => `${n.name}${n.code ? ` (${n.code.map((c) => `\`${c}\``).join(", ")})` : ""}`).join(", ")}`);
+      for (const r of p.rules) out.push(`   - rule: ${r}`);
+    }
+    out.push("");
+  }
   list("Data flow (who makes what each step takes in)", b.dataflow);
   list("Side effects", b.sideEffects);
   list("Called by", b.callers, "nothing in the registry calls it");

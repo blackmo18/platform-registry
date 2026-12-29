@@ -3,10 +3,11 @@ import { callVerb, consumedBy, emitsOf } from "../../model/effects";
 import { replies } from "@/core/model/flow";
 import type { Field, Call, Entity, Feature, FlowNode, FunctionEntity, Group, Link, Model, Payload, Resource, Step } from "../../model/types";
 import { numbered } from "../../model/types";
+import { PATTERNS } from "../../patterns";
 import { exportCommand, swapCallSnippet, swapSnippet } from "../../commands";
 import { urlOf } from "../../urls";
 import { nodeId } from "../ids";
-import { chipOf, codeInfo, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
+import { chipOf, codeInfo, patternRows, entryVariant, featureInfo, infoOf, missingInfo, reachOf, REACH_ORDER, sourceOf, subOf, variantOf } from "../info";
 import type { Info, NodeData, Reach } from "../types";
 import { groupFlowText, groupLadder, stepFlowText, stepLadder, type FlowText } from "./dataflow-text";
 import { calledRows, calledSub, callParts, cell } from "./calls";
@@ -398,10 +399,10 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
       id: g.id, boxId,
       data: {
         variant: "branch", label: g.title, sub: note, selectable: true, flow: inOut(g), emits: emitsFor(g).length || undefined, ends: g.next === "end" || g.steps.some((id) => replies(stepById.get(id)!) && g.steps.at(-1) === id) || undefined,
-        final: g.final ? "final" : undefined, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
+        final: g.final ? "final" : undefined, pattern: g.pattern && PATTERNS[g.pattern.use].name, parallel: g.parallel || undefined, async: f.steps.some((st) => st.calls.some((c) => c.group === g.id && c.async)) || undefined, swap: g.swap?.same ? m.entities[g.swap.fn]?.name : undefined,
         info: {
           variant: "branch", tag: "Group", title: g.title, description: note, how, ladder, source: `architecture/${f.source.file}:${g.line}`, ...codeInfo(m, f.address, g.code),
-          rows: [["Group id", g.id], ...(ladder ? [] : [["Steps", g.steps.map((s) => nameOf(s)).join(", ")] as [string, string]]), ...flowRows(g, !!ladder), ...finalRows(g)],
+          rows: [["Group id", g.id], ...(ladder ? [] : [["Steps", g.steps.map((s) => nameOf(s)).join(", ")] as [string, string]]), ...flowRows(g, !!ladder), ...patternRows(g.pattern), ...finalRows(g)],
           links: ladder ? fnLink : [...(linksOf(g.id) ?? []), ...fnLink],
           command: commandOf(g),
         },
@@ -430,11 +431,12 @@ export function featureSpec(m: Model, f: Feature): FeatureSpec {
         label: numbered(st),
         sub: st.calls.some((c) => c.async) && !said(st.out) ? `${said(st.in) ?? "…"} → nothing back` : inOut(st),
         async: st.calls.some((c) => c.async) || undefined,
+        pattern: st.pattern && PATTERNS[st.pattern.use].name,
         emits: emitsFor(st).length || undefined,
         ends: st.next === "end" || replies(st) || undefined,
         info: {
           variant: st.kind, title: numbered(st), description: st.does, how, ladder, source: `${sourceOf(f)}`, ...codeInfo(m, f.address, st.code),
-          rows: [["Step id", st.id], ...flowRows(st, !!ladder)],
+          rows: [["Step id", st.id], ...flowRows(st, !!ladder), ...patternRows(st.pattern)],
           rules: st.rules, map: st.map,
           table: st.calls.length ? { title: "Calls", lead: true, head: ["Call", "Sends", "Receives"], rows: st.calls.map((c) => {
             if (c.group) return [`Group: ${groupById.get(c.group)?.title ?? c.group}`, cell(c.sends), cell(c.gets)];

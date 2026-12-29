@@ -3,6 +3,7 @@ import { codeText, repoOf, type CodeRef } from "./code-ref";
 import { libraryOf, withoutVersion, type Address } from "./address";
 import { entryLine } from "./graph/info";
 import type { Feature, FunctionEntity, Group, Library, Model, Service, Step } from "./model/types";
+import type { Layer, Part } from "./patterns";
 import { closest, slug } from "./text";
 
 /**
@@ -12,7 +13,7 @@ import { closest, slug } from "./text";
 
 /** A thing on the diagram that code-map/ can link. A step or group is `<feature>#<id>`. */
 export interface Entry {
-  kind: "feature" | "group" | "step" | "function";
+  kind: "feature" | "group" | "step" | "function" | "part" | "layer";
   address: string;
   /** The feature or function it belongs to. */
   owner: Address;
@@ -32,6 +33,7 @@ export function entriesOf(m: Model, scope?: Address): Entry[] {
   const body = (e: Feature | FunctionEntity, planned: boolean) => {
     for (const st of e.steps) out.push({ kind: "step", address: `${e.address}#${st.id}`, owner: e.address, label: st.label, code: st.code ?? [], planned });
     for (const g of e.groups) out.push({ kind: "group", address: `${e.address}#${g.id}`, owner: e.address, label: g.title, code: g.code ?? [], planned });
+    for (const x of [...e.steps, ...e.groups]) for (const p of x.pattern?.parts ?? []) out.push({ kind: "part", address: `${e.address}#${p.id}`, owner: e.address, label: p.name, code: p.code ?? [], planned });
   };
   const all = Object.values(m.entities).filter((e) => inside(e.address)).sort((a, b) => (a.address < b.address ? -1 : 1));
   for (const e of all) {
@@ -39,6 +41,10 @@ export function entriesOf(m: Model, scope?: Address): Entry[] {
       const planned = e.status === "draft";
       out.push({ kind: "feature", address: e.address, owner: e.address, label: e.name, code: e.code ?? [], planned });
       body(e, planned);
+    }
+    if (e.kind === "service") {
+      const planned = e.features.every(isDraft);
+      for (const l of e.layers) out.push({ kind: "layer", address: `${e.address}#${l.id}`, owner: e.address, label: l.id, code: l.code ?? [], planned });
     }
     if (e.kind === "function") {
       const planned = e.usedBy.length > 0 && e.usedBy.every((u) => isDraft(u.from));
@@ -61,7 +67,7 @@ export interface Hit {
 }
 
 /** What a person may write for a step: an address with #, a link copied from the app, or a step number. */
-export function targetOf(m: Model, text: string): { owner: Feature | FunctionEntity; part?: Step | Group } | { error: string } {
+export function targetOf(m: Model, text: string): { owner: Feature | FunctionEntity | Service; part?: Step | Group | Part | Layer } | { error: string } {
   const url = /\/platform\/([^/]+)\/service\/([^/]+)\/(feature|function)\/([^/#?]+)(?:#(.*))?$/.exec(decodeSafe(text));
   const plain = url ? `${url[1]}/${url[2]}/${url[3] === "function" ? "fn/" : ""}${url[4]}${url[5] ? `#${url[5]}` : ""}` : text;
   const [address, ...rest] = plain.split("#");
@@ -69,6 +75,12 @@ export function targetOf(m: Model, text: string): { owner: Feature | FunctionEnt
   const known = Object.values(m.entities).filter((e): e is Feature | FunctionEntity => e.kind === "feature" || e.kind === "function");
   // `…@v2` of the line its service loads is the bare address.
   const owner = known.find((e) => e.address === address) ?? known.find((e) => e.address === withoutVersion(address) && e.kind === "feature" && address.endsWith(`@v${e.major}`));
+  const service = m.entities[address];
+  if (!owner && service?.kind === "service" && id) {
+    const layer = service.layers.find((l) => l.id === id);
+    if (layer) return { owner: service, part: layer };
+    return { error: service.style ? `${address} has no layer "${id}". Its style, ${service.style}, has: ${service.layers.map((l) => l.id).join(", ")}.` : `${address} has no style: in its service.yaml, so it has no layers to link.` };
+  }
   if (!owner) {
     const guess = closest(address, known.map((e) => e.address)) ?? known.find((e) => e.address.split("/").pop() === address)?.address;
     return { error: `${address || "Nothing"} is not a feature or function.${guess ? ` Did you mean ${guess}?` : " Write <platform>/<service>/<feature>#<step>."}` };
@@ -77,6 +89,10 @@ export function targetOf(m: Model, text: string): { owner: Feature | FunctionEnt
   const nodes: (Step | Group)[] = [...owner.steps, ...owner.groups];
   const part = nodes.find((x) => x.id === id) ?? owner.steps.find((x) => x.number === id) ?? nodes.find((x) => slug("label" in x ? x.label : x.title) === slug(id));
   if (part) return { owner, part };
+  const parts = nodes.flatMap((x) => x.pattern?.parts ?? []);
+  const piece = parts.find((p) => p.id === id);
+  if (piece) return { owner, part: piece };
+  if (id.includes("/")) return { error: `${owner.address} has no pattern part "${id}".${parts.length ? ` It has: ${parts.map((p) => p.id).join(", ")}.` : " None of its steps or groups has a pattern."}` };
   const guess = closest(id, nodes.map((x) => x.id));
   return { error: `${owner.address} has no step or group "${id}".${guess ? ` Did you mean ${guess}?` : ""} It has: ${owner.steps.map((x) => x.id).join(", ")}.` };
 }
@@ -103,6 +119,11 @@ export function where(m: Model, target: string): { hits: Hit[]; address: string 
     const e = entry(a);
     return e?.code.length ? [{ entry: e, why, score: 100 }] : [];
   };
+  if (owner.kind === "service") return { address, hits: hit(address, "layer") };
+  if (part && !("next" in part || "line" in part)) {
+    const own = hit(address, "part of a pattern");
+    return own.length ? { address, hits: own } : where(m, `${owner.address}#${part.id.split("/")[0]}`);
+  }
   if (!part) {
     const own = hit(address, owner.kind);
     return { address, hits: own.length ? own : owner.steps.flatMap((st) => hit(`${address}#${st.id}`, "one of its steps")) };
@@ -196,7 +217,7 @@ export function find(m: Model, query: string): Hit[] {
   return ranked(exact ? hits.filter((h) => h.score >= 70) : hits);
 }
 /** Best first. Equal scores: linked before unlinked, a step before what holds it, then by address. */
-const KIND_ORDER = { step: 0, function: 1, group: 2, feature: 3 };
+const KIND_ORDER = { step: 0, function: 1, group: 2, feature: 3, part: 4, layer: 5 };
 function ranked(hits: Hit[]): Hit[] {
   return hits.sort((a, b) => b.score - a.score || Number(!!b.entry.code.length) - Number(!!a.entry.code.length) || KIND_ORDER[a.entry.kind] - KIND_ORDER[b.entry.kind] || (a.entry.address < b.entry.address ? -1 : 1));
 }
@@ -211,7 +232,8 @@ const COMPILED = /\.(?:[cm]?[jt]sx?)$/;
 export function findInText(m: Model, text: string): Hit[] {
   const lines = text.replace(/\\/g, "/").split(/\r?\n/);
   const hits: (Hit & { at: number })[] = [];
-  for (const e of entriesOf(m)) {
+  // A layer is a folder: every trace of the service would name it.
+  for (const e of entriesOf(m).filter((x) => x.kind !== "layer")) {
     let best: (Hit & { at: number }) | null = null;
     for (const c of e.code) {
       const seg = c.path.split("/");

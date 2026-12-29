@@ -1,0 +1,6 @@
+# H2 by default. To run the same tests on PostgreSQL, set TEST_DB_URL, TEST_DB_USERNAME and TEST_DB_PASSWORD.
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:h2:mem:loans;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}
+    username: ${TEST_DB_USERNAME:sa}
+    password: ${TEST_DB_PASSWORD:}

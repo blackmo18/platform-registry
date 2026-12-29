@@ -23,6 +23,7 @@ Recipes for short requests: "add a step", "group these", "create a service", "co
 | "group these", "call this phase …", "at the same time" | [Group steps](#group-steps) |
 | "add a dependency", "X uses / calls / reads / publishes to Y", "connect X to Y" | [Connect X to Y](#connect-x-to-y) |
 | "make this a function", "extract", "reuse this in …" | [Convert to a function](#convert-to-a-function) |
+| "use a facade here", "ports and adapters", "MVC" | [Pattern or style](#pattern-or-style) |
 | "rename", "move", "remove" | [Rename, move, remove](#rename-move-remove) |
 
 ## Create
@@ -180,6 +181,22 @@ First find what X and Y are. A line is written on the side that depends on the o
 **Then:** correct the moved steps' lines in `code-map/`. Who else needs it? Only the same service can call it. For other services, make it a library function.
 
 The export freezes the function (`final:`), so `check` warns when it changes. After a wanted change, bump its `version` and run `npm run freeze -- <p>/<s>/fn/<id>`. While it is still being designed, delete its `final:` block.
+
+## Pattern or style
+
+`pattern:` goes on the step or group whose code uses it, `style:` on `service.yaml`. Both say how code is arranged. If the request changes what happens (a retry, a queue, an order), it isn't a pattern: write it in the flow.
+
+```yml
+pattern:
+  use: adapter
+  why: The bank's format must not spread into our code.   # said by the person, or ask
+  roles:
+    port: payment-gateway        # a part: a design name, never a class or file
+    adapter: bank-client
+    wraps: charge                # the id of a call of this step
+```
+
+The roles of each pattern are in [Patterns](architecture-dsl.md#patterns). When to use which, and when none: [patterns.md](patterns.md). If nobody asked for a pattern, you may suggest one in a line of your answer; never write it.
 
 ## Rename, move, remove
 

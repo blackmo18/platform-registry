@@ -38,7 +38,7 @@ Open http://localhost:3000. While `npm run dev` runs, saving any file under `arc
 
 **Read [docs/architecture-dsl.md](docs/architecture-dsl.md).** It covers how to declare platforms, services, features, functions, libraries, resources and clients, and how to connect them. It also lists the rules `check` enforces and the conventions to follow. Its reference tables of every key and allowed value are generated from the schemas.
 
-For one change at a time (add a step, group steps, connect two services), follow [docs/write-design.md](docs/write-design.md). To turn a conversation, a Mermaid diagram or a document into YAML, follow [docs/from-conversation.md](docs/from-conversation.md). To design a service before building it, follow [docs/design-first.md](docs/design-first.md). For an example from first idea to code, read [docs/design-conversation.md](docs/design-conversation.md).
+For one change at a time (add a step, group steps, connect two services), follow [docs/write-design.md](docs/write-design.md). To turn a conversation, a Mermaid diagram or a document into YAML, follow [docs/from-conversation.md](docs/from-conversation.md). To design a service before building it, follow [docs/design-first.md](docs/design-first.md). For an example from first idea to code, read [docs/design-conversation.md](docs/design-conversation.md). To choose a design pattern or a service's style (MVC, ports and adapters), read [docs/patterns.md](docs/patterns.md), and [docs/pattern-conversation.md](docs/pattern-conversation.md) for an example built in Spring Boot.
 
 In short, each entity has its own file, and its folder decides what it belongs to:
 
@@ -61,6 +61,7 @@ architecture/
 code-map/                               # apart from the design: <address>: path#symbol, where each step is written
 examples/student-service/               # sample code and tests for two features, linked by code-map/
 examples/library-catalog-spring-boot.zip  # a design and the Spring Boot app built from it (SNS, SQS); not loaded here
+examples/library-loans/                 # the same with ports and adapters and four design patterns; not loaded here
 ```
 
 Features, resources, libraries, clients and contracts keep one folder per major line, so an old and a new version can be served side by side; minor and patch changes edit a line in place. Loading is explicit: a parent file lists each child with the line it loads (`features: { register: v2 }`), and the bare address names that line. A folder its parent does not list is not loaded. Each line has a `status` (`draft`, `live`, `deprecated`, `archived`). `npm run new` writes the file and its parent's entry together.

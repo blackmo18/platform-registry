@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../../../../../schema/resource.schema.json
+apiVersion: registry/v1
+kind: resource
+id: loans-db
+version: 0.1.0
+status: live
+name: Loans DB
+type: database
+detail: PostgreSQL · tables members, loans, fines, book_locks (one row per book, locked while a loan is saved)
+owner: Library team

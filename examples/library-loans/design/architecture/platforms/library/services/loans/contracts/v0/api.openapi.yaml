@@ -1,0 +1,69 @@
+openapi: 3.1.0
+info:
+  title: Loans API
+  version: 0.1.0
+paths:
+  /loans:
+    post:
+      operationId: borrowBook
+      summary: Borrow a book
+      x-auth: None
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanRequest"
+      responses:
+        "201":
+          description: The loan, with its receipt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          description: memberId, bookId or receipt is missing or not valid
+        "409":
+          description: The member may not borrow, or no copy is left. detail says why
+        "422":
+          description: No such member, or no such book
+        "503":
+          description: Catalog did not answer in time. Nothing is saved
+components:
+  schemas:
+    LoanRequest:
+      type: object
+      required: [memberId, bookId, receipt]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        receipt:
+          type: string
+          description: slip at the desk · message in the app
+          enum: [slip, message]
+    Loan:
+      type: object
+      required: [id, memberId, bookId, borrowedOn, dueOn, receipt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        bookId:
+          type: string
+          format: uuid
+        borrowedOn:
+          type: string
+          format: date
+        dueOn:
+          type: string
+          format: date
+        receipt:
+          type: string
+          description: the text to print or show

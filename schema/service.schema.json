@@ -50,6 +50,14 @@
       "minLength": 1,
       "description": "Language, framework or platform it runs on"
     },
+    "style": {
+      "description": "How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>, and code verify checks which layer uses which",
+      "type": "string",
+      "enum": [
+        "mvc",
+        "ports-and-adapters"
+      ]
+    },
     "repo": {
       "description": "Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to",
       "type": "string"

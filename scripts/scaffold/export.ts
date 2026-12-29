@@ -118,7 +118,11 @@ export async function exportGroup(o: ExportOptions): Promise<Change[]> {
   const content = `${toYaml(head)}processes:\n${itemText(source, steps, 2, cut)}\n`;
   // The function starts with the group's code links, and its steps with theirs. The feature keeps its own.
   const links = new Map([[mapKey(model, o.feature, group.id), fnAddr], ...[...ids].map((id): [string, string] => [mapKey(model, o.feature, id), `${fnAddr}#${id}`])]);
-  copyLinks(ws, (key) => links.get(key) ?? null);
+  copyLinks(ws, (key) => {
+    // A part of a step's pattern goes with its step.
+    const [host, part] = key.split(/\/(?=[^/#]*$)/);
+    return links.get(key) ?? (host.includes("#") && ids.has(host.split("#")[1]) && links.has(host) ? `${links.get(host)}/${part}` : null);
+  });
   const final = `# Settled: npm run check warns when this changes. To accept a change: npm run freeze -- ${fnAddr}\nfinal:\n  since: ${o.today ?? today()}\n  fingerprint: ${fingerprintOf(content)}\n`;
   ws.create(rel, withHeader(o.root, rel, "function", `# Exported from group "${group.title}" of ${feature.address}.\n${content}${final}`));
   return ws.commit(!!o.dryRun);

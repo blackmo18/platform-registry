@@ -437,6 +437,25 @@ processes:
 
 **How it's drawn.** The process reads left to right by calls. What a written `next:` link reaches sits one column to the right of what links to it (step a → step b → step c gives three columns; a step that calls a group puts the group one column to its right). Top to bottom stays the written order, whatever the column, so the process steps right and down like a staircase and the lines from a step to its dependencies never cut through another column. What simply follows in the written order stays in its column, so a feature without `next:` is one column, as before. Only the first column hangs off **Process**; written links are drawn dotted and coloured like dependency lines (by the kind of the step they point at, or of a box's first step), from the sender's right into the target's left (a box at its title). The default order is not drawn, because the numbering already shows it. Selecting anything lights the chain of links back to the first column. A box shows its `in → out` under its note and a ↗ count of its side effects. A step or group with `next: end`, or that replies (a `response` step, or a group ending in one), shows an **ends** tag. A branch's arms are drawn with their conditions as labels and `else` as "else"; an `else` or fall-through (a branch without `else`) that goes to the item below it in the same column has no line, because the numbering already shows that order. If its target sits in another column it is drawn (labelled *else* or *otherwise*), and it never moves its target's column. A final group shows **FINAL**, and **⇄ fn** when a function of the service can replace it. A group started with `async: true` shows **⇢ ASYNC**, a parallel group **PARALLEL** with a fork icon, and a step with any async call an async icon in its top-right corner. Select a step or group to light its links and what they reach; its details list **Next** and **Comes from**, or **Calls** and **Called by** for a call to a group. Among groups, a step in no group stands on its own.
 
+#### Design patterns: how the code behind a step is arranged
+
+`pattern:` on a step or a group names a design pattern, why it was chosen, and who plays each role. It never changes what happens; the flow says that.
+
+```yaml
+pattern:
+  use: strategy
+  why: Each member type works out the date its own way.
+  roles:
+    strategy: loan-period
+    variant: [child-period, adult-period, staff-period]
+```
+
+A role is played by a step of the group, a call of the step, or a **part**: something only the code has, such as an interface. A part has a design name in kebab-case and its own line in `code-map/`, `<feature>@v<n>#<step or group>/<part>`. The [reference](#patterns) lists the roles of each pattern.
+
+`style:` in `service.yaml` does the same for the whole service: `mvc` or `ports-and-adapters`. Its layers are linked as `<platform>/<service>#<layer>: <folder>`.
+
+The step shows a dotted tag, the brief has a **Patterns** section with the rules for the code, and `code verify` checks them. To choose one, read [patterns.md](patterns.md).
+
 #### Source code: where a step is written
 
 The architecture files never mention files or functions. Links live in `code-map/`, next to `architecture/`, one line per address:
@@ -753,6 +772,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 **Process flow**
 - `in` or `out` written as text, not a list of payload names (warning, in any line that is not archived). The last steps' `out` is the reply and may be text. Nothing after text can be followed, and the details box says "Data flow not checked".
+- A `pattern:` has every role of its pattern and no other; its steps and calls exist; a part's name is used once; a facade hides, and a strategy, factory or template method has, at least two (error).
 - `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
 - `next: when`: an arm that is not `<condition> -> <step>` (error); `else` not last, or two `else` arms (error); `on:` that names no call of the step, with a "did you mean" (error); an arm written with `then` (warning: run `npm run tidy`).
 - A `when:` on a link of a `next:` list (error: write a branch). A list that jumps to two or more steps at once (warning).
@@ -933,6 +953,7 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `facing` | yes | one of | `internal`, `platforms`, `client` | Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too |
 | `owner` | yes | string |  | Team that owns it |
 | `runtime` | yes | string |  | Language, framework or platform it runs on |
+| `style` |  | one of | `mvc`, `ports-and-adapters` | How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>, and code verify checks which layer uses which |
 | `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `provides` |  | string |  | What other platforms get from it; labels lines on the home page |
 | `description` | yes | string |  | What the service does |
@@ -1012,6 +1033,10 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
+| `processes[].pattern` |  | object |  | How the code behind it is arranged. It never changes what happens |
+| `processes[].pattern.use` | yes | one of | `adapter`, `facade`, `strategy`, `factory`, `template-method`, `decorator` | The pattern |
+| `processes[].pattern.why` | yes | string |  | The reason it was chosen, so a reviewer can judge it |
+| `processes[].pattern.roles` | yes | object |  | Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part> |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -1021,6 +1046,8 @@ File: `platforms/<platform>/services/<service>/features/<feature>.yaml`
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].parallel` |  | boolean |  | Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this |
+| `processes[].pattern` |  | object |  | How the code behind it is arranged. It never changes what happens |
+| `processes[].pattern` |  | object | same keys as `processes[].pattern` | How the code behind it is arranged. It never changes what happens |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
 | `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
 
@@ -1072,6 +1099,10 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].calls[].gets` |  | string |  | What comes back, including failures |
 | `processes[].calls[].effect` |  | one of | `create`, `update`, `delete`, `publish`, `read` | What the call does where it lands: create, update, delete, publish or read. Every value but read is listed in the feature's Side effects. Required on a call to another service, its feature, or an external system; guessed elsewhere: publish to an event, queue or topic, and create, update or delete in a database or cache by the statement's verb (else read). Not used on a call to a group (say async: true there instead) or to a feature of the same service, whose own steps say what changes. |
 | `processes[].calls[].async` |  | boolean |  | Start the call and go on without waiting for it. On a call to a group of this process nothing comes back (no gets:, and the group has no out:). On any other call gets: may stay: it says what the target answers, which nobody waits for. Leave it out for the usual call, which is waited for. |
+| `processes[].pattern` |  | object |  | How the code behind it is arranged. It never changes what happens |
+| `processes[].pattern.use` | yes | one of | `adapter`, `facade`, `strategy`, `factory`, `template-method`, `decorator` | The pattern |
+| `processes[].pattern.why` | yes | string |  | The reason it was chosen, so a reviewer can judge it |
+| `processes[].pattern.roles` | yes | object |  | Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part> |
 | `processes[]` |  | object |  | **A named group of steps, drawn in one box**, with these keys: |
 | `processes[].group` | yes | string |  | The title of the box these steps are drawn in |
 | `processes[].id` |  | string | matches `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` | Unique in the feature, across steps and groups; defaults to the title in kebab-case. Write it so renaming the title keeps links working |
@@ -1081,6 +1112,8 @@ File: `platforms/<platform>/services/<service>/functions/<fn>.yaml · <library f
 | `processes[].next` |  | literal | `end` | Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on |
 | `processes[].final` |  | boolean |  | Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export |
 | `processes[].parallel` |  | boolean |  | Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this |
+| `processes[].pattern` |  | object |  | How the code behind it is arranged. It never changes what happens |
+| `processes[].pattern` |  | object | same keys as `processes[].pattern` | How the code behind it is arranged. It never changes what happens |
 | `processes[].steps` | yes | object[] | at least 1 | The steps drawn in this box |
 | `processes[].steps[]` |  | object | same keys as `processes[]` | A step |
 | `final` |  | object |  | Settled: not to be changed for a while. Written by npm run export or npm run freeze |
@@ -1156,6 +1189,28 @@ File: `clients/<client>.yaml`
 | `schedule` | `schedule: { cron: "0 2 * * *", timezone: UTC }` | Started by the clock: exactly one of cron or every |
 | `webhook` | `webhook: { operation: stripeEvents, from: Stripe, event: payment_intent.succeeded }` | Another system pushes to one of our endpoints |
 | `fn` | `fn: { name: findStudent, input: [{ name: id, type: string }], output: [{ name: student, type: Student }] }` | The function that runs the feature, for code of its own service, which calls it directly instead of over the network. Optional next to an endpoint; on its own, the feature has no endpoint |
+
+### Patterns
+
+`pattern:` on a step or a group. A role is a step of the group, a call of the step, or a part, which only the code has; a variant is a step on a group and a part on a step. `host` is the code of the step or group itself.
+
+| use | Problem | On | Roles | What `code verify` checks |
+|---|---|---|---|---|
+| `adapter` | The format and errors of another system spread through our code | step | `port` (part): the interface our code calls; `adapter` (part): the only code that knows the other system; `wraps` (call): the call of this step it hides | host names port; adapter names port; host never names adapter |
+| `facade` | A caller must know several parts to get one answer | step, group | `facade` (part): the one thing the step asks; `hides` (part, 2 or more): the parts behind it | host names facade; facade names hides; host never names hides |
+| `strategy` | The same job is done in one of several ways | step, group | `strategy` (part): what every way has in common; `variant` (variant, 2 or more): the ways | host names strategy; variant names strategy; host never names variant |
+| `factory` | The input decides which kind of thing is made | step | `creator` (part): the only code that picks and makes one; `product` (part): what every kind has in common; `variant` (variant, 2 or more): the kinds | host names creator; creator names variant; variant names product; host never names variant |
+| `template-method` | The order of work is fixed, and one or two steps in it differ (inheritance) | step, group | `skeleton` (part): the parent that fixes the order; `variant` (variant, 2 or more): the children that fill in the steps | variant names skeleton; skeleton never names variant; host never names variant |
+| `decorator` | Caching, logging or retrying is mixed into the main work | step | `component` (part): the interface both sides share; `decorator` (part): adds the extra work around another one | host names component; decorator names component; host never names decorator |
+
+### Styles
+
+`style:` of a service. Each layer is a folder, linked in `code-map/` as `<service>#<layer>`.
+
+| style | When | Layers | What `code verify` checks |
+|---|---|---|---|
+| `mvc` | Little to decide: mostly reading and saving one's own data | `controller`: takes requests and answers them; `service`: does the work; `repository`: reads and writes the data | controller never uses repository; service never uses controller; repository never uses controller; repository never uses service |
+| `ports-and-adapters` | The rules are the value, or several outside systems are involved | `domain`: the business rules; `application`: the use cases, and the ports they need; `adapters`: HTTP, databases, other systems and the wiring | domain never uses application; domain never uses adapters; application never uses adapters |
 
 ### Step kinds
 

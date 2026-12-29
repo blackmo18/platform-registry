@@ -102,7 +102,7 @@ npm run -s code -- find - < trace.txt
 | `where <feature>#<step>` | its file and function. With no link of its own: a function it calls, then its group, then the feature, and it says which |
 | `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
 | `set <feature>#<step> <path#symbol>` | writes the link into `code-map/`; the architecture files stay as they are |
-| `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
+| `verify <service> --repo <checkout>` | whether every file and symbol is still there, where a moved one went, and whether the design's patterns and style hold. Exits 1 on a broken link, pattern or style |
 
 `--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
 

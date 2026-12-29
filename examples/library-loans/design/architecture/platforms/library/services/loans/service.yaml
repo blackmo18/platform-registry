@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../../../schema/service.schema.json
+apiVersion: registry/v1
+kind: service
+id: loans
+version: 0.1.0
+name: Loans Service
+facing: client
+owner: Library team
+runtime: Java 21 · Spring Boot
+style: ports-and-adapters
+repo: my-pc.local/me/library-loans
+description: Decides who may borrow a book and for how long, and keeps the loans.
+uses:
+  - to: loans-db
+    how: read / write
+  - to: library/catalog
+    how: HTTPS · reads a book
+features:
+  borrow-book: v0
+resources:
+  loans-db: v0
+libraries: {}

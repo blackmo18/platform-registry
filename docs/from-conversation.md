@@ -69,6 +69,8 @@ For one small change (add a step, connect two services), use the recipes in [wri
 | `effect`, publishes | rows in the **Side effects** box, and a **↗** count on the step |
 | `outcome` | the **Outcome** box |
 | `rules` | **Processing rules** in the details |
+| `pattern` | a dotted tag with the pattern's name on the step or group; its reason and roles in the details |
+| `style` of a service | **Style** in the service's details |
 | a line in `code-map/`, not in the architecture YAML | **Source code** in the details, as a link; also found with ⌘K |
 | `status: draft` | a dashed **DRAFT** tag on the feature's card and page |
 

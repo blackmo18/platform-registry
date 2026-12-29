@@ -255,6 +255,7 @@ th{color:var(--mute);font-weight:600}
 .codes ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}.codes code{font-size:11.5px;overflow-wrap:anywhere}
 .fin.changed{color:light-dark(#b45309,#fbbf24)}
 .swp{color:var(--c-function)}
+.pat{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;line-height:15px;border:1.2px dotted currentColor;white-space:nowrap;letter-spacing:normal;text-transform:none;color:var(--c-library)}
 .cmd{border:1.5px solid var(--line);border-radius:8px;padding:2px 10px 8px;margin-top:8px}
 .cmd h3{margin-top:6px}
 .cmd pre{margin:6px 0 0;padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--ink) 6%,var(--bg));font-size:11.5px;overflow:auto;white-space:pre}
