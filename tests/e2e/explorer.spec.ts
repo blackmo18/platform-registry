@@ -927,3 +927,42 @@ for (const [scheme, green] of [["light", "rgb(21, 128, 61)"], ["dark", "rgb(34, 
     await expect(page.locator(".crumbs a[aria-current]")).toHaveCSS("background-color", green);
     await page.mouse.up();
   });
+
+test("the breadcrumb line slides to the link pointed at or focused, and back to the current page", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(FEATURE);
+  const links = page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link");
+  /** The line is under this link's text: 8px in from each side of the link. */
+  const under = async (link: ReturnType<Page["locator"]>) =>
+    expect(async () => {
+      const [line, box] = [(await page.locator(".cline:visible").boundingBox())!, (await link.boundingBox())!];
+      expect(Math.abs(line.x - box.x - 8)).toBeLessThan(1);
+      expect(Math.abs(line.width - box.width + 16)).toBeLessThan(1.5);
+      expect(line.y).toBeGreaterThan(box.y + box.height / 2);
+      expect(line.y).toBeLessThan(box.y + box.height);
+    }).toPass({ timeout: 3000 });
+  await under(links.last());
+  await links.nth(1).hover();
+  await under(links.nth(1));
+  await links.first().hover();
+  await under(links.first());
+  await page.mouse.move(600, 500);
+  await under(links.last());
+
+  await page.keyboard.press("Tab");
+  await expect(links.first()).toBeFocused();
+  await under(links.first());
+  await links.first().blur();
+  await under(links.last());
+
+  // Following a link: the page it leads to is now the current one, and keeps the line.
+  await links.nth(1).click();
+  await expect(page).toHaveURL(/\/platform\/school$/);
+  await expect(links).toHaveCount(2);
+  await page.mouse.move(600, 500);
+  await under(links.last());
+  await page.goBack();
+  await expect(links).toHaveCount(4);
+  await under(links.last());
+  expect(errors).toEqual([]);
+});

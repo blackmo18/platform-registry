@@ -6,6 +6,7 @@ import type { PageView } from "@/core/page";
 import type { Shell } from "@/core/search";
 import { UiIcon } from "../icons";
 import { setTheme, useTheme } from "../state/theme";
+import { Breadcrumbs } from "./Breadcrumbs";
 import { PlatformFilter } from "./PlatformFilter";
 import { ProblemsDrawer } from "./ProblemsDrawer";
 import { SearchPalette } from "./SearchPalette";
@@ -32,14 +33,7 @@ export function TopBar({ crumbs, hint, filter, onFilter, busy, shell }: { crumbs
   return (
     <>
       <header className="top">
-        <nav className="crumbs" aria-label="Breadcrumbs">
-          {crumbs.map((c, i) => (
-            <span key={c.href} className="crumb">
-              {i > 0 && <span className="sep"><UiIcon name="right" /></span>}
-              <Link href={c.href} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</Link>
-            </span>
-          ))}
-        </nav>
+        <Breadcrumbs crumbs={crumbs} />
         {filter && onFilter && <PlatformFilter {...filter} onChange={onFilter} busy={!!busy} />}
         {hint && <span className="hint">{hint}</span>}
         <div className="tools">
