@@ -19,15 +19,15 @@ code,.mono{font-family:var(--f-mono),ui-monospace,monospace;font-size:13.5px;ove
 .app.page{display:block;overflow:auto}
 .top{background:var(--band);color:var(--ink);border-bottom:1px solid light-dark(var(--line),transparent);padding:12px max(2vw,16px);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .crumbs{position:relative;display:flex;flex-wrap:wrap;gap:2px;align-items:center;font-size:14px;line-height:20px}
-.crumbs a{color:var(--ink);font-weight:500;text-decoration:none;padding:6px 8px;border-radius:6px;transition:background-color .15s,color .15s}
+.crumbs a{color:var(--ink);font-weight:500;text-decoration:none;padding:6px 8px;border-radius:6px;transition:background-color .15s,box-shadow .15s,color .15s}
 .crumbs a[aria-current]{font-weight:600;font-size:15px;text-decoration:underline;text-decoration-color:var(--under);text-decoration-thickness:2px;text-underline-offset:6px}
 .crumbs a:hover,.crumbs a:focus-visible{color:var(--acc)}
-.crumbs a:active{background:var(--acc);color:var(--on-acc);text-decoration-color:currentColor}
+/* Pressed: a faint green glow, in the link and spilling past it. */
+.crumbs a:active{--glow:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc);background:var(--glow);box-shadow:0 0 12px 3px var(--glow)}
 /* The line under the current page, which slides to the link being pointed at (Breadcrumbs.tsx). It replaces the link's own underline once placed. */
 .crumbs[data-line] a[aria-current]{text-decoration-line:none}
 .cline{display:none;position:absolute;left:0;top:0;height:2px;background:var(--under);pointer-events:none;transition:transform .25s cubic-bezier(.4,0,.2,1),width .25s cubic-bezier(.4,0,.2,1)}
 .crumbs[data-line] .cline{display:block}
-.crumbs:has(a:active) .cline{background:var(--on-acc)}
 .crumbs .sep{display:flex;color:var(--sep);margin-right:2px}
 .crumbs .sep .ui-i{width:14px;height:14px;stroke-width:1.6}
 .crumb{display:flex;align-items:center}
