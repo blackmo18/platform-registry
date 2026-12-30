@@ -5,7 +5,7 @@ import type { GrpcContract } from "../contracts/types";
 import { ENTRY_KINDS, entryFn, protocolOf, type Contracts, type ModelContext } from "../entry";
 import { closest, slug } from "../text";
 import { parseArm } from "./arms";
-import { consumedBy, emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
+import { consumedBy, effectOfStatement, emitsOf, guessEffect, looksLike, needsEffect } from "./effects";
 import { functionFingerprint, stableStringify } from "./fingerprint";
 import { checkFlow, flowOf } from "./flow";
 import { requiredParents } from "./files";
@@ -615,6 +615,13 @@ export function link(files: ParsedFile[]): Model {
             hint: `Add effect: create, update or delete if it changes something there (listed in Side effects), or effect: read if it only looks.${sends ? ` "${sends}" looks like ${guess}.` : ""}`,
           });
         }
+        const store = target?.kind === "resource" && (target.type === "database" || target.type === "cache");
+        if (store && !c.effect && sends && live && !effectOfStatement(sends))
+          report({
+            ...at, severity: "warning", group: "Consistency",
+            message: `Step "${st.id}" sends "${sends}" to ${target.name}, which doesn't say whether it changes anything there, so Side effects leaves it out.`,
+            hint: "Add effect: create, update or delete if it changes something, or effect: read if it only looks. Or start sends: with the statement or method, such as INSERT, PutItem or insertOne.",
+          });
         return { id, ref: c.to, to: r.to, targetKind: r.targetKind, sends, gets: c.gets, effect: inProcess ? undefined : c.effect, async: c.async || undefined, ...(inProcess ? { inProcess } : {}), missing: r.missing, line: at.line };
       });
       const on = st.next && !Array.isArray(st.next) && st.next !== "end" ? st.next.on : undefined;

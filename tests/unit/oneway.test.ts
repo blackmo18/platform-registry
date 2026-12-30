@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asyncApiAdapter } from "@/core/contracts/asyncapi";
 import { openApiAdapter } from "@/core/contracts/openapi";
 import { ArchitectureLoader } from "@/core/model/load";
-import { guessEffect } from "@/core/model/effects";
+import { effectOfStatement, guessEffect } from "@/core/model/effects";
 import type { Call, Diagnostic, Entity, EventEntity, Feature, Model, Step } from "@/core/model/types";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
@@ -119,11 +119,33 @@ describe("emits", async () => {
     expect(["SET NX lock:{id} EX 30", "GET school:{id}", "INSERT x", "DELETE FROM x"].map((s) => guess(cache, s))).toEqual(["update", "read", "create", "delete"]);
   });
 
+  it.each([
+    ["create", ["INSERT INTO students", "db.students.insertOne({ name: 'find()' })", 'db.collection("students").insertMany([a, b])', "CREATE (s:Student { id })", "LPUSH jobs {id}", "from('students').insert(row)"]],
+    ["update", ["PutItem notices (status = queued)", "UpdateItem notices SET status = sent", "BatchWriteItem notices", "TransactWriteItems", "students.findOneAndUpdate({ id }, { $set: { age } })", "MATCH (s:Student) SET s.age = 9", "MERGE (s:Student { id })", "HSET student:{id}", "table.update_item(Key={id})", "studentRepository.save(student)"]],
+    ["delete", ["DELETE FROM outbox", "DeleteItem notices", "db.students.deleteMany({ old: true })", "MATCH (s) DELETE s", "WITH due AS (SELECT id FROM outbox) DELETE FROM outbox", "DEL lock:{id}"]],
+    ["read", ["SELECT roles WHERE id = :id FOR UPDATE", "GetItem notices", "Query notices BY sid = :sid", "db.students.find({ insert: update() }).sort({ id: 1 })", "db.students.countDocuments({})", "MATCH (s:Student) RETURN s", "WITH due AS (SELECT 1) SELECT * FROM due", "HGETALL student:{id}", "GET school:{id}"]],
+    [null, ["EXEC close_year", "CALL close_year()", "the student", "POST /students/_doc"]],
+  ])("reads %s from the statement of any database", (effect, statements) => {
+    expect(statements.map((s) => [s, effectOfStatement(s)])).toEqual(statements.map((s) => [s, effect]));
+  });
+
+  it("warns when a statement doesn't say what it does, until effect: does", async () => {
+    const sends = (text: string) => loadVariant((d) => replaceIn(d, HOOK, /^( *)sends: UPDATE schools.*$/m, `$1sends: ${text}`));
+    const about = (v: typeof m) => v.diagnostics.filter((x) => /doesn't say whether it changes anything/.test(x.message));
+    const v = await sends("EXEC touch_school");
+    expect(about(v)).toEqual([expect.objectContaining({ severity: "warning", hint: expect.stringContaining("Add effect:") })]);
+    expect(feature(v, "school/schools/school-updated").emits).toEqual([]);
+    const said = await sends("EXEC touch_school\n        effect: update");
+    expect(about(said)).toEqual([]);
+    expect(feature(said, "school/schools/school-updated").emits.map((e) => `${e.effect} ${e.to}`)).toEqual(["update school/res/school-db"]);
+    expect(about(m)).toEqual([]);
+  });
+
   // Review 3.2: a change made in another service or outside system was missing from Side effects.
   it("lists a change in another service or outside system that the call says it makes", () => {
     expect(emits("fees/payments/create-payment")).toEqual(["create fees/res/payments-db", "create fees/res/payment-provider"]);
     expect(emits("fees/payments/payment-confirmed")).toContain("create fees/ledger/post-entry");
-    expect(emits("notify/email/send-email")).toEqual(["create notify/res/email-provider"]);
+    expect(emits("notify/email/send-email")).toEqual(["create notify/res/email-provider", "update notify/res/notify-db"]);
     expect(feature(m, "fees/payments/create-payment").emits.map((e) => e.label)).toContain("creates in Payment provider");
     // A lookup that says effect: read stays out.
     expect(emits("fees/reconciliation/nightly-reconcile")).not.toContain("read fees/res/payment-provider");

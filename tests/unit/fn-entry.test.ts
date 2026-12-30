@@ -157,6 +157,17 @@ describe("entry: fn next to an endpoint", () => {
     expect(about(m, "without saying what it does there")).toHaveLength(1);
   });
 
+  it.each(["findStudent", "find_student", "Repo.find", "Repo::find", "(*Repo).Find", "valid?", "save!", "find-student", "app.core/find", "Repo#find", "Repo<T>.find", "$find", "sök"])("takes the name %s, as its language writes it", async (name) => {
+    const m = await loadVariant((d) => withFn(d, `name: "${name}"`));
+    expect(m.diagnostics).toEqual([]);
+    expect(feature(m, "student/student/find").entry.fn!.name).toBe(name);
+  });
+
+  it.each(["find student", "findStudent()", "find(id)", "2find", "src/find/handler.ts#findStudent", "find:"])("refuses %s, which is no name", async (name) => {
+    const m = await loadVariant((d) => withFn(d, `name: "${name}"`));
+    expect(m.diagnostics.some((x) => /must be only the function's name/.test(x.message))).toBe(true);
+  });
+
   it("takes no visibility: the hint says who may call it", async () => {
     const m = await loadVariant((d) => withFn(d, "name: findStudent, visibility: public"));
     expect(m.diagnostics.filter((x) => x.severity === "error")).toContainEqual(expect.objectContaining({ file: FIND, message: 'Unknown key "entry.fn.visibility".', hint: expect.stringContaining("only code of the same service") }));
