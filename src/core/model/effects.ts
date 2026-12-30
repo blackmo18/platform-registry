@@ -4,9 +4,43 @@ import type { Call, Effect, Emit, Entity, EntryPoint, Feature, FunctionEntity, R
 
 /** A lookup on another service: an HTTP GET or HEAD, or a gRPC method like Ledger.ListBalances. It changes nothing there. */
 const READS = /^\s*(?:(?:GET|HEAD)\s|(?:\w+\.)?(?:Get|List|Find|Search|Lookup|Read|Fetch|Check|Verify|Validate|Describe|Count|Introspect)(?=[A-Z\s{(]|$))/;
-const CREATES = /^\s*(?:INSERT|LPUSH|RPUSH|SADD|XADD)\b/i;
-const DELETES = /^\s*(?:DELETE|DEL|TRUNCATE|DROP)\b/i;
-const UPDATES = /^\s*(?:UPDATE|UPSERT|SET|PUT|MERGE|REPLACE|HSET|INCR|EXPIRE)\b/i;
+
+/** The first word of a statement, command or method, for databases of any kind: `INSERT`, `PutItem`, `insertOne`, `HSET`. */
+const words = (s: string) => new Set(s.split(" "));
+const VERBS: [Effect, Set<string>][] = [
+  ["create", words("insert create add append copy lpush rpush sadd xadd zadd")],
+  ["delete", words("delete del remove drop truncate unlink destroy purge flushdb flushall lpop rpop spop lrem srem zrem hdel xdel")],
+  ["update", words("update upsert set put merge replace patch modify save store write increment decrement incr incrby decr decrby expire persist setex setnx mset getset getdel hset hmset hsetnx hincrby zincrby")],
+  ["read", words("select get find query scan read fetch list count exists search lookup load aggregate distinct match with unwind show describe explain values mget hget hgetall hmget hexists hkeys hvals hlen strlen ttl keys lrange llen lindex smembers sismember scard zrange zrangebyscore zscore zrank zcard xread xrange xlen")],
+];
+/** Clauses that can come after a reading start: `MATCH (s) SET s.age = 9`, `WITH due AS (…) DELETE FROM outbox`. */
+const LATER = /\b(INSERT|CREATE|MERGE|UPDATE|SET|DELETE|REMOVE)\b/;
+
+/** What a name does by its first word; `findOneAndUpdate` and `find_or_create` by what follows the and/or. */
+function effectOfName(name: string): Effect | null {
+  const parts = name.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+  while (parts.length > 1 && /^(?:batch|bulk|transact|async|try)$/.test(parts[0])) parts.shift();
+  const of = (w: string | undefined) => VERBS.find(([, set]) => !!w && set.has(w))?.[0] ?? null;
+  const first = of(parts[0]);
+  const joined = parts.findIndex((w) => w === "and" || w === "or");
+  return first === "read" && joined > 0 ? (of(parts[joined + 1]) ?? first) : first;
+}
+
+/** What a statement sent to a database or cache does there, or null when its words don't say. */
+export function effectOfStatement(sends: string): Effect | null {
+  const text = sends.trim();
+  // A chain of methods: db.students.insertOne({…}), db.collection("students").find({…}). What is inside the brackets is data.
+  if (/^[\w$]+(?:\.[\w$]+)*\(/.test(text)) {
+    let depth = 0;
+    const chain = [...text.replace(/"[^"]*"|'[^']*'/g, "")].filter((c) => (c === "(" ? depth++ === 0 : c === ")" ? (depth--, false) : depth === 0)).join("");
+    const found = [...chain.matchAll(/([\w$]+)\(/g)].map((x) => effectOfName(x[1]));
+    return found.find((e) => e && e !== "read") ?? found.find((e) => e) ?? null;
+  }
+  const name = /^[\w$]+(?:\.[\w$]+)*/.exec(text)?.[0].split(".").pop();
+  const effect = name ? effectOfName(name) : null;
+  const later = effect === "read" && /^(?:MATCH|WITH|UNWIND)\b/i.test(text) ? LATER.exec(text)?.[1] : undefined;
+  return later ? effectOfName(later) : effect;
+}
 
 /** The values `effect:` takes. Every one but read is listed in Side effects. */
 export const EFFECTS = ["create", "update", "delete", "publish", "read"] as const;
@@ -30,8 +64,8 @@ export function looksLike(call: Call): "read" | "create" | "update" | "delete" {
 
 /**
  * What a call does when its `effect:` is not written. Guessed only where the target says it: an event, queue or
- * topic is published to; a database or cache is created in, updated or deleted from by the statement's verb, and
- * read otherwise. A service, a feature or an external system is not guessed: `effect:` is required there, and
+ * topic is published to; a database or cache is created in, updated, deleted from or read by the statement's verb,
+ * and null when that verb isn't known (check asks for `effect:` then). A service, a feature or an external system is not guessed: `effect:` is required there, and
  * check warns without it. Calls to the channel the feature consumes, or to the queue carrying it, are receiving.
  */
 export function guessEffect(call: Call, step: Step, target: Entity, consumed: ReadonlySet<Address>): Effect | null {
@@ -40,11 +74,8 @@ export function guessEffect(call: Call, step: Step, target: Entity, consumed: Re
   if (target.kind !== "resource") return null;
   if (target.type === "queue" || target.type === "topic") return "publish";
   if (target.type === "database" || target.type === "cache") {
-    const s = call.sends ?? "";
-    if (CREATES.test(s)) return "create";
-    if (DELETES.test(s)) return "delete";
-    if (UPDATES.test(s) || (step.kind === "persistence" && !s)) return "update";
-    return "read";
+    if (!call.sends) return step.kind === "persistence" ? "update" : "read";
+    return effectOfStatement(call.sends);
   }
   return null;
 }

@@ -5,9 +5,15 @@ import type { EntryKind } from "./types";
 const text = z.string().min(1, "must not be empty");
 const field = z.strictObject({ name: text.describe("Parameter or result name"), type: text.describe("Its type, as written in code"), description: z.string().optional().describe("A note shown next to it") }).describe("{ name, type, description? }");
 
+/**
+ * A function's name as its own language writes it: findStudent, Repo::find, (*Repo).Find, valid?, find-student.
+ * Only what no name has is refused: a space, a digit in front, the call's brackets behind it, or a file path with #.
+ */
+const FN_NAME = /^(?!\d)(?!.*\/.*#)\S*[^\s().,:;]$/;
+
 const value = z
   .strictObject({
-    name: z.string().regex(/^[A-Za-z_$][\w$.]*$/, "must be a name as written in code, such as findStudent").describe("The function's name in code"),
+    name: z.string().regex(FN_NAME, "must be only the function's name as its language writes it, such as findStudent, Repo::find or (*Repo).Find: no spaces, no () behind it, no file path").describe("The function's name, as its language writes it"),
     input: z.array(field).optional().describe("What the caller passes. Only without an endpoint: with one, the contract says it"),
     output: z.array(field).optional().describe("What the caller gets back. Only without an endpoint"),
     throws: z.array(text).optional().describe("Error codes the caller can get. Only without an endpoint"),
