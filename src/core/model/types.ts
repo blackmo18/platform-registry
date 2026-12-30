@@ -1,6 +1,7 @@
 import type { Address, EntityKind, ScopeLevel } from "../address";
 import type { Broker } from "../brokers";
 import type { CodeRef } from "../code-ref";
+import type { Layer, Pattern, StyleId } from "../patterns";
 import type { FACINGS, STEP_KINDS } from "./schemas";
 
 /** Everything here is plain data, so the model can be cached and sent from server to client as is. */
@@ -79,6 +80,9 @@ export interface Service extends Base {
   facing: Facing;
   owner: string;
   runtime: string;
+  /** How its code is arranged, and the folder of each layer. */
+  style?: StyleId;
+  layers: Layer[];
   repo?: string;
   provides?: string;
   description: string;
@@ -265,6 +269,7 @@ export interface Step extends FlowNode {
   calls: Call[];
   /** Where it is written, or will be for a draft. */
   code?: CodeRef[];
+  pattern?: Pattern;
   /**
    * A branch with no `else`: where the flow goes when no condition holds. The id of the item after it,
    * "end" when nothing follows, or "return" in a called group, which goes back to its caller.
@@ -278,6 +283,7 @@ export interface Group extends FlowNode {
   title: string;
   description?: string;
   code?: CodeRef[];
+  pattern?: Pattern;
   /** Settled; may be exported to a function of the service. */
   final: boolean;
   /** Its steps run side by side, each with the group's in; it is done when all have finished. */

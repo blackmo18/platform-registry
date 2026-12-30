@@ -1,0 +1,27 @@
+# Where the design is written in code. <address>: path#symbol, from the folder repo: names.
+# Write links with: npm run -s code -- set <feature>#<step> <path#symbol>
+
+library/loans#domain: src/main/java/com/example/loans/domain
+library/loans#application: src/main/java/com/example/loans/application
+library/loans#adapters: src/main/java/com/example/loans/adapters
+library/loans/borrow-book@v0: src/main/java/com/example/loans/application/BorrowBook.java#BorrowBook.borrowBook
+library/loans/borrow-book@v0#validate-input: src/main/java/com/example/loans/adapters/web/LoanRequest.java#LoanRequest
+library/loans/borrow-book@v0#check-book: src/main/java/com/example/loans/application/BorrowBook.java#BorrowBook.borrowBook
+library/loans/borrow-book@v0#check-book/book-catalog: src/main/java/com/example/loans/application/port/BookCatalog.java#BookCatalog
+library/loans/borrow-book@v0#check-book/catalog-client: src/main/java/com/example/loans/adapters/catalog/CatalogClient.java#CatalogClient
+library/loans/borrow-book@v0#check-member: src/main/java/com/example/loans/application/BorrowBook.java#BorrowBook.borrowBook
+library/loans/borrow-book@v0#check-member/member-standing: src/main/java/com/example/loans/application/MemberStanding.java#MemberStanding
+library/loans/borrow-book@v0#check-member/members: src/main/java/com/example/loans/application/port/Members.java#Members
+library/loans/borrow-book@v0#check-member/open-loans: src/main/java/com/example/loans/application/port/OpenLoans.java#OpenLoans
+library/loans/borrow-book@v0#check-member/fines: src/main/java/com/example/loans/application/port/Fines.java#Fines
+library/loans/borrow-book@v0#set-due-date: src/main/java/com/example/loans/domain/DueDates.java#DueDates.dueOn
+library/loans/borrow-book@v0#set-due-date/loan-period: src/main/java/com/example/loans/domain/LoanPeriod.java#LoanPeriod
+library/loans/borrow-book@v0#set-due-date/child-period: src/main/java/com/example/loans/domain/ChildPeriod.java#ChildPeriod
+library/loans/borrow-book@v0#set-due-date/adult-period: src/main/java/com/example/loans/domain/AdultPeriod.java#AdultPeriod
+library/loans/borrow-book@v0#set-due-date/staff-period: src/main/java/com/example/loans/domain/StaffPeriod.java#StaffPeriod
+library/loans/borrow-book@v0#save-loan: src/main/java/com/example/loans/adapters/db/JdbcLoans.java#JdbcLoans.saveIfCopyLeft
+library/loans/borrow-book@v0#make-receipt: src/main/java/com/example/loans/application/BorrowBook.java#BorrowBook.borrowBook
+library/loans/borrow-book@v0#make-receipt/receipt-maker: src/main/java/com/example/loans/domain/ReceiptMaker.java#ReceiptMaker
+library/loans/borrow-book@v0#make-receipt/receipt: src/main/java/com/example/loans/domain/Receipt.java#Receipt
+library/loans/borrow-book@v0#make-receipt/slip-receipt: src/main/java/com/example/loans/domain/SlipReceipt.java#SlipReceipt
+library/loans/borrow-book@v0#make-receipt/message-receipt: src/main/java/com/example/loans/domain/MessageReceipt.java#MessageReceipt

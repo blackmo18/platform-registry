@@ -16,7 +16,7 @@ export const USAGE = `Usage: npm run -s code -- <command>
   where <feature>#<step>                          the file and function of a step (also a feature, or a link copied from the app)
   find <text>                                     steps by file, symbol, error code or words
   find -                                          the same for a stack trace or log on stdin
-  set <feature>#<step> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
+  set <feature>#<step>[/<part>] | <service>#<layer> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
   verify <service> --repo <checkout>              is every linked file and symbol still there
 Options: --repo <root of a local checkout>  --all  --json
 Exit: 0 found · 1 not found, or a broken link · 2 wrong usage`;

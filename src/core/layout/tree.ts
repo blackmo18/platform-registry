@@ -18,8 +18,8 @@ const TITLE = { chars: 22, line: 20, max: 2 };
  * A title that still wraps where the layout planned one line ends in "…" on that line, as before.
  */
 const HEAD = { chars: 28, width: 228 };
-/** Widths a group's pills are drawn at (.emt, .par, .asy, .fin, .swp, .ends in theme.css), a little generous, and the gap between them. */
-const PILL = { emits: 38, parallel: 98, async: 70, final: 60, changed: 112, swap: 50, ends: 56, gap: 6 };
+/** Widths a group's pills are drawn at (.emt, .par, .asy, .pat, .fin, .swp, .ends in theme.css), a little generous, and the gap between them. */
+const PILL = { emits: 38, parallel: 98, async: 70, final: 60, changed: 112, swap: 50, ends: 56, patternChar: 6.5, gap: 6 };
 
 /** The height a box is drawn at (see .sch in theme.css): title and padding, then one 26px row per field; without fields, a title may take two lines. */
 export const heightOf = (d: NodeData) => (d.fields ? 72 + 26 * Math.max(d.fields.length, 1) : stepHeight(d));
@@ -80,12 +80,12 @@ export const stepHeight = (d: NodeData) => SIZE.cardH + (titleLines(d) - 1) * TI
 const stepAt = (st: Step, x: number, y: number): GraphNode => ({ ...at(st.id, { ...st.data, titleLines: titleLines(st.data) }, x, y), height: stepHeight(st.data) });
 
 /**
- * Rows a group's pills (↗ n, parallel, async, final, ⇄ fn, ends) take under its title, where they wrap.
+ * Rows a group's pills (↗ n, parallel, async, pattern, final, ⇄ fn, ends) take under its title, where they wrap.
  * 0 when it has none.
  */
 export function pillRows(d: NodeData) {
   const widths = [
-    d.emits ? PILL.emits : 0, d.parallel ? PILL.parallel : 0, d.async ? PILL.async : 0,
+    d.emits ? PILL.emits : 0, d.parallel ? PILL.parallel : 0, d.async ? PILL.async : 0, d.pattern ? 18 + PILL.patternChar * d.pattern.length : 0,
     d.final ? (d.final === "changed" ? PILL.changed : PILL.final) : 0, d.swap ? PILL.swap : 0, d.ends ? PILL.ends : 0,
   ].filter(Boolean);
   let rows = 0;

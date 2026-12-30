@@ -1,0 +1,24 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: library-loans
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/loans}
+    username: ${DB_USERNAME:loans}
+    password: ${DB_PASSWORD:loans}
+  sql:
+    init:
+      mode: always # runs schema.sql at start
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-numbers-for-enums: true
+
+loans:
+  catalog-url: ${CATALOG_URL:http://localhost:8080}
+  catalog-timeout: 2s
+  time-zone: ${LIBRARY_TIME_ZONE:UTC} # decides which day "today" is

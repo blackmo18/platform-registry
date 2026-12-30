@@ -3,6 +3,7 @@ import { ARM_PATTERN } from "./arms";
 import { ID_PATTERN, RESERVED_IDS } from "../address";
 import { BROKERS } from "../brokers";
 import { EntrySchema } from "../entry";
+import { PATTERN_IDS, STYLE_IDS } from "../patterns";
 
 /**
  * One strict schema per entity kind. Strict means an unknown or misspelt key is an error,
@@ -63,6 +64,7 @@ export const ServiceSchema = z.strictObject({
   facing: z.enum(FACINGS).describe("Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too"),
   owner: text.describe("Team that owns it"),
   runtime: text.describe("Language, framework or platform it runs on"),
+  style: z.enum(STYLE_IDS).optional().describe("How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>"),
   repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
   description: text.describe("What the service does"),
@@ -122,6 +124,12 @@ const next = z
   .union([z.literal("end"), z.array(link).min(1, "next needs at least one link, or write next: end"), branch])
   .describe("Where the flow goes next: end; a jump, [{ to, pass? }]; or a branch, { on?, when: [- <condition> -> <step>, - else -> <step>] }. Left out, it goes to the item after this one. A response step ends the process by itself");
 
+const pattern = z.strictObject({
+  use: z.enum(PATTERN_IDS).describe("The pattern"),
+  why: text.describe("The reason it was chosen, so a reviewer can judge it"),
+  roles: z.record(nodeIdText, z.union([nodeIdText, z.array(nodeIdText).min(1)])).describe("Who plays which role: a step of the group, a call of the step, or a part, which only the code has. A part gets a design name such as payment-gateway, never a class or file name; code-map/ links it as <step>/<part>"),
+}).describe("How the code behind it is arranged. It never changes what happens");
+
 const step = z.strictObject({
   id: nodeIdText.describe("Unique in the feature, across steps and groups; used in next: to, calls: to (a group), links (#process:<id>) and ack: after <id>"),
   kind: z.enum(STEP_KINDS).describe("Sets the step's colour and icon"),
@@ -133,6 +141,7 @@ const step = z.strictObject({
   rules: z.array(z.string()).optional().describe("Business rules the step enforces"),
   map: z.array(z.strictObject({ from: text.describe("Source field or expression"), to: text.describe("Target field") })).optional().describe("Field mappings, from → to"),
   calls: z.array(call).optional().describe("Everything the step calls"),
+  pattern: pattern.optional(),
 }).describe("A step");
 
 const stepGroup = z.strictObject({
@@ -147,6 +156,7 @@ const stepGroup = z.strictObject({
   next: z.literal("end", { error: "a group can't link to a step or group: put next: on the step inside it that hands on. A group may only say next: end" }).optional().describe("Only `end`: the process stops after this group. Links onward are written on the step inside it that hands on"),
   final: z.boolean().optional().describe("Settled: not to be changed for a while. A final group can be exported to a function of the service with npm run export"),
   parallel: z.boolean().optional().describe("Its steps run side by side, each with the group's in, and the group is done when all have finished. Its steps have no next:, and none takes in what a sibling makes. Only a group can say this"),
+  pattern: pattern.optional(),
   steps: z.array(step).min(1, "a group needs at least one step").describe("The steps drawn in this box"),
 }).describe("A named group of steps, drawn in one box");
 

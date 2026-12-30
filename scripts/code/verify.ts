@@ -19,6 +19,12 @@ export interface Check {
 }
 
 export function checkLink(c: Checkout, entry: Entry, ref: CodeRef): Check {
+  // A layer is a folder, not a file: something must be in it.
+  if (entry.kind === "layer") {
+    const folder = `${ref.path.replace(/\/+$/, "")}/`;
+    const there = c.sources().some((f) => f.startsWith(folder));
+    return { entry, ref, state: there ? "built" : entry.planned ? "planned" : "broken", place: null, ...(there ? {} : { why: `no code in ${folder}` }) };
+  }
   const text = c.read(ref.path);
   if (text !== null && holds(ref.path, text, ref.symbol)) {
     const place = ref.symbol ? c.place(ref.path, ref.symbol) : null;

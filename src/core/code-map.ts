@@ -1,7 +1,7 @@
 import { LineCounter, isMap, isPair, isScalar, isSeq, parseDocument, type Node } from "yaml";
 import { libraryOf, withVersion, withoutVersion, type Address } from "./address";
 import { codeProblem, parseCode, repoOf, type CodeRef } from "./code-ref";
-import type { Diagnostic, Feature, FunctionEntity, Library, Model } from "./model/types";
+import type { Diagnostic, Feature, FunctionEntity, Library, Model, Service } from "./model/types";
 import { closest } from "./text";
 
 /**
@@ -14,7 +14,7 @@ export const MAP_DIR = "../code-map";
 /** The file a service's or library's links are written to. Any file in the folder is read; this only keeps them tidy. */
 export const mapFile = (scope: Address) => `${MAP_DIR}/${withoutVersion(scope).replace(/^lib\//, "libraries/")}.yaml`;
 
-/** A step or group is `<owner>#<id>`. Features and libraries always name their line, so a link stays with it when another line becomes the default. */
+/** A step or group is `<owner>#<id>`, a part of its pattern `<owner>#<id>/<part>`, a layer `<service>#<layer>`. Features and libraries always name their line, so a link stays with it when another line becomes the default. */
 export function mapKey(m: Model, owner: Address, part?: string): string {
   const e = m.entities[owner];
   const lib = libraryOf(owner);
@@ -25,11 +25,15 @@ export function mapKey(m: Model, owner: Address, part?: string): string {
 /** Puts the links on the model's features, functions, steps and groups, and reports the ones that can't be used. */
 export function applyCodeMap(m: Model, files: { file: string; text: string }[]): void {
   if (!files.length) return;
-  const targets = new Map<string, { owner: Feature | FunctionEntity; on: { code?: CodeRef[] } }>();
+  const targets = new Map<string, { owner: Feature | FunctionEntity | Service; on: { code?: CodeRef[] } }>();
   for (const e of Object.values(m.entities)) {
+    if (e.kind === "service") for (const l of e.layers) targets.set(mapKey(m, e.address, l.id), { owner: e, on: l });
     if (e.kind !== "feature" && e.kind !== "function") continue;
     targets.set(mapKey(m, e.address), { owner: e, on: e });
-    for (const x of [...e.groups, ...e.steps]) targets.set(mapKey(m, e.address, x.id), { owner: e, on: x });
+    for (const x of [...e.groups, ...e.steps]) {
+      targets.set(mapKey(m, e.address, x.id), { owner: e, on: x });
+      for (const p of x.pattern?.parts ?? []) targets.set(mapKey(m, e.address, p.id), { owner: e, on: p });
+    }
   }
   const noRepo = new Set<Address>();
   for (const { file, text } of files) {
@@ -74,7 +78,7 @@ export function applyCodeMap(m: Model, files: { file: string; text: string }[]):
         const e = m.entities[owner];
         const exact = e?.kind === "feature" || e?.kind === "function" ? mapKey(m, owner, part) : key;
         const guess = targets.has(exact) ? exact : closest(key, [...targets.keys()]);
-        report(at, "warning", `${key} is not a feature, function, step or group.`, `${guess ? `Did you mean ${guess}? ` : ""}Correct the address after a rename, or delete the line.`);
+        report(at, "warning", `${key} is not a feature, function, step, group, part of a pattern or layer of a service.`, `${guess ? `Did you mean ${guess}? ` : ""}Correct the address after a rename, or delete the line.`);
         continue;
       }
       if (t.on.code) {

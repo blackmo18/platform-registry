@@ -81,6 +81,8 @@ export type NodeData = {
   async?: boolean;
   /** A feature that is designed but not served yet: a dashed DRAFT tag. */
   draft?: boolean;
+  /** Steps and groups: the design pattern of the code behind it. */
+  pattern?: string;
   /** A group whose steps run side by side. */
   parallel?: boolean;
   /** A group with the same content as a service function of its id: the function's name. */

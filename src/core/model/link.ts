@@ -1,3 +1,4 @@
+import { PATTERNS, readPattern, STYLES } from "../patterns";
 import { addr, candidates, ID_PATTERN, listedIn, REGISTRY_FILE, VERSIONED_KINDS, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
 import { BROKER_LABEL, brokerOf, subscribesTo } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
@@ -205,7 +206,7 @@ export function link(files: ParsedFile[]): Model {
     const d = f.doc as ServiceDoc;
     entities[f.address] = {
       address: f.address, kind: "service", id: d.id, version: d.version, name: d.name, source: src(f), platform: platformOf(f.address)!, code: d.code, facing: d.facing, owner: d.owner,
-      runtime: d.runtime, repo: d.repo, provides: d.provides, description: d.description, features: [], functions: [], events: [], resources: [], libraries: [], uses: [],
+      runtime: d.runtime, style: d.style, layers: d.style ? Object.keys(STYLES[d.style].layers).map((id) => ({ id })) : [], repo: d.repo, provides: d.provides, description: d.description, features: [], functions: [], events: [], resources: [], libraries: [], uses: [],
       contracts: files.filter((x) => (x.role === "openapi" || x.role === "grpc" || x.role === "asyncapi") && x.service === f.address).map((x) => x.file).sort(),
     } satisfies Service;
   }
@@ -528,6 +529,12 @@ export function link(files: ParsedFile[]): Model {
       });
       return arms.flatMap(({ arm, k }) => (arm ? [{ to: arm.to, ...(arm.when ? { when: arm.when } : { otherwise: true as const }), pass: arm.pass, line: src(f, [...path, "next", "when", k]).line }] : []));
     };
+    const patternOf = (d: StepDoc["pattern"], path: (string | number)[], host: Parameters<typeof readPattern>[1]) => {
+      if (!d) return {};
+      const { pattern, problems } = readPattern(d, host);
+      for (const p of problems) report({ ...src(f, [...path, "pattern", ...p.path]), message: p.message, hint: p.hint });
+      return { pattern };
+    };
     const items: string[] = [];
     const groupIds = new Set<string>();
     const groups: Group[] = [];
@@ -548,6 +555,7 @@ export function link(files: ParsedFile[]): Model {
         id: gid, title: entry.group, description: entry.description, in: payload(entry.in), out: entry.out ? { names: Object.keys(entry.out) } : {}, sources: entry.out ?? {}, final: entry.final ?? false, parallel: entry.parallel || undefined,
         next: linksOf(entry, path), line: src(f, path).line,
         steps: entry.steps.map((st) => st.id),
+        ...patternOf(entry.pattern, path, { id: gid, steps: entry.steps.map((st) => st.id) }),
       });
       if (entry.parallel) {
         // Side by side: no order inside, so no links inside, and something to wait for.
@@ -618,10 +626,39 @@ export function link(files: ParsedFile[]): Model {
         id: st.id, number: String(i + 1), position: i + 1, kind: st.kind, label: st.label, group, does: st.does, in: payload(st.in), out: payload(st.out),
         next: linksOf(st, path), ...(on ? { on } : {}), line: src(f, path).line,
         rules: st.rules ?? [], map: (st.map ?? []).map((m) => [m.from, m.to]), calls,
+        ...patternOf(st.pattern, path, { id: st.id, calls: [...callIds] }),
       };
     });
     numberSteps(steps, nodeAt, what);
     const flow = flowOf(items, groups, steps);
+    // Variants are ways to do one job, but steps of a group run one after the other. So a branch picks one of them,
+    // or the group is parallel, which says that each does its own share. Otherwise the diagram would show a sequence.
+    for (const g of groups) {
+      if (g.parallel) continue;
+      const role = g.pattern?.roles.find((r) => r.is === "step");
+      if (!role) continue;
+      const spot = src(f, [...paths.get(g.id)!, "pattern", "roles", role.role]);
+      const name = PATTERNS[g.pattern!.use].name;
+      const hint = "Make them one step, with the pattern on it and the variants as its parts. Or branch to one of them, and let each jump to the step after the group. Or, when every one runs for its own share, write parallel: true.";
+      const then = (from: string) => {
+        const seen = new Set<string>();
+        const todo = [from];
+        while (todo.length) {
+          const id = todo.pop()!;
+          for (const l of flow) if (l.from === id && l.call === undefined && !seen.has(l.to)) {
+            seen.add(l.to);
+            todo.push(l.to);
+          }
+        }
+        return seen;
+      };
+      for (const a of role.names) {
+        const b = role.names.find((x) => x !== a && then(a).has(x));
+        if (!b) continue;
+        report({ ...spot, message: `${name} at "${g.id}" has variants that run one after the other: "${b}" comes after "${a}".`, hint });
+        break;
+      }
+    }
     // A call always comes back, so a group that replies to the client can't be called: the reply would end the request.
     for (const st of steps)
       st.calls.forEach((c, j) => {

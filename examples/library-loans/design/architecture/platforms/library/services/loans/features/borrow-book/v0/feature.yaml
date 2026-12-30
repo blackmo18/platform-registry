@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=../../../../../../../../schema/feature.schema.json
+apiVersion: registry/v1
+kind: feature
+id: borrow-book
+version: 0.1.0
+status: draft
+name: Borrow a book
+summary: Lends one copy of a book to a member and returns the due date and a receipt.
+entry:
+  http: borrowBook
+  fn:
+    name: borrowBook
+processes:
+  - id: validate-input
+    kind: validation
+    label: Validate input
+    does: Checks the request's fields.
+    in: [request]
+    out: [LoanRequest]
+    rules:
+      - memberId and bookId are UUIDs, and receipt is slip or message → 400
+
+  - id: check-book
+    kind: integration
+    label: Find the book
+    does: Asks Catalog whether the book exists and how many copies the library has.
+    in: [LoanRequest]
+    out: [Book]
+    rules:
+      - No answer within 2 seconds, or an error from Catalog → 503, nothing saved
+    calls:
+      - to: library/catalog/get-book
+        id: get-book
+        sends: "GET /books/{id} · { id: bookId }"
+        gets: Book { id, title, copies } | 404 | no answer
+        effect: read
+    pattern:
+      use: adapter
+      why: Catalog's JSON and status codes must not spread into the lending rules.
+      roles:
+        port: book-catalog
+        adapter: catalog-client
+        wraps: get-book
+    next:
+      on: get-book
+      when:
+        - 404 -> reject-unknown-book
+        - no answer -> catalog-unavailable
+        - else -> check-member
+
+  - id: check-member
+    kind: persistence
+    label: Check the member
+    does: Asks whether this member may borrow now, and if not, why.
+    in: [LoanRequest]
+    out: [Member]
+    rules:
+      - A blocked member may not borrow
+      - A member with 5 books out may not borrow
+      - A member with more than 10.00 in unpaid fines may not borrow
+      - Several reasons at once → the first of these, in this order
+    calls:
+      - to: loans-db
+        id: read-member
+        sends: SELECT members WHERE id = :memberId
+        gets: Member { id, name, type, blocked } | 0 rows
+      - to: loans-db
+        id: count-loans
+        sends: SELECT count(*) FROM loans WHERE member_id = :memberId AND returned_on IS NULL
+        gets: number of books out
+      - to: loans-db
+        id: sum-fines
+        sends: SELECT sum(amount) FROM fines WHERE member_id = :memberId AND paid = false
+        gets: unpaid amount
+    pattern:
+      use: facade
+      why: Three reads give one answer, and the borrowing step should ask one question.
+      roles:
+        facade: member-standing
+        hides: [members, open-loans, fines]
+    next:
+      when:
+        - unknown member -> reject-unknown-member
+        - may not borrow -> reject-member
+        - else -> set-due-date
+
+  - id: set-due-date
+    kind: processing
+    label: Work out the due date
+    does: Lets the loan period of the member's type work out the date from today.
+    in: [Member]
+    out: [DueDate]
+    rules:
+      - child 14 days, adult 21 days
+      - staff until the next 30 June or 31 December; fewer than 14 days away → the one after it
+      - A member type without a period stops the app from starting
+    pattern:
+      use: strategy
+      why: Each member type works out the date its own way, and these rules change every year.
+      roles:
+        strategy: loan-period
+        variant: [child-period, adult-period, staff-period]
+
+  - id: save-loan
+    kind: persistence
+    label: Save the loan
+    does: Counts the copies that are out and saves the loan, in one transaction.
+    in: [LoanRequest, Book, DueDate]
+    out: [Loan]
+    rules:
+      - One loan per book at a time, so two requests can't both take the last copy
+      - All copies out → 409, and nothing is saved
+      - Two requests of one member at the same moment may end at 6 books out; accepted
+    calls:
+      - to: loans-db
+        id: lock-book
+        sends: SELECT book_locks WHERE book_id = :bookId FOR UPDATE
+        gets: the lock, held until the commit
+      - to: loans-db
+        id: count-out
+        sends: SELECT count(*) FROM loans WHERE book_id = :bookId AND returned_on IS NULL
+        gets: a copy is left | all copies out
+      - to: loans-db
+        id: insert-loan
+        sends: "INSERT loans { id, memberId, bookId, borrowedOn, dueOn }"
+        gets: 1 row
+    next:
+      on: count-out
+      when:
+        - all copies out -> reject-no-copy
+        - else -> make-receipt
+
+  - id: make-receipt
+    kind: processing
+    label: Make the receipt
+    does: Writes the receipt in the form the request asked for.
+    in: [LoanRequest, Book, Loan]
+    out: [Receipt]
+    rules:
+      - slip is at most 32 characters a line; a longer title is wrapped
+      - message is one sentence
+    pattern:
+      use: factory
+      why: The request decides which kind of receipt is made, and only one place should know the kinds.
+      roles:
+        creator: receipt-maker
+        product: receipt
+        variant: [slip-receipt, message-receipt]
+
+  - id: respond
+    kind: response
+    label: Respond
+    does: Returns the loan with its receipt.
+    in: [Loan, Receipt]
+    out: 201 Created with the Loan
+
+  - id: reject-unknown-book
+    kind: response
+    label: Reject unknown book
+    does: Catalog has no book with this id.
+    out: 422 Unprocessable Content
+
+  - id: catalog-unavailable
+    kind: response
+    label: Catalog unavailable
+    does: Says that the loan can't be made right now.
+    out: 503 Service Unavailable
+
+  - id: reject-unknown-member
+    kind: response
+    label: Reject unknown member
+    does: No member has this id.
+    out: 422 Unprocessable Content
+
+  - id: reject-member
+    kind: response
+    label: Refuse the member
+    does: Says why this member may not borrow.
+    out: 409 Conflict with the reason
+
+  - id: reject-no-copy
+    kind: response
+    label: No copy left
+    does: Every copy of the book is out.
+    out: 409 Conflict

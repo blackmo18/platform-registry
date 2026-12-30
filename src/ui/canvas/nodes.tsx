@@ -52,6 +52,7 @@ export function Box({ id, data }: NodeProps<BoxNode>) {
         {!!data.emits && <span className="emt" title={`Publishes ${data.emits} event${data.emits === 1 ? "" : "s"} or message${data.emits === 1 ? "" : "s"}`}>↗ {data.emits}</span>}
         {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
         {data.draft && <DraftTag />}
+        {data.pattern && <span className="pat" title="Design pattern of the code behind it">{data.pattern}</span>}
         {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
         {data.ends && <span className="ends" title="The process stops here (next: end)">ends</span>}
       </div>
@@ -120,6 +121,7 @@ function LanePills({ data }: { data: LaneNode["data"] }) {
         </span>
       )}
       {data.async && <span className="asy" title="Async: the step that starts it goes on without waiting, and nothing comes back">⇢ async</span>}
+      {data.pattern && <span className="pat" title="Design pattern of the code behind it">{data.pattern}</span>}
       {data.final && <span className={cx("fin", data.final)} title={data.final === "changed" ? "Marked final, but changed since: npm run check warns" : "Final: settled, not to be changed for a while"}>{data.final === "changed" ? "final · changed" : "final"}</span>}
       {data.swap && <span className="swp" title={`Can be replaced by a call to fn ${data.swap}: same steps, in and out`}>⇄ fn</span>}
       {data.ends && <span className="ends" title="The process stops after this group (next: end)">ends</span>}

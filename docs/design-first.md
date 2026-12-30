@@ -40,6 +40,7 @@ Stages 1 to 3 follow [from-conversation.md](from-conversation.md). For all six i
 - Who may call it, and which step checks that?
 - Which data belongs to someone else, and do we use what they offer for it?
 - Does a job or a retry ever stop, and who is told?
+- Does each `pattern:` solve a problem that exists today, or is it there just in case? See [When not to use one](patterns.md#when-not-to-use-one).
 
 An accepted risk can still turn out wrong. Test it, and go back to the design if it does.
 
@@ -55,6 +56,8 @@ An accepted risk can still turn out wrong. Test it, and go back to the design if
 2. Write the function at the planned place, and tests from the brief's **What to check** items for that step.
 3. Run `verify`. It says `built`, `not built yet` or, for a line that is live, `broken`. `unsure` means the name is there but no declaration was found, so look yourself. Then a count, and the next step to build.
 
+**A step with a pattern** is built from the inside out: the interface, its variants or adapter with their tests, the step that uses it, then the wiring. See [Build it](patterns.md#build-it).
+
 **Ask before building** what the design leaves out and the code needs. Two builders of the same service had to guess all of these:
 
 - the body of an error reply
@@ -64,12 +67,13 @@ An accepted risk can still turn out wrong. Test it, and go back to the design if
 - who creates the topics and queues: the app or the infrastructure
 - the order of checks when two fail: a 404 or a 409
 - package, setting names, region
+- which day "today" is: the time zone
 
 If nobody can answer, take the plainest option, leave the design as it is and list the choice in your answer.
 
 **If building shows that the design is wrong, stop.** Propose the YAML change, agree on it, change the YAML, then go on. If only the place differs, correct the link with `code set`. Never let the code differ quietly.
 
-`verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that.
+`verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that. Whether the code follows a pattern or style is for the project's review and its own tools.
 
 ## Example: Spring Boot MVC with SNS and SQS
 

@@ -21,6 +21,7 @@ export interface ServiceView {
   facing: Facing;
   owner: string;
   runtime: string;
+  style?: string;
   repo?: string;
   features: { address: Address; name: string; entry: string; version: string; summary: string; calls: string[] }[];
   resources: string[];
@@ -84,7 +85,7 @@ export function serviceView(m: Model, address: Address): ServiceView {
   for (const f of all(m, "feature") as Feature[]) if (f.entry.event && f.status !== "archived") note(f.entry.event, "to", f.address);
   const mine = [...events].filter(([ev, x]) => service(m, ev) === address || [...x.from, ...x.to].some((w) => w.startsWith(`${address}/`)));
   return {
-    address, name: s.name, description: s.description, facing: s.facing, owner: s.owner, runtime: s.runtime, repo: s.repo,
+    address, name: s.name, description: s.description, facing: s.facing, owner: s.owner, runtime: s.runtime, style: s.style, repo: s.repo,
     features: served(m, s).map((f) => ({
       address: f.address, name: f.name, entry: entryLine(f.entry), version: f.status === "draft" ? `${f.version} · DRAFT` : versionText(f), summary: f.summary,
       calls: [...new Set(f.steps.flatMap((st) => st.calls.filter((c) => !c.group).map((c) => c.to ?? `${c.ref} (missing)`)))],
@@ -114,7 +115,7 @@ export function landscapeMarkdown(l: Landscape): string {
 
 export function serviceMarkdown(v: ServiceView): string {
   return [
-    `# ${v.name} \`${v.address}\``, `${v.description}`, `${FACING_LABEL[v.facing].toLowerCase()} · ${v.runtime} · owner ${v.owner}${v.repo ? ` · ${v.repo}` : ""}`, "",
+    `# ${v.name} \`${v.address}\``, `${v.description}`, `${FACING_LABEL[v.facing].toLowerCase()} · ${v.runtime}${v.style ? ` · style ${v.style}` : ""} · owner ${v.owner}${v.repo ? ` · ${v.repo}` : ""}`, "",
     ...list("Features", v.features.map((f) => `\`${f.address}\` ${f.entry} · ${f.version}: ${f.summary}${f.calls.length ? ` Calls ${f.calls.join(", ")}.` : ""}`)),
     ...list("Resources", v.resources),
     ...list("Functions", v.functions),
