@@ -64,7 +64,7 @@ export const ServiceSchema = z.strictObject({
   facing: z.enum(FACINGS).describe("Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too"),
   owner: text.describe("Team that owns it"),
   runtime: text.describe("Language, framework or platform it runs on"),
-  style: z.enum(STYLE_IDS).optional().describe("How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>, and code verify checks which layer uses which"),
+  style: z.enum(STYLE_IDS).optional().describe("How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>"),
   repo: z.string().optional().describe("Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to"),
   provides: z.string().optional().describe("What other platforms get from it; labels lines on the home page"),
   description: text.describe("What the service does"),

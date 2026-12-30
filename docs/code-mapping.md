@@ -78,9 +78,7 @@ npm run -s code -- set library/loans/borrow-book#check-book/book-catalog "src/ma
 ```
 
 - Link the step itself to the code that **uses** the pattern, not to the wiring that puts the parts together. The wiring may name every part; the step may not.
-- Give each part its own file. In a shared file every name is there anyway, so `verify` can only say `unsure`.
-
-`verify` then has a line per pattern and style: `holds`, `unsure`, `not built yet`, or `broken` with the file and the name that shouldn't be there. **`broken` counts on a draft too** when the code is there and wrong.
+`verify` says whether the linked parts and folders exist, like any other link. It doesn't judge whether the code follows the pattern: see [Check it](patterns.md#check-it-in-your-project).
 
 ## What the file looks like
 

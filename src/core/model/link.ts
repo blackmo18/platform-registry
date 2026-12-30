@@ -1,4 +1,4 @@
-import { readPattern, STYLES } from "../patterns";
+import { PATTERNS, readPattern, STYLES } from "../patterns";
 import { addr, candidates, ID_PATTERN, listedIn, REGISTRY_FILE, VERSIONED_KINDS, versionOf, withVersion, withoutVersion, createCommand, expectedFile, kindOf, libraryOf, platformOf, scopeOf, serviceOf, type Address, type EntityKind, type RefScope } from "../address";
 import { BROKER_LABEL, brokerOf, subscribesTo } from "../brokers";
 import type { GrpcContract } from "../contracts/types";
@@ -631,6 +631,34 @@ export function link(files: ParsedFile[]): Model {
     });
     numberSteps(steps, nodeAt, what);
     const flow = flowOf(items, groups, steps);
+    // Variants are ways to do one job, but steps of a group run one after the other. So a branch picks one of them,
+    // or the group is parallel, which says that each does its own share. Otherwise the diagram would show a sequence.
+    for (const g of groups) {
+      if (g.parallel) continue;
+      const role = g.pattern?.roles.find((r) => r.is === "step");
+      if (!role) continue;
+      const spot = src(f, [...paths.get(g.id)!, "pattern", "roles", role.role]);
+      const name = PATTERNS[g.pattern!.use].name;
+      const hint = "Make them one step, with the pattern on it and the variants as its parts. Or branch to one of them, and let each jump to the step after the group. Or, when every one runs for its own share, write parallel: true.";
+      const then = (from: string) => {
+        const seen = new Set<string>();
+        const todo = [from];
+        while (todo.length) {
+          const id = todo.pop()!;
+          for (const l of flow) if (l.from === id && l.call === undefined && !seen.has(l.to)) {
+            seen.add(l.to);
+            todo.push(l.to);
+          }
+        }
+        return seen;
+      };
+      for (const a of role.names) {
+        const b = role.names.find((x) => x !== a && then(a).has(x));
+        if (!b) continue;
+        report({ ...spot, message: `${name} at "${g.id}" has variants that run one after the other: "${b}" comes after "${a}".`, hint });
+        break;
+      }
+    }
     // A call always comes back, so a group that replies to the client can't be called: the reply would end the request.
     for (const st of steps)
       st.calls.forEach((c, j) => {

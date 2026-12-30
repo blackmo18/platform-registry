@@ -17,7 +17,7 @@ export const USAGE = `Usage: npm run -s code -- <command>
   find <text>                                     steps by file, symbol, error code or words
   find -                                          the same for a stack trace or log on stdin
   set <feature>#<step>[/<part>] | <service>#<layer> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
-  verify <service> --repo <checkout>              is every linked file and symbol still there, and do the patterns and the style hold
+  verify <service> --repo <checkout>              is every linked file and symbol still there
 Options: --repo <root of a local checkout>  --all  --json
 Exit: 0 found · 1 not found, or a broken link · 2 wrong usage`;
 
@@ -135,10 +135,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
     case "verify": {
       const scope = scopeOf(rest[0]);
       const c = checkout(scope);
-      const { checks, unlinked, shape } = verify(m, scope, c);
-      const bad = [...checks, ...shape].filter((x) => x.state === "broken");
+      const { checks, unlinked } = verify(m, scope, c);
+      const bad = checks.filter((x) => x.state === "broken");
       if (values.json) {
-        out(JSON.stringify({ checks: checks.map((x) => ({ address: x.entry.address, code: codeText(x.ref), state: x.state, line: x.place?.line, why: x.why, found: x.found })), shape, unlinked: unlinked.map((e) => e.address) }));
+        out(JSON.stringify({ checks: checks.map((x) => ({ address: x.entry.address, code: codeText(x.ref), state: x.state, line: x.place?.line, why: x.why, found: x.found })), unlinked: unlinked.map((e) => e.address) }));
         return bad.length ? 1 : 0;
       }
       const word = { broken: "broken", planned: "not built yet", unsure: "unsure", built: "built" } as const;
@@ -146,18 +146,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const shown = values.all ? rows : rows.slice(0, 20);
       for (const x of shown) out(`${word[x.state]}  ${x.entry.address}  ${codeText(x.ref)}${x.place && x.state === "built" ? `  line ${x.place.line}` : ""}${x.why ? `  (${x.why}${x.found?.length ? `; now in ${x.found.join(", ")}?` : ""})` : ""}`);
       if (rows.length > shown.length) out(`+${rows.length - shown.length} more (--all)`);
-      // A pattern or style that is broken is never cut off: it is the reason to run this.
-      for (const x of shape.filter((x) => values.all || x.state !== "holds").sort((a, b) => order(a.state) - order(b.state))) out(`${x.state === "planned" ? word.planned : x.state}  ${x.address}  ${x.what}${x.why ? `  (${x.why})` : ""}`);
       const ok = checks.filter((x) => x.state === "built").length;
       const unsure = checks.filter((x) => x.state === "unsure").length;
-      const broken = checks.filter((x) => x.state === "broken").length;
       const next = checks.find((x) => x.state === "planned");
-      out(`${scope}: built ${ok} of ${checks.length} linked${unsure ? `, ${unsure} unsure` : ""}${broken ? `, ${broken} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link${values.all ? `: ${unlinked.map((e) => e.address).join(", ")}` : " (--all lists them)"}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
-      if (shape.length) out(`${scope}: ${shape.filter((x) => x.state === "holds").length} of ${shape.length} patterns and styles hold`);
+      out(`${scope}: built ${ok} of ${checks.length} linked${unsure ? `, ${unsure} unsure` : ""}${bad.length ? `, ${bad.length} broken` : ""}${unlinked.length ? ` · ${unlinked.length} step(s) with no link${values.all ? `: ${unlinked.map((e) => e.address).join(", ")}` : " (--all lists them)"}` : ""}${next ? ` · next to build: ${next.entry.address}` : ""}`);
       return bad.length ? 1 : 0;
     }
     default:
       return wrong(command ? `"${command}" is not a command.\n${USAGE}` : USAGE);
   }
 }
-const order = (s: string) => ["broken", "unsure", "planned", "built", "holds"].indexOf(s);
+const order = (s: string) => ["broken", "unsure", "planned", "built"].indexOf(s);

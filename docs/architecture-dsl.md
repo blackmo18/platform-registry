@@ -450,11 +450,13 @@ pattern:
     variant: [child-period, adult-period, staff-period]
 ```
 
+On a group, the variants of a strategy or template method are its steps. Steps run in order, so say how the variants relate: a branch that picks one, or `parallel: true` when each does its own share. When a type or setting picks the variant inside the code, use one step with the variants as parts, as above.
+
 A role is played by a step of the group, a call of the step, or a **part**: something only the code has, such as an interface. A part has a design name in kebab-case and its own line in `code-map/`, `<feature>@v<n>#<step or group>/<part>`. The [reference](#patterns) lists the roles of each pattern.
 
 `style:` in `service.yaml` does the same for the whole service: `mvc` or `ports-and-adapters`. Its layers are linked as `<platform>/<service>#<layer>: <folder>`.
 
-The step shows a dotted tag, the brief has a **Patterns** section with the rules for the code, and `code verify` checks them. To choose one, read [patterns.md](patterns.md).
+The step shows a dotted tag, and the brief has a **Patterns** section that guides the builder. Nothing here checks the code against it: that is up to the project that owns the code. To choose one, read [patterns.md](patterns.md).
 
 #### Source code: where a step is written
 
@@ -772,7 +774,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 
 **Process flow**
 - `in` or `out` written as text, not a list of payload names (warning, in any line that is not archived). The last steps' `out` is the reply and may be text. Nothing after text can be followed, and the details box says "Data flow not checked".
-- A `pattern:` has every role of its pattern and no other; its steps and calls exist; a part's name is used once; a facade hides, and a strategy, factory or template method has, at least two (error).
+- A `pattern:` has every role of its pattern and no other; its steps and calls exist; a part's name is used once; a facade hides, and a strategy, factory or template method has, at least two; variants that are steps of a group don't run one after the other (error).
 - `next: to` must name a step of the feature, with a "did you mean" (error). Naming a group is an error: call it.
 - `next: when`: an arm that is not `<condition> -> <step>` (error); `else` not last, or two `else` arms (error); `on:` that names no call of the step, with a "did you mean" (error); an arm written with `then` (warning: run `npm run tidy`).
 - A `when:` on a link of a `next:` list (error: write a branch). A list that jumps to two or more steps at once (warning).
@@ -953,7 +955,7 @@ File: `platforms/<platform>/services/<service>/service.yaml`
 | `facing` | yes | one of | `internal`, `platforms`, `client` | Who may call its endpoints. internal: services of its own platform; platforms: services of other platforms too; client: client apps too |
 | `owner` | yes | string |  | Team that owns it |
 | `runtime` | yes | string |  | Language, framework or platform it runs on |
-| `style` |  | one of | `mvc`, `ports-and-adapters` | How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>, and code verify checks which layer uses which |
+| `style` |  | one of | `mvc`, `ports-and-adapters` | How its code is arranged. Its layers are linked in code-map/ as <service>#<layer> |
 | `repo` |  | string |  | Where the code lives, as host/owner/name[/folder]: the paths in code-map/ start there. Text such as Owned elsewhere is fine when there is no repo to link to |
 | `provides` |  | string |  | What other platforms get from it; labels lines on the home page |
 | `description` | yes | string |  | What the service does |
@@ -1192,25 +1194,25 @@ File: `clients/<client>.yaml`
 
 ### Patterns
 
-`pattern:` on a step or a group. A role is a step of the group, a call of the step, or a part, which only the code has; a variant is a step on a group and a part on a step. `host` is the code of the step or group itself.
+`pattern:` on a step or a group. A role is a step of the group, a call of the step, or a part, which only the code has; a variant is a step on a group and a part on a step. The variants of a group may not run one after the other: a branch picks one, or the group is `parallel`. `host` is the code of the step or group itself.
 
-| use | Problem | On | Roles | What `code verify` checks |
+| use | Problem | On | Roles | Guide for the code |
 |---|---|---|---|---|
-| `adapter` | The format and errors of another system spread through our code | step | `port` (part): the interface our code calls; `adapter` (part): the only code that knows the other system; `wraps` (call): the call of this step it hides | host names port; adapter names port; host never names adapter |
-| `facade` | A caller must know several parts to get one answer | step, group | `facade` (part): the one thing the step asks; `hides` (part, 2 or more): the parts behind it | host names facade; facade names hides; host never names hides |
-| `strategy` | The same job is done in one of several ways | step, group | `strategy` (part): what every way has in common; `variant` (variant, 2 or more): the ways | host names strategy; variant names strategy; host never names variant |
-| `factory` | The input decides which kind of thing is made | step | `creator` (part): the only code that picks and makes one; `product` (part): what every kind has in common; `variant` (variant, 2 or more): the kinds | host names creator; creator names variant; variant names product; host never names variant |
-| `template-method` | The order of work is fixed, and one or two steps in it differ (inheritance) | step, group | `skeleton` (part): the parent that fixes the order; `variant` (variant, 2 or more): the children that fill in the steps | variant names skeleton; skeleton never names variant; host never names variant |
-| `decorator` | Caching, logging or retrying is mixed into the main work | step | `component` (part): the interface both sides share; `decorator` (part): adds the extra work around another one | host names component; decorator names component; host never names decorator |
+| `adapter` | The format and errors of another system spread through our code | step | `port` (part): the interface our code calls; `adapter` (part): the only code that knows the other system; `wraps` (call): the call of this step it hides | host uses or implements port; adapter uses or implements port; host does not depend on adapter |
+| `facade` | A caller must know several parts to get one answer | step, group | `facade` (part): the one thing the step asks; `hides` (part, 2 or more): the parts behind it | host uses or implements facade; facade uses or implements hides; host does not depend on hides |
+| `strategy` | The same job is done in one of several ways | step, group | `strategy` (part): what every way has in common; `variant` (variant, 2 or more): the ways | host uses or implements strategy; variant uses or implements strategy; host does not depend on variant |
+| `factory` | The input decides which kind of thing is made | step | `creator` (part): the only code that picks and makes one; `product` (part): what every kind has in common; `variant` (variant, 2 or more): the kinds | host uses or implements creator; creator uses or implements variant; variant uses or implements product; host does not depend on variant |
+| `template-method` | The order of work is fixed, and one or two steps in it differ (inheritance) | step, group | `skeleton` (part): the parent that fixes the order; `variant` (variant, 2 or more): the children that fill in the steps | variant uses or implements skeleton; skeleton does not depend on variant; host does not depend on variant |
+| `decorator` | Caching, logging or retrying is mixed into the main work | step | `component` (part): the interface both sides share; `decorator` (part): adds the extra work around another one | host uses or implements component; decorator uses or implements component; host does not depend on decorator |
 
 ### Styles
 
 `style:` of a service. Each layer is a folder, linked in `code-map/` as `<service>#<layer>`.
 
-| style | When | Layers | What `code verify` checks |
+| style | When | Layers | Guide for the code |
 |---|---|---|---|
-| `mvc` | Little to decide: mostly reading and saving one's own data | `controller`: takes requests and answers them; `service`: does the work; `repository`: reads and writes the data | controller never uses repository; service never uses controller; repository never uses controller; repository never uses service |
-| `ports-and-adapters` | The rules are the value, or several outside systems are involved | `domain`: the business rules; `application`: the use cases, and the ports they need; `adapters`: HTTP, databases, other systems and the wiring | domain never uses application; domain never uses adapters; application never uses adapters |
+| `mvc` | Little to decide: mostly reading and saving one's own data | `controller`: takes requests and answers them; `service`: does the work; `repository`: reads and writes the data | controller does not use repository; service does not use controller; repository does not use controller; repository does not use service |
+| `ports-and-adapters` | The rules are the value, or several outside systems are involved | `domain`: the business rules; `application`: the use cases, and the ports they need; `adapters`: HTTP, databases, other systems and the wiring | domain does not use application; domain does not use adapters; application does not use adapters |
 
 ### Step kinds
 

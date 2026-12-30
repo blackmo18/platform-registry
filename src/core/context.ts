@@ -329,7 +329,7 @@ export function briefMarkdown(b: Brief): string {
   const placed = (code: string[] | undefined) => (code ? `: ${code.map((c) => `\`${c}\``).join(", ")}` : "");
   if (b.service.style) {
     const st = b.service.style;
-    list(`Style of the service: ${st.name}`, [...st.layers.map((l) => `${l.id}, ${l.what}${placed(l.code)}`), `Never: ${st.avoids.map(([x, y]) => `${x} uses ${y}`).join("; ")}`]);
+    list(`Style of the service: ${st.name}`, [...st.layers.map((l) => `${l.id}, ${l.what}${placed(l.code)}`), `Keep apart: ${st.avoids.map(([x, y]) => `${x} does not use ${y}`).join("; ")}`]);
   }
   out.push(`## Entry: ${b.entry.badge} ${b.entry.label}`, "", ...b.entry.rows.map(([k, v]) => `- ${k}: ${v}`), "");
   list("Input", b.entry.input);
@@ -347,11 +347,11 @@ export function briefMarkdown(b: Brief): string {
   }
   out.push("");
   if (b.patterns.length) {
-    out.push("## Patterns (how the code is arranged)", "");
+    out.push("## Patterns (how the code is arranged)", "", "A guide for the builder. The code that puts the parts together, or picks one, may know them all. The registry does not check this: the project's review, tests and own tools do.", "");
     for (const p of b.patterns) {
       out.push(`- **${p.name}** at ${p.at}. Why: ${p.why}`);
       for (const r of p.roles) out.push(`   - ${r.role}, ${r.what}: ${r.names.map((n) => `${n.name}${n.code ? ` (${n.code.map((c) => `\`${c}\``).join(", ")})` : ""}`).join(", ")}`);
-      for (const r of p.rules) out.push(`   - rule: ${r}`);
+      for (const r of p.rules) out.push(`   - guide: ${r}`);
     }
     out.push("");
   }

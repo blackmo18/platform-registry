@@ -44,7 +44,7 @@ describe("pattern: in a design", () => {
     expect(JSON.stringify(featureSpec(m, f))).toContain('"pattern":"Strategy"');
     const text = briefMarkdown(featureBrief(m, f.address));
     expect(text).toContain("**Strategy** at Pick lookup. Why: Two ways to look.");
-    expect(text).toContain("rule: its own code never names by-id, by-name");
+    expect(text).toContain("guide: its own code does not depend on by-id, by-name");
     expect(text).toMatch(/variant, the ways: by-id \(`[^`]*src\/by-id\.ts#ById`\)/);
     expect(text).toContain("[pattern] Strategy at Pick lookup: run the same tests against every variant");
   });
@@ -63,19 +63,36 @@ describe("pattern: in a design", () => {
     expect(errors.map((d) => `${d.message} ${d.hint ?? ""}`).join("\n")).toMatch(message);
   });
 
-  it("takes a group's steps as variants, and refuses one that isn't in it, or a pattern for steps only", async () => {
-    const group = (pattern: string) => loadVariant(async (d) => {
-      const file = path.join(d, FIND);
-      const [head, tail] = readFileSync(file, "utf8").split("  - id: pick-lookup\n");
-      const [pick, query] = tail.split("  - id: query-students\n");
-      const [body, rest] = query.split("  - id: shape-response\n");
-      const inner = (`  - id: pick-lookup\n${pick}  - id: query-students\n${body}`).replace(/^(?=.)/gm, "  ");
-      writeFileSync(file, `${head}  - group: Look\n    id: look\n    pattern: ${pattern}\n    steps:\n${inner}  - id: shape-response\n${rest}`);
-    });
-    const ok = await group("{ use: strategy, why: x, roles: { strategy: way, variant: [pick-lookup, query-students] } }");
-    expect(ok.diagnostics).toEqual([]);
-    expect((ok.entities["student/student/find"] as Feature).groups[0].pattern!.parts.map((p) => p.id)).toEqual(["look/way"]);
-    const wrong = await group("{ use: strategy, why: x, roles: { strategy: way, variant: [pick-lookup, query-student] } }");
+  /** The fixture's find, with pick-lookup and query-students in a group with this pattern. */
+  const group = (pattern: string, edit: (inner: string) => string = (x) => x, extra = "") => loadVariant(async (d) => {
+    const file = path.join(d, FIND);
+    const [head, tail] = readFileSync(file, "utf8").split("  - id: pick-lookup\n");
+    const [pick, query] = tail.split("  - id: query-students\n");
+    const [body, rest] = query.split("  - id: shape-response\n");
+    const inner = `  - id: pick-lookup\n${pick}  - id: query-students\n${body}`.replace(/^(?=.)/gm, "  ");
+    writeFileSync(file, `${head}  - group: Look\n    id: look\n${extra}    pattern: ${pattern}\n    steps:\n${edit(inner)}  - id: shape-response\n${rest}`);
+  });
+  const WAYS = "{ use: strategy, why: x, roles: { strategy: way, variant: [pick-lookup, query-students] } }";
+  const inARow = /has variants that run one after the other: "query-students" comes after "pick-lookup"/;
+
+  it("refuses variants that are steps in a row, with the ways out", async () => {
+    const m = await group(WAYS);
+    expect((m.entities["student/student/find"] as Feature).groups[0].pattern!.parts.map((p) => p.id)).toEqual(["look/way"]);
+    expect(m.diagnostics).toEqual([expect.objectContaining({ severity: "error", message: expect.stringMatching(inARow), hint: expect.stringContaining("Make them one step") })]);
+    expect((await group(WAYS.replace("strategy, why", "template-method, why").replace("strategy: way", "skeleton: way"))).diagnostics[0].message).toMatch(inARow);
+  });
+  it("takes variants that a branch picks from, or that run side by side", async () => {
+    // Each jumps past the other, to the step after the group. What the steps hand on is not the point here.
+    const picker = "    - id: choose\n      kind: processing\n      label: Choose\n      does: Picks a way.\n      next:\n        when:\n          - id given -> pick-lookup\n          - else -> query-students\n";
+    const branched = await group(WAYS, (x) => picker + x.replace("      out: [LookupPlan]\n", "      out: [LookupPlan]\n      next: [{ to: shape-response }]\n"));
+    expect(branched.diagnostics.map((d) => d.message).join("\n")).not.toMatch(/one after the other/);
+    expect((branched.entities["student/student/find"] as Feature).flow.some((l) => l.from === "choose" && l.to === "query-students")).toBe(true);
+    const parallel = await group(WAYS, undefined, "    parallel: true\n");
+    expect((parallel.entities["student/student/find"] as Feature).groups[0].parallel).toBe(true);
+    expect(parallel.diagnostics.map((d) => d.message).join("\n")).not.toMatch(/one after the other/);
+  });
+  it("refuses a variant that isn't in the group, and a pattern for steps only", async () => {
+    const wrong = await group(WAYS.replace("query-students", "query-student"));
     expect(wrong.diagnostics[0]).toMatchObject({ severity: "error", message: expect.stringContaining("not a step of it"), hint: expect.stringContaining("Did you mean query-students?") });
     const step = await group("{ use: decorator, why: x, roles: { component: a, decorator: b } }");
     expect(step.diagnostics[0].message).toContain("it goes on a step");
@@ -89,59 +106,41 @@ describe("pattern: in a design", () => {
 
 describe("code verify", () => {
   let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(path.join(tmpdir(), "shape-"));
-    for (const [f, text] of Object.entries({
-      "pick.ts": 'import type { Lookup } from "./lookup";\nexport function pick(all: Lookup[]) { return all[0]; }\n',
-      "lookup.ts": "export interface Lookup { run(): void }\n",
-      "by-id.ts": 'import type { Lookup } from "./lookup";\nexport class ById implements Lookup { run() {} }\n',
-      "by-name.ts": 'import type { Lookup } from "./lookup";\nexport class ByName implements Lookup { run() {} }\n',
-    })) write(`src/${f}`, text);
-  });
+  beforeEach(() => void (dir = mkdtempSync(path.join(tmpdir(), "parts-"))));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
   const write = (f: string, text: string) => {
     mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     writeFileSync(path.join(dir, f), text);
   };
-  const shape = (m: Model) => verify(m, "student/student", new Checkout(dir, "")).shape;
+  const states = (m: Model, of: string) => verify(m, "student/student", new Checkout(dir, "")).checks.filter((c) => c.entry.address.startsWith(of)).map((c) => c.state);
 
-  it("holds when the code has the shape, and says which file breaks it", async () => {
+  it("says whether a linked part exists, and never judges how the code is arranged", async () => {
     const m = await withPattern(STRATEGY, LINKS);
-    expect(shape(m)).toEqual([{ address: "student/student/find#pick-lookup", what: "Strategy", state: "holds" }]);
-    write("src/pick.ts", '// ById is fine in a comment\nimport type { Lookup } from "./lookup";\nexport function pick(all: Lookup[]) { return all[0]; }\n');
-    expect(shape(m)[0].state).toBe("holds");
-    write("src/pick.ts", 'import type { Lookup } from "./lookup";\nimport { ById } from "./by-id";\nexport function pick(): Lookup { return new ById(); }\n');
-    expect(shape(m)[0]).toMatchObject({ state: "broken", why: "pick-lookup (src/pick.ts) names ById, which it should not know (role: variant)" });
-    write("src/pick.ts", "export function pick() {}\n");
-    expect(shape(m)[0]).toMatchObject({ state: "broken", why: "pick-lookup (src/pick.ts) never names Lookup (role: strategy)" });
-  });
-  it("is unsure when two roles share a file, and broken on a live feature when a part has no link", async () => {
-    expect(shape(await withPattern(STRATEGY, LINKS.replace("src/by-id.ts", "src/lookup.ts")))[0]).toMatchObject({ state: "unsure", why: expect.stringContaining("both in src/lookup.ts") });
-    expect(shape(await withPattern(STRATEGY, LINKS.replace(/.*by-name.*\n/, "")))[0]).toMatchObject({ state: "broken", why: "by-name has no code link" });
+    write("src/pick.ts", 'import { ById } from "./by-id";\nexport function pick() { return new ById(); }\n');
+    write("src/lookup.ts", "export interface Lookup {}\n");
+    write("src/by-id.ts", "export class ById {}\n");
+    write("src/by-name.ts", "export class ByName {}\n");
+    expect(states(m, "student/student/find#pick-lookup")).toEqual(["built", "built", "built", "built"]);
+    rmSync(path.join(dir, "src/by-name.ts"));
+    expect(states(m, "student/student/find#pick-lookup/by-name")).toEqual(["broken"]);
   });
 
-  it.each([
-    ["a relative import", "src/service/a.ts", 'import { c } from "../controller/c";\n'],
-    ["a package", "src/service/A.java", "import com.acme.src.controller.C;\n"],
-    ["a module path", "src/service/a.rs", "use crate::src::controller::C;\n"],
-  ])("finds a layer that uses the wrong one by %s", async (_, file, text) => {
-    const m = await loadVariant(async (d) => {
+  it("takes a layer's folder, and an unlinked layer is no failure", async () => {
+    const style = (links: string) => loadVariant(async (d) => {
       await replaceIn(d, SERVICE, /^runtime: .*$/m, "runtime: Node.js\nstyle: mvc");
-      await replaceIn(d, MAP, /$/, "\nstudent/student#controller: src/controller\nstudent/student#service: src/service\nstudent/student#repository: src/repository\n");
+      await replaceIn(d, MAP, /$/, links);
     });
-    expect(m.diagnostics).toEqual([]);
-    expect((m.entities["student/student"] as Service).layers).toHaveLength(3);
-    write("src/controller/c.ts", 'import { a } from "../service/a";\n');
-    write("src/repository/r.ts", "export const r = 1;\n");
-    write("src/service/ok.ts", 'import { r } from "../repository/r";\n');
-    const style = () => shape(m).find((x) => x.address === "student/student")!;
-    expect(style()).toMatchObject({ what: "MVC", state: "holds" });
-    write(file, text);
-    expect(style()).toMatchObject({ state: "broken", why: `service uses controller: ${file}` });
+    const none = await style("");
+    expect(none.diagnostics).toEqual([]);
+    expect((none.entities["student/student"] as Service).layers).toHaveLength(3);
+    expect(states(none, "student/student#")).toEqual([]);
+    const m = await style("\nstudent/student#controller: src/controller\nstudent/student#service: src/service\n");
+    write("src/controller/c.ts", "export const c = 1;\n");
+    expect(states(m, "student/student#")).toEqual(["built", "broken"]);
   });
 });
 
-/** examples/library-loans: the design is clean next to the fixtures, and its Spring Boot code has the shape it asks for. */
+/** examples/library-loans: the design is clean next to the fixtures, and all the Spring Boot code it links to is there. */
 describe("the Loans sample", () => {
   const sample = path.resolve(__dirname, "../../examples/library-loans");
   const load = async () => {
@@ -159,13 +158,13 @@ describe("the Loans sample", () => {
     }
   };
 
-  it("has every linked part built, and every pattern and its style hold", async () => {
+  it("has every linked part and layer built", async () => {
     const m = await load();
     // Only the catalog itself is missing here.
     expect(m.diagnostics.filter((d) => d.severity === "error" && !/catalog/.test(d.message))).toEqual([]);
-    const { checks, shape } = verify(m, "library/loans", new Checkout(path.join(sample, "app"), ""));
+    const { checks } = verify(m, "library/loans", new Checkout(path.join(sample, "app"), ""));
+    expect(checks.length).toBeGreaterThan(20);
     expect(checks.filter((c) => c.state !== "built")).toEqual([]);
-    expect(shape.map((s) => [s.what, s.state])).toEqual([["Adapter", "holds"], ["Facade", "holds"], ["Strategy", "holds"], ["Factory", "holds"], ["Ports and adapters", "holds"]]);
   });
 
   it("where takes a part or a layer, and a trace never answers with a layer", async () => {

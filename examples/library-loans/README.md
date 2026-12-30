@@ -29,7 +29,7 @@ Loans asks Catalog for the book, so load that design first.
 
 4. `npm run check`, then `npm run dev`, and open `/platform/library/service/loans/feature/borrow-book`.
 
-Does the code have the shape of the design?
+Is all the code there that the design links to?
 
 ```bash
 npm run -s code -- verify library/loans --all --repo examples/library-loans/app
@@ -40,6 +40,8 @@ npm run -s code -- verify library/loans --all --repo examples/library-loans/app
 ```bash
 cd app && mvn test
 ```
+
+`ArchitectureTest` keeps the layers apart with ArchUnit. That is this project's own choice; the registry doesn't check it.
 
 They need no Docker: H2 stands in for PostgreSQL, and a small HTTP server for Catalog. To run them on PostgreSQL, set `TEST_DB_URL`, `TEST_DB_USERNAME` and `TEST_DB_PASSWORD`.
 

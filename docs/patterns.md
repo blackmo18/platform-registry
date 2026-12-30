@@ -46,20 +46,22 @@ Start from the problem, never from the pattern.
 ## Write it
 
 1. The person asks for the pattern or agrees to it. An agent may suggest one in a line, never write it unasked.
-2. Put `pattern:` on the step whose code uses it. On a group, the variants are its steps; on a step they are parts.
+2. Put `pattern:` on the step whose code uses it. On a group, the variants are its steps; on a step they are parts. **Prefer the step**: a type or a setting picks the variant inside the code, so the flow has one step. Use a group only when the flow itself shows the choice as a branch, or when it is `parallel: true` and each variant does its own share. `check` refuses variants that would run one after the other.
 3. `why:` is the problem, in the words of whoever decided.
-4. `npm run check`, then read **Patterns** in the brief: do the rules say what you mean?
+4. `npm run check`, then read **Patterns** in the brief: does the guide say what you mean?
 
 ## Build it
 
 1. **Interface first**, named after what the step needs (`BookCatalog`), not after what is behind it (`CatalogHttpClient`).
 2. **Each variant or adapter** with its tests, one file each. For `strategy` and `template-method`, one test runs against every variant.
-3. **The code that uses it.** It names the interface only.
-4. **The wiring**, in one place. It may name every part.
+3. **The code that uses it.** It depends on the interface only.
+4. **The wiring**, in one place. It may know every part, and so may a picker with a lookup table.
 5. **Link** the step to the code that uses the pattern, and each part to its own: `npm run -s code -- set <feature>#<step>/<part> <path#symbol>`. For a style, link each layer to its folder.
-6. `npm run -s code -- verify <service> --repo <checkout>`: every pattern `holds`.
+6. `npm run -s code -- verify <service> --repo <checkout>`: every linked part exists.
 
 A pattern that gets in the way while building is a design question. Stop and ask, as in [Building a step](design-first.md#building-a-step).
+
+The guide fits any language. Where types don't name the interface they satisfy (Go, a Python `Protocol`), a variant simply has its methods.
 
 ### In Spring Boot
 
@@ -74,14 +76,14 @@ A pattern that gets in the way while building is a design question. Stop and ask
 | `template-method` | an abstract class with a `final` method that fixes the order |
 | `decorator` | a class that implements the interface and takes another one; only the wiring knows it's there |
 
-## What `verify` can and can't see
+## Check it, in your project
 
-It reads names. It finds a step that names a variant, a variant that doesn't use its interface, and a layer that uses one it shouldn't.
+The registry guides the build and doesn't judge the code. `code verify` only says whether what the design links to exists. Whether the code follows the pattern shows in three places, all in the project that owns it:
 
-It does not find:
+| Where | Finds |
+|---|---|
+| build and tests | that it works. A step that skips its adapter can still pass both |
+| review | the step that depends on a variant, a port that returns the other system's JSON, the same decision made twice (`if (type == CHILD)` next to a strategy) |
+| an architecture tool, if the team wants one | a layer or class that depends on one it shouldn't |
 
-- the same decision made a second time without the pattern, such as `if (type == CHILD)` next to a strategy
-- an interface that leaks what it hides, such as a port that returns the other system's JSON
-- a name reached through reflection, a string or a wildcard import
-
-Look for these in review. An architecture test in the service (ArchUnit for Java) sees compiled dependencies and is worth having next to `verify`.
+Each project chooses its own tools. For Java there is ArchUnit; the Loans sample uses it for its layers. For JavaScript and TypeScript there is dependency-cruiser.

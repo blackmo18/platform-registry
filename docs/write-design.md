@@ -196,7 +196,7 @@ pattern:
     wraps: charge                # the id of a call of this step
 ```
 
-The roles of each pattern are in [Patterns](architecture-dsl.md#patterns). When to use which, and when none: [patterns.md](patterns.md). If nobody asked for a pattern, you may suggest one in a line of your answer; never write it.
+The roles of each pattern are in [Patterns](architecture-dsl.md#patterns). When to use which, and when none: [patterns.md](patterns.md). On a group, variants are steps, and `check` refuses them in a row: use one step with parts, a branch, or `parallel: true`. If nobody asked for a pattern, you may suggest one in a line of your answer; never write it.
 
 ## Rename, move, remove
 

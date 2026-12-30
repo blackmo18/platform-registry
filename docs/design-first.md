@@ -73,7 +73,7 @@ If nobody can answer, take the plainest option, leave the design as it is and li
 
 **If building shows that the design is wrong, stop.** Propose the YAML change, agree on it, change the YAML, then go on. If only the place differs, correct the link with `code set`. Never let the code differ quietly.
 
-`verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that. For a pattern or style it checks which code names which, no more.
+`verify` proves that the planned files and functions exist, not that they do what the step says. The tests do that. Whether the code follows a pattern or style is for the project's review and its own tools.
 
 ## Example: Spring Boot MVC with SNS and SQS
 

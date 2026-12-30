@@ -132,15 +132,15 @@ The design is in [examples/library-loans/design](../examples/library-loans/desig
 
 `npm run check` first gave two problems: the database was a draft that a service can't load, and the call to Catalog didn't say that it only reads. After fixing both: 0 errors, 0 warnings.
 
-The brief turns the pattern into rules for the builder:
+The brief turns the pattern into a guide for the builder:
 
 ```text
 - **Strategy** at Work out the due date. Why: Each member type works out the date its own way, and these rules change every year.
-   - strategy, what every way has in common: loan-period
-   - variant, the ways: child-period, adult-period, staff-period
-   - rule: its own code uses or implements loan-period
-   - rule: each of child-period, adult-period, staff-period uses or implements loan-period
-   - rule: its own code never names child-period, adult-period, staff-period
+   - strategy, what every way has in common: loan-period (`src/main/java/com/example/loans/domain/LoanPeriod.java#LoanPeriod`)
+   - variant, the ways: child-period (`src/main/java/com/example/loans/domain/ChildPeriod.java#ChildPeriod`), adult-period (`src/main/java/com/example/loans/domain/AdultPeriod.java#AdultPeriod`), staff-period (`src/main/java/com/example/loans/domain/StaffPeriod.java#StaffPeriod`)
+   - guide: its own code uses loan-period
+   - guide: each of child-period, adult-period, staff-period implements loan-period
+   - guide: its own code does not depend on child-period, adult-period, staff-period
 ```
 
 **What the agent chose itself**, because the conversation didn't say:
@@ -174,34 +174,28 @@ All 58 tests pass on H2. The 15 that use a database also pass on PostgreSQL 16.
 
 ## 4. Does the code match the design?
 
+The registry says whether everything the design links to exists:
+
 ```bash
-npm run -s code -- verify library/loans --all --repo examples/library-loans/app
+npm run -s code -- verify library/loans --repo examples/library-loans/app
 ```
 
 ```text
-holds  library/loans/borrow-book#check-book  Adapter
-holds  library/loans/borrow-book#check-member  Facade
-holds  library/loans/borrow-book#set-due-date  Strategy
-holds  library/loans/borrow-book#make-receipt  Factory
-holds  library/loans  Ports and adapters
-library/loans: 5 of 5 patterns and styles hold
+library/loans: built 24 of 24 linked · 6 step(s) with no link (--all lists them)
 ```
 
-Then mistakes were planted, one at a time:
+It doesn't judge whether the code follows the patterns. That is for the project, with its own build, tests, review and tools. This one added ArchUnit for its layers. Mistakes were planted, one at a time, to see what its build finds:
 
-| Mistake | Found? |
+| Mistake | Found by the build? |
 |---|---|
-| The use case holds a `CatalogClient` instead of the port | yes, by the adapter and by the style |
-| The use case also reads `Fines` itself | yes |
-| `DueDates` makes a `StaffPeriod` for staff | yes |
-| `ChildPeriod` no longer implements `LoanPeriod` | yes |
-| The use case makes a `SlipReceipt` itself | yes |
-| `Loan` in the domain imports from the application | yes |
-| In Catalog, the controller imports the repository | yes, by `style: mvc` |
-| The use case has its own `if` for children, next to the strategy | **no** |
-| A comment names `CatalogClient` | rightly not reported |
+| The use case holds a `CatalogClient` instead of the port | yes, by ArchUnit |
+| The use case makes a `SlipReceipt` itself | yes, by the compiler: the class is only visible in its package |
+| `DueDates` makes a `StaffPeriod` for staff | **no**: the result is the same |
+| The use case also holds `Fines`, next to the facade | **no** |
 
-The one it misses gives the same dates, so the tests pass too. Only a reviewer sees it.
+The last two are for review.
+
+An earlier version of `code verify` did judge patterns, by looking for names in files. It was taken out: it called correct Go, Python and TypeScript code broken, because each language ties a class to its interface in its own way, and it still missed real mistakes.
 
 ## 5. What the process taught us
 
@@ -216,4 +210,5 @@ The one it misses gives the same dates, so the tests pass too. Only a reviewer s
 | The builder needs an order: interface, variants, user, wiring | `design-first.md`, `patterns.md`, skill `build-from-blueprint` |
 | "Today" needs a time zone, and the design didn't say | the list "Ask before building" in `design-first.md` |
 | Parts and layers need links, and the step must link to the user of the pattern, not the wiring | [code-mapping.md](code-mapping.md), skill `map-code` |
-| `verify` can't see a decision made twice | "What `verify` can and can't see" in `patterns.md` |
+| A pattern check in the registry can't fit every language | none: `patterns.md` says what build, review and the project's own tools each find |
+| A strategy on a group looked like three steps in a row | `check` refuses it; `patterns.md`: prefer one step with parts |

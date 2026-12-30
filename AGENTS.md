@@ -94,7 +94,9 @@ For a request such as "add a step", "group these", "create a service", "convert 
 - Write one only when the person asked for it or agreed to it. You may suggest one in a line of your answer.
 - Anything that changes the flow (retry, queue, lock, order, parallel) is written as steps, calls and rules, not as a pattern.
 - A part has a design name (`book-catalog`), never a class or file name; `code-map/` links it as `<step>/<part>`.
-- The catalogue of patterns and styles is `src/core/patterns.ts`. Schema, `check`, brief, `code verify` and the reference all read it: add a pattern there, then run `npm run schema` and `npm run docs`.
+- They guide whoever builds the code. The registry never checks code against them: `code verify` only says whether linked files and symbols exist. Build, tests and architecture tools are each project's own choice.
+- Variants that are steps of a group need a branch between them or `parallel: true`. Usually one step with the variants as parts is simpler.
+- The catalogue of patterns and styles is `src/core/patterns.ts`. Schema, `check`, brief and the reference all read it: add a pattern there, then run `npm run schema` and `npm run docs`.
 
 ## From conversation, Mermaid or Markdown to YAML
 

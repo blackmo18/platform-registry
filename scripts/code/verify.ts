@@ -2,7 +2,6 @@ import { codeText, type CodeRef } from "../../src/core/code-ref";
 import { holds, namesOf, ownEntries, type Entry, type Place } from "../../src/core/code-search";
 import type { Model } from "../../src/core/model/types";
 import type { Checkout } from "./checkout";
-import { shapeOf, under, type Shape } from "./shape";
 
 /**
  * built: the file and symbol are there. unsure: the name is there, but no declaration of it. planned: a draft's
@@ -20,10 +19,11 @@ export interface Check {
 }
 
 export function checkLink(c: Checkout, entry: Entry, ref: CodeRef): Check {
-  // A layer is a folder, not a file.
+  // A layer is a folder, not a file: something must be in it.
   if (entry.kind === "layer") {
-    const there = under(c, ref.path).length > 0;
-    return { entry, ref, state: there ? "built" : entry.planned ? "planned" : "broken", place: null, ...(there ? {} : { why: `no code in ${ref.path}/` }) };
+    const folder = `${ref.path.replace(/\/+$/, "")}/`;
+    const there = c.sources().some((f) => f.startsWith(folder));
+    return { entry, ref, state: there ? "built" : entry.planned ? "planned" : "broken", place: null, ...(there ? {} : { why: `no code in ${folder}` }) };
   }
   const text = c.read(ref.path);
   if (text !== null && holds(ref.path, text, ref.symbol)) {
@@ -55,11 +55,10 @@ function elsewhere(c: Checkout, ref: CodeRef): string[] {
 }
 
 /** Every link of a service or library, or of one feature in it, looked up in its checkout. */
-export function verify(m: Model, scope: string, c: Checkout, owner?: string): { checks: Check[]; unlinked: Entry[]; shape: Shape[] } {
+export function verify(m: Model, scope: string, c: Checkout, owner?: string): { checks: Check[]; unlinked: Entry[] } {
   const entries = ownEntries(m, scope).filter((e) => !owner || e.owner === owner);
   return {
     checks: entries.flatMap((e) => e.code.map((ref) => checkLink(c, e, ref))),
     unlinked: entries.filter((e) => e.kind === "step" && !e.code.length),
-    shape: shapeOf(m, scope, c, entries),
   };
 }

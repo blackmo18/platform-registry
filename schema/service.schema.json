@@ -51,7 +51,7 @@
       "description": "Language, framework or platform it runs on"
     },
     "style": {
-      "description": "How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>, and code verify checks which layer uses which",
+      "description": "How its code is arranged. Its layers are linked in code-map/ as <service>#<layer>",
       "type": "string",
       "enum": [
         "mvc",

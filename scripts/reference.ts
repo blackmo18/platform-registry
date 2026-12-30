@@ -114,12 +114,12 @@ export function buildReference(): string {
   const entryJson = z.toJSONSchema(EntrySchema, { unrepresentable: "any", io: "input" }) as Json;
   parts.push(table(["Key", "Example", "Description"], Object.entries(ENTRY_KINDS).map(([k, v]) => [code(k), code(v.example), entryJson.properties?.[k]?.description ?? ""])));
 
-  parts.push("", "### Patterns", "", "`pattern:` on a step or a group. A role is a step of the group, a call of the step, or a part, which only the code has; a variant is a step on a group and a part on a step. `host` is the code of the step or group itself.", "");
-  parts.push(table(["use", "Problem", "On", "Roles", "What `code verify` checks"], Object.entries(PATTERNS).map(([k, p]) => [code(k), p.problem, p.on.join(", "),
-    Object.entries(p.roles).map(([r, d]) => `${code(r)} (${d.is}${d.min ? `, ${d.min} or more` : ""}): ${d.what}`).join("; "), p.rules.map(([a, r, b]) => `${a} ${r === "names" ? "names" : "never names"} ${b}`).join("; ")])));
+  parts.push("", "### Patterns", "", "`pattern:` on a step or a group. A role is a step of the group, a call of the step, or a part, which only the code has; a variant is a step on a group and a part on a step. The variants of a group may not run one after the other: a branch picks one, or the group is `parallel`. `host` is the code of the step or group itself.", "");
+  parts.push(table(["use", "Problem", "On", "Roles", "Guide for the code"], Object.entries(PATTERNS).map(([k, p]) => [code(k), p.problem, p.on.join(", "),
+    Object.entries(p.roles).map(([r, d]) => `${code(r)} (${d.is}${d.min ? `, ${d.min} or more` : ""}): ${d.what}`).join("; "), p.rules.map(([a, r, b]) => `${a} ${r === "uses" ? "uses or implements" : "does not depend on"} ${b}`).join("; ")])));
 
   parts.push("", "### Styles", "", "`style:` of a service. Each layer is a folder, linked in `code-map/` as `<service>#<layer>`.", "");
-  parts.push(table(["style", "When", "Layers", "What `code verify` checks"], Object.entries(STYLES).map(([k, s]) => [code(k), s.when, Object.entries(s.layers).map(([l, w]) => `${code(l)}: ${w}`).join("; "), s.avoids.map(([a, b]) => `${a} never uses ${b}`).join("; ")])));
+  parts.push(table(["style", "When", "Layers", "Guide for the code"], Object.entries(STYLES).map(([k, s]) => [code(k), s.when, Object.entries(s.layers).map(([l, w]) => `${code(l)}: ${w}`).join("; "), s.avoids.map(([a, b]) => `${a} does not use ${b}`).join("; ")])));
 
   parts.push("", "### Step kinds", "", STEP_KINDS.map(code).join(", "));
 
