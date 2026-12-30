@@ -295,7 +295,7 @@ You may type `then` instead of `->` (`- 1 row then reject-duplicate`): it reads 
 
 A plain list, `next: [{ to: <step> }]`, is a jump: it always goes there. A list with two or more targets runs them all, which is rarely what's meant, so `check` warns and suggests a branch, or a parallel group to run them side by side. A `when:` on a list entry is the old form of a branch and is an error, with the arm to write instead.
 
-**A group is a function block.** It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
+**A group works like a function, but belongs to its feature.** Only steps of the same process can call it, and it becomes a function of the service only once it is [exported](#final-groups-and-exporting-them-to-a-function). It can take something in (`in:`, its parameters), return something (`out:`), or do neither. Its steps run inside it. A step that calls a group goes on once the group is done, and gets the group's `out` added to what it has. A group that some step calls is not part of the order of the process, and nothing in it links out: it returns to the step that called it. A group nothing calls is just the steps in it, drawn in one box, and runs in order; a step in it may `next:` out to a step outside it.
 
 **Waiting or not: sync, async and parallel.** Whether a step waits for what it calls is an architecture decision, so it is written, never left to the code. It decides what a reply promises (a 201 after a publish nobody waited for only says the student is saved), what a failure after the database commit turns into (a 5xx for a saved student, or nothing anyone sees), how long the reply takes (the slowest call, or only the ones waited for), and which tests to write. There are three ways to write it:
 
@@ -468,9 +468,10 @@ student/student/find@v1: src/find/handler.ts#findStudent                        
 student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search    # a step or group
 student/student/fn/get-additional-data: internal/data.go#(*Repo).Additional                # a function
 student/student/find@v1#validate-query: [app/find.py#validate, app/find.py#LIMITS]         # several places
+student/student/find@v1#tests: test/find.test.ts                                           # the feature's tests
 ```
 
-- **The address** is the one used everywhere else, with `#<step or group id>` for a part. Features and library functions always name their line (`@v1`), so a link stays with it when another line becomes the default. Platforms, services and resources can't be linked: they have `repo:` or no code of their own.
+- **The address** is the one used everywhere else, with `#<step or group id>` for a part, or `#tests` for a feature's tests (a step or group with the id `tests` keeps that address for itself). Features and library functions always name their line (`@v1`), so a link stays with it when another line becomes the default. Platforms, services and resources can't be linked: they have `repo:` or no code of their own.
 - **The place** is `path#symbol`. The path starts from the folder that `repo:` names (`host/owner/name[/folder]`, or `host/group/sub/name//folder` for nested groups), taken from the function's library, else the service, else the platform. What follows the first `#` is the symbol, written as the language writes it; leave it out for a whole file. Line numbers, absolute paths, `..` and URLs are errors.
 - **Which file** doesn't matter to the loader. `code set` keeps one per service, and one per global library in `code-map/libraries/`.
 
@@ -478,7 +479,7 @@ student/student/find@v1#validate-query: [app/find.py#validate, app/find.py#LIMIT
 
 For code that is only on your machine, make up a name with a dot in it, such as `repo: my-pc.local/me/student`, and give the folder with `--repo`: the lookups read local files only. The app then shows the path without a link.
 
-It shows as **Source code** in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. `code:` on a platform or service is something else: its catalogue code (`SVC-STU`).
+It shows as **Source code**, and a feature's tests as **Tests**, in the details box, as a link on GitHub, GitLab and Bitbucket and as a path elsewhere. `code:` on a platform or service is something else: its catalogue code (`SVC-STU`).
 
 `npm run -s code -- set`, `where`, `find` and `verify` write and use the links; see [Using the registry as context](using-as-context.md#finding-the-code-of-a-step).
 
@@ -498,7 +499,7 @@ The command creates `services/<service>/functions/<group id>.yaml` and **changes
 
 It refuses, writing nothing, when the group isn't final, the feature file has errors, a function with that id already exists, a step links both inside and out of the group, or the group has a `response` step: that step answers the feature's caller, and a function only returns to whoever calls it.
 
-**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. A `deprecated` or `archived` line isn't held to this: it keeps describing what it served. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
+**Swapping.** While the group and the function have the same steps, `in` and `out`, the group shows **⇄ fn**. Its details offer **Replace with a call**. For a group that a step calls, that is the line `- to: fn/<id>`, to put in place of `- to: <group id>` in the calling step, after which you remove the group. For a group run in order, it is a step with the group's id that calls `fn/<id>` and carries the group's `in`, `out` and its steps' links out, ready to paste in the group's place. **The prefix is the whole difference:** `to: get-additional-data` runs this feature's own group, and `to: fn/get-additional-data` runs the service's function, which other features share. In a review, read a line that gains or loses `fn/` as a change of what runs. You swap when you choose. If either side changes, the tag goes away and the details say what differs. Until you swap, the group is what runs, so it is held to the same promise as its function: while the group is `final` and the function is frozen (`final:`), `check` warns at the group when they no longer match, as it warns at the function when the function changes. A `deprecated` or `archived` line isn't held to this: it keeps describing what it served. Make the same change on the other side and `npm run freeze`, undo it, or swap. A group that isn't final, or a function without `final:`, is not reported, since two things may share a name on purpose.
 
 **Frozen functions.** `npm run check` warns when a function with `final:` no longer matches its fingerprint. Bump its `version`, then accept the change with `npm run freeze -- <function address>`, which writes a new `since` and fingerprint (and freezes a function that has no `final:` yet). Delete the `final:` block to unfreeze. Comments, `version` and `final` itself don't count as changes.
 
@@ -781,6 +782,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A call to a group that contains a `response` step (error): a call comes back, a reply ends the request.
 - A `calls: to` that names a group of the feature starts that group. Every step and group must be reachable from the first item, by order, a link or a call (error).
 - Everything a step or group takes `in` must be available on every path to it (error).
+- A name in a group's `in` that none of its steps takes in, nor a group they call, nor its own `out` (warning).
 - A link's `pass` may only name what its sender has (error), and only what its receiver takes `in` (error).
 - A group's `out` is a map. Each result must name a step of the group that puts it out, with a "did you mean" for a typo, or `in` for a name the group takes in (error).
 - The step a group's result comes from must run on every path through the group: a branch that skips it leaves the caller without that result (error).
@@ -821,6 +823,7 @@ Errors stop the build. Warnings are listed but do not stop it.
 - A step that calls its own service by the service's address: inside a service, name the function or feature.
 - `effect:` on a call to a feature of the same service, which doesn't use it.
 - A call to another service, its feature, or an `external` resource without `effect:`. Whether it changes anything there can't be told from the target, and without it Side effects leaves the call out. The hint says what `sends` looks like.
+- A file in `layouts/` that is not a saved layout, or whose page no longer exists.
 - A library with no functions. (A platform with no services is an error.)
 - An `essential` function that nobody else may call: a service function, or a `private` library function.
 - A library or service resource with the same id as one a level up: short references inside it now mean the nearer one.
@@ -835,10 +838,12 @@ Errors stop the build. Warnings are listed but do not stop it.
 5. **`uses` matches the calls.** If a feature calls it, the service uses it. `check` warns when one is missing; it does not warn about a `uses` entry no feature calls, since a service may use something outside any feature (auth middleware, for example).
 6. **One-way entries say how they finish.** Every `message`, `webhook` and `schedule` feature has an `outcome:` with at least `ack` (or `retry` for a schedule) and an `idempotency` key when deliveries can repeat.
 7. **Group steps once a feature has more than about five**, into named phases such as "Check the request" or "Take the payment". Leave numbers out of group names; boxes are numbered for you, and a called group's steps are numbered under their caller (3.1, 3.2).
-8. **Bump `version`** in every file you change: patch for wording, minor for new steps or calls. Edit the line's file in place for both; a process change never needs a new contract line. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
+8. **Bump `version`** in every file you change (`npm run diff -- <base>` lists the files you missed): patch for wording, minor for new steps or calls. Edit the line's file in place for both; a process change never needs a new contract line. A breaking change that must run next to the old behaviour is a new major line: `npm run versions -- <feature> --major` (see [Versions](#7-versions-and-explicit-loading)).
 9. **Declare at the lowest level that works.** Put a library or resource in the service if only that service uses it, and move it up a level once a second service needs it.
 10. **Link steps to their code** in `code-map/`, never in the architecture files, once it is written or planned: name the function that does the step, not the file that calls it.
-11. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
+11. **A `name` reads like its id**: `school/roster` is the Roster Service. Two services with nearly the same name are told apart by nobody.
+12. **Name the feature you call**, not only its service: `to: school/schools/by-id`. Then Called by is right for each of them.
+13. **Contracts first.** Change the request, response or payload in the contract, not in the feature. The diagram follows.
 
 ## 7. Versions and explicit loading
 
@@ -908,6 +913,8 @@ Contracts are not listed: each feature names its contract line with `contract: v
 | `npm run versions -- <address>@v<n> --default` | rewrites the parent's map entry to `v<n>`. The line must not be `draft` or `archived`. References that name it without `@v<n>` would move, so the command lists them (calls and declared `uses`) and stops: add `--yes` to let them move, or `--pin` to add `@v<old>` to each |
 | `npm run versions -- <feature>@v<n> --replace` | only the process changed: the line must start from the same entry and contract line as the default one. Sets it `live`, names it in the parent's map and archives the old default line (dropping its `sunset`), in one step; contracts are not touched. References pinned to the old line (`@v<old>`) are listed first; `--yes` takes `@v<old>` off each so they reach the new line. A line with another entry is refused: serve the two side by side with `--default` |
 | `npm run versions -- <address>@v<n> --status <status>` | sets one line's status: `draft`, `live`, `deprecated` or `archived`. The default line cannot be made `draft` or `archived` |
+| `npm run versions -- <address> --release` | the design in `v0/` is ready: moves it to `v1/` with `version: 1.0.0`, names `v1` in the parent's map, turns `@v0` in calls, `uses` and code links into `@v1`, and makes a draft `live`. Refused when there is a `v1/` already, or, with `--repo <checkout>`, while a code link isn't built |
+| `npm run versions -- <service> --contract --release` | the same for `contracts/v0/`: moves it to `v1/`, sets `info.version: 1.0.0` (or the proto `package … .v1`) and `contract: v1` in the features that named `v0` |
 | `npm run versions -- <service> --contract` | copies the newest contract line to `v<n+1>/` and bumps `info.version` (or the proto `package … .v<n>`) |
 | `npm run migrate-versions` | moves flat files into version folders, turns `status: current` into `live`, and writes every parent map and `registry.yaml`, once |
 

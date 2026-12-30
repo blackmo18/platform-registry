@@ -2,7 +2,7 @@
 apiVersion: registry/v1
 kind: feature
 id: register
-version: 3.0.5
+version: 3.0.6
 status: live          # draft · live · deprecated · archived; the default line is named by the parent file
 name: Register student
 summary: Creates a student after confirming the school exists in the School Directory.
@@ -180,6 +180,7 @@ processes:
       - id: publish-event-student
         kind: messaging
         label: Publish event - student
+        in: [SavedStudent]
         calls:
           - async: true
             to: student-events
@@ -188,6 +189,7 @@ processes:
       - id: publish-event-topic
         kind: messaging
         label: Publish event - student topic
+        in: [SavedStudent]
         calls:
           # - async: true
           - to: notifications-topic
@@ -196,6 +198,7 @@ processes:
       - id: publish-event-notice
         kind: messaging
         label: Publish event - notice
+        in: [SavedStudent]
         calls:
           - async: true
             to: ev/registration-notice

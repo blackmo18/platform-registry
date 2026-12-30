@@ -38,5 +38,14 @@ export function copyLinks(ws: Workspace, to: (key: string) => string | null): vo
     if (text !== before) ws.update(f, text);
   }
 }
+/** Renames every link of a line that got another number, keeping its place, value and comments. */
+export function moveLinks(ws: Workspace, from: string, to: string): void {
+  const key = new RegExp(`^(["']?)${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[#/:"'])`, "gm");
+  for (const f of mapFiles(ws)) {
+    const text = ws.read(f);
+    const moved = text.replace(key, `$1${to}`);
+    if (moved !== text) ws.update(f, moved);
+  }
+}
 /** For a new line, `<address>@v<n>`, of a feature or library: everything linked under the line it was copied from. */
 export const underLine = (from: string, to: string) => (key: string) => (key === from || key.startsWith(`${from}#`) || key.startsWith(`${from}/`) ? to + key.slice(from.length) : null);

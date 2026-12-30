@@ -5,6 +5,7 @@ student/student/find@v1: src/find/handler.ts#findStudent
 student/student/find@v1#validate-query: src/find/validate.ts#validateQuery
 student/student/find@v1#query-students: src/find/repository.ts#StudentRepository.search
 student/student/find@v1#shape-response: src/find/shape.ts#toStudents
+student/student/find@v1#tests: test/find.test.ts
 student/student/register@v3: src/register/handler.ts#registerStudent
 student/student/register@v3#validate-input: src/register/validate.ts#validateInput
 student/student/register@v3#check-duplicate: [ src/register/duplicate.ts#checkDuplicate, src/register/duplicate.ts#withRegistrationLock ]
@@ -20,6 +21,7 @@ student/student/register@v3#publish-event-student: src/register/notify.ts#publis
 student/student/register@v3#publish-event-topic: src/register/notify.ts#publishStudentChanged
 student/student/register@v3#publish-event-notice: src/register/notify.ts#postRegistrationNotice
 student/student/register@v3#add-school-details: src/register/additional.ts#getAdditionalData
+student/student/register@v3#tests: test/register.test.ts
 student/student/fn/get-additional-data: src/register/additional.ts#getAdditionalData
 student/student/fn/build-student-record: src/register/additional.ts#buildStudentRecord
 student/student/lib/student-rules@v1/check-age: src/rules/check-age.ts#checkAge
@@ -33,6 +35,7 @@ student/student/register@v4#build-record: src/register/additional.ts#buildRecord
 student/student/register@v4#save-student: src/register/v4/save.ts#saveStudentAndEvents
 student/student/register@v4#respond: src/register/save.ts#respondCreated
 student/student/register@v4#add-school-details: src/register/additional.ts#getAdditionalData
+student/student/register@v4#tests: test/register-v4.test.ts
 student/student/publish-outbox@v0: src/outbox/handler.ts#publishOutbox
 student/student/publish-outbox@v0#claim-rows: [ src/outbox/handler.ts#claimRows, src/outbox/repository.ts#OutboxRepository.claim ]
 student/student/publish-outbox@v0#send-rows: src/outbox/send.ts#sendRows
@@ -41,3 +44,4 @@ student/student/publish-outbox@v0#send-student-registered: src/outbox/send.ts#se
 student/student/publish-outbox@v0#send-student-changed: src/outbox/send.ts#sendStudentChanged
 student/student/publish-outbox@v0#send-registration-notice: src/outbox/send.ts#sendRegistrationNotice
 student/student/publish-outbox@v0#record-results: src/outbox/record.ts#recordResults
+student/student/publish-outbox@v0#tests: test/outbox.test.ts

@@ -9,6 +9,9 @@
  *   npm run versions -- school/roster/enroll@v3 --replace         only the process changed (same entry, same contract
  *     line): v3 becomes live and the default, and the old default line is archived, in one step. References
  *     pinned to the old line (@v<old>) are listed first; --yes unpins them so they reach the new line.
+ *   npm run versions -- school/roster/enroll --release            the v0 line is ready: it becomes v1 at 1.0.0 (folder,
+ *     version, the parent's entry, references pinned to @v0 and code links), and a draft goes live.
+ *   npm run versions -- school/roster --contract --release        the same for contracts/v0/ and the features that name it
  *   npm run versions -- school/roster/enroll@v1 --status deprecated   (draft, live, deprecated or archived)
  *     With --repo <checkout>, going live (or --replace) is refused while a code link of the feature isn't built.
  *   npm run versions -- school/roster --contract                  start contracts/v<n+1>/ as a copy of the newest line
@@ -20,12 +23,12 @@ import { versionOf, withoutVersion } from "../src/core/address";
 import { unbuilt } from "./code/ship";
 import { movingCalls, pinnedCalls, version } from "./scaffold/version";
 
-const USAGE = "Usage: npm run versions -- <address>[@v<n>] (--major | --default [--yes | --pin] | --replace [--yes] | --status <status>) [--repo <checkout>] | <service address> --contract  [--dry-run]";
+const USAGE = "Usage: npm run versions -- <address>[@v<n>] (--major | --default [--yes | --pin] | --replace [--yes] | --release | --status <status>) [--repo <checkout>] | <service address> --contract [--release]  [--dry-run]";
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { major: { type: "boolean" }, default: { type: "boolean" }, replace: { type: "boolean" }, contract: { type: "boolean" }, status: { type: "string" }, yes: { type: "boolean" }, pin: { type: "boolean" }, repo: { type: "string" }, "dry-run": { type: "boolean" } },
+    options: { major: { type: "boolean" }, default: { type: "boolean" }, replace: { type: "boolean" }, release: { type: "boolean" }, contract: { type: "boolean" }, status: { type: "string" }, yes: { type: "boolean" }, pin: { type: "boolean" }, repo: { type: "string" }, "dry-run": { type: "boolean" } },
   });
   if (positionals.length !== 1) throw new Error(USAGE);
   const dry = values["dry-run"];
@@ -58,13 +61,14 @@ async function main() {
     if (pinned.length) unpin = pinned;
   }
   // A design goes live once its code is there.
-  if (values.status === "live" || values.replace) {
+  if (values.status === "live" || values.replace || (values.release && !values.contract)) {
     const { missing, unsure, links } = await unbuilt(root, positionals[0], values.repo);
     if (missing.length) throw new Error(`${missing.length} of ${links} code link(s) of ${positionals[0]} are not built, so it can't go live:\n${missing.map((x) => `  ${x}`).join("\n")}\nBuild them, or correct the links with npm run -s code -- set.`);
     if (unsure.length) console.log(`Warning: ${unsure.length} code link(s) may not be built. Look at them before this is served:\n${unsure.map((x) => `  ${x}`).join("\n")}`);
     if (links && !values.repo) console.log(`Not checked: whether its ${links} code link(s) are built. Add --repo <checkout> to check.`);
   }
-  const changes = version({ root, address: positionals[0], major: values.major, contract: values.contract, makeDefault: values.default, replace: values.replace, status: values.status, pin, unpin, dryRun: dry });
+  const repin = values.release && !values.contract ? await pinnedCalls(root, withoutVersion(positionals[0]), 0) : undefined;
+  const changes = version({ root, address: positionals[0], major: values.major, contract: values.contract, makeDefault: values.default, replace: values.replace, release: values.release, repin, status: values.status, pin, unpin, dryRun: dry });
   for (const c of changes) console.log(`${dry ? "Would have " : ""}${dry ? c.action : c.action[0].toUpperCase() + c.action.slice(1)} ${path.join("architecture", c.path)}`);
   if (!dry && values.major && changes[0]?.path.endsWith("/feature.yaml")) {
     const copy = changes[0].path.split("/").at(-2);
@@ -74,7 +78,7 @@ async function main() {
         `A change callers see needs its own operation in a new contract line first: npm run versions -- <platform>/<service> --contract.`,
     );
   }
-  if (!dry) console.log(values.status || values.default || values.replace ? "Then run: npm run check" : "Commit the copy as it is, then make your change in a second commit, so the pull request shows it as a diff. Then run: npm run check");
+  if (!dry) console.log(values.status || values.default || values.replace || values.release ? "Then run: npm run check" : "Commit the copy as it is, then make your change in a second commit, so the pull request shows it as a diff. Then run: npm run check");
 }
 
 main().catch((error: unknown) => {

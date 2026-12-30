@@ -327,6 +327,8 @@ export interface Feature extends Base, Lifecycle {
   service: Address;
   summary: string;
   code?: CodeRef[];
+  /** Where its tests are: `<feature>@v<n>#tests` in code-map/. */
+  tests?: CodeRef[];
   entry: EntryPoint;
   /** How a one-way trigger is acknowledged, retried and dead-lettered: the contract's rows with the feature's `outcome:` on top. Null when the entry replies and nothing is declared. */
   outcome: [string, string][] | null;

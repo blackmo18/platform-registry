@@ -257,3 +257,23 @@ Open:
 - `npm run versions -- <feature>@v<n> --replace`: for a line with the same entry and contract line as the default, makes it live and the default and archives the old line, in one step; contracts untouched. References pinned to the old line are listed, and `--yes` moves them. A line callers can tell apart is refused.
 - `--major` on a feature prints how the draft is meant to end: `--replace` if callers see no change, a new contract line if they do.
 - `docs/architecture-dsl.md` § 7 has a "what changed → what to do" table: the contract's version changes only when callers see a change.
+
+## 10. Recheck on 2026-12-30
+
+Every open item was tried again on `claude/platform-registry-app` at `5423754`.
+
+| # | State | What changed |
+|---|---|---|
+| 1.1 | Fixed | `npm run diff -- <base>`: side effects, steps, calls, gaps and affected callers of a branch. CI writes it to the job summary. |
+| 1.2 | Fixed | Code links came with `code-map/` (2026-12-22). A feature's tests are now linked there too, as `<feature>@v<n>#tests`. |
+| 2.2 (c), (d) | Fixed | The guide says that a group belongs to its feature until it is exported, and that `fn/` is the whole difference between the two calls. |
+| 2.6 | In the brief | `unnamed-feature`: a call that names only a service that answers with several features. Not in `check`: naming only the service stays allowed. |
+| 2.7 | Fixed | `school/roster` is the Roster Service. Its code, `SVC-SCH-STU`, stays: other catalogues may use it. |
+| 3.5 | Fixed | The diff lists files whose content changed and whose `version` did not go up; `--strict` fails on them. |
+| 4.4 | Fixed | `.github/workflows/ci.yml`: check, lint, typecheck, unit tests and the diff. The e2e suite is not in it. |
+| 7.1.3 | Fixed | `check` warns about a file in `layouts/` that is invalid or whose page is gone. |
+| 8.3 | Fixed | `npm run versions -- <address> --release`, and `--contract --release`. |
+| Group `in` | Fixed | `check` warns about a name no step takes in, and says to add a missing name to the group's `in`. It found one in register v3. |
+| Home-page label overlap | Gone | All 86 e2e tests pass at `5423754`. |
+
+Open: 2.5 for databases (pull request 28), and the two decisions, 7.1.2 and 7.2.

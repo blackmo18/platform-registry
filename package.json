@@ -18,6 +18,7 @@
     "test": "vitest run",
     "e2e": "playwright test --trace off",
     "context": "tsx scripts/context.ts",
+    "diff": "tsx scripts/diff.ts",
     "code": "tsx scripts/code.ts",
     "migrate-versions": "tsx scripts/migrate-versions.ts",
     "versions": "tsx scripts/versions.ts",

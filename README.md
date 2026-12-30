@@ -87,6 +87,8 @@ The samples cover each kind:
 | `npm run context` | With no address, or a platform or service: who talks to whom, without opening a codebase. |
 | `npm run code -- where student/student/find#query-students` | From a step to its file and function; `find` goes from a stack trace, file or error code to the step. See [Finding the code of a step](docs/using-as-context.md#finding-the-code-of-a-step). To set it up for a service: [Code mapping](docs/code-mapping.md). |
 | `npm run versions -- student/student/register --major` | Starts the next major line of a feature as a draft copy. `--status <s>` on `…@v<n>` changes a line's status (making one current first lists the calls that would move; `--yes` or `--pin` decides); `--contract` on a service starts its next contract line. See [Versions](docs/architecture-dsl.md#7-versions). |
+| `npm run versions -- school/roster/enroll --release` | Turns a finished `v0` line into `v1` at 1.0.0: folder, version, parent's entry, references and code links. |
+| `npm run diff -- origin/main` | What this branch changes in the design, as Markdown for a pull request: side effects, steps, gaps, affected callers and files whose `version` was not bumped. |
 | `npm run schema` | Regenerates `schema/*.schema.json` from the Zod schemas. With the VS Code YAML extension, these give autocomplete and inline errors. |
 | `npm run docs` | Regenerates the reference section of `docs/architecture-dsl.md` from the same schemas. A unit test fails if you forget. |
 

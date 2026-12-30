@@ -2,8 +2,8 @@
 apiVersion: registry/v1
 kind: service
 id: roster
-version: 1.1.1
-name: Students Service
+version: 1.1.2
+name: Roster Service
 code: SVC-SCH-STU
 facing: client
 owner: School data team

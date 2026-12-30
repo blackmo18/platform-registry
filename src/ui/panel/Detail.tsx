@@ -118,16 +118,8 @@ export function Detail({ info }: { info: Info }) {
           <InfoTable {...info.table} />
         </div>
       )}
-      {!!info.code?.length && (
-        <div className="hsec codes" data-testid="source-code">
-          <h3>{info.code[0].planned ? "Source code (planned)" : "Source code"}</h3>
-          <ul>
-            {info.code.map((c) => (
-              <li key={c.text}>{c.href ? <a href={c.href} target="_blank" rel="noreferrer"><code>{c.text}</code></a> : <code>{c.text}</code>}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <CodeLinks title="Source code" links={info.code} testId="source-code" />
+      <CodeLinks title="Tests" links={info.tests} testId="tests" />
       {info.source && (
         <p className="src">
           Defined in <code>{info.source}</code>
@@ -144,6 +136,21 @@ export function Detail({ info }: { info: Info }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** Files on the code host, or plain paths where its URLs aren't known. */
+function CodeLinks({ title, links, testId }: { title: string; links: Info["code"]; testId: string }) {
+  if (!links?.length) return null;
+  return (
+    <div className="hsec codes" data-testid={testId}>
+      <h3>{links[0].planned ? `${title} (planned)` : title}</h3>
+      <ul>
+        {links.map((c) => (
+          <li key={c.text}>{c.href ? <a href={c.href} target="_blank" rel="noreferrer"><code>{c.text}</code></a> : <code>{c.text}</code>}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

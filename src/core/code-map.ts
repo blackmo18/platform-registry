@@ -22,17 +22,21 @@ export function mapKey(m: Model, owner: Address, part?: string): string {
   return `${major === undefined ? owner : withVersion(owner, major)}${part ? `#${part}` : ""}`;
 }
 
+/** `<feature>@v<n>#tests`: the feature's tests. A step or group with that id keeps the address for itself. */
+export const TESTS = "tests";
+
 /** Puts the links on the model's features, functions, steps and groups, and reports the ones that can't be used. */
 export function applyCodeMap(m: Model, files: { file: string; text: string }[]): void {
   if (!files.length) return;
-  const targets = new Map<string, { owner: Feature | FunctionEntity | Service; on: { code?: CodeRef[] } }>();
+  const targets = new Map<string, { owner: Feature | FunctionEntity | Service; on: { code?: CodeRef[]; tests?: CodeRef[] }; field: "code" | "tests" }>();
   for (const e of Object.values(m.entities)) {
-    if (e.kind === "service") for (const l of e.layers) targets.set(mapKey(m, e.address, l.id), { owner: e, on: l });
+    if (e.kind === "service") for (const l of e.layers) targets.set(mapKey(m, e.address, l.id), { owner: e, on: l, field: "code" });
     if (e.kind !== "feature" && e.kind !== "function") continue;
-    targets.set(mapKey(m, e.address), { owner: e, on: e });
+    targets.set(mapKey(m, e.address), { owner: e, on: e, field: "code" });
+    if (e.kind === "feature") targets.set(mapKey(m, e.address, TESTS), { owner: e, on: e, field: "tests" });
     for (const x of [...e.groups, ...e.steps]) {
-      targets.set(mapKey(m, e.address, x.id), { owner: e, on: x });
-      for (const p of x.pattern?.parts ?? []) targets.set(mapKey(m, e.address, p.id), { owner: e, on: p });
+      targets.set(mapKey(m, e.address, x.id), { owner: e, on: x, field: "code" });
+      for (const p of x.pattern?.parts ?? []) targets.set(mapKey(m, e.address, p.id), { owner: e, on: p, field: "code" });
     }
   }
   const noRepo = new Set<Address>();
@@ -81,11 +85,11 @@ export function applyCodeMap(m: Model, files: { file: string; text: string }[]):
         report(at, "warning", `${key} is not a feature, function, step, group, part of a pattern or layer of a service.`, `${guess ? `Did you mean ${guess}? ` : ""}Correct the address after a rename, or delete the line.`);
         continue;
       }
-      if (t.on.code) {
+      if (t.on[t.field]) {
         report(at, "warning", `${key} is already linked in another code map file.`, "Keep one of the two.");
         continue;
       }
-      t.on.code = values.map(parseCode);
+      t.on[t.field] = values.map(parseCode);
       const archived = t.owner.kind === "feature" && t.owner.status === "archived";
       if (!archived && !noRepo.has(t.owner.address) && !repoOf(m.entities, t.owner.address)) {
         noRepo.add(t.owner.address);

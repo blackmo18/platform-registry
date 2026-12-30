@@ -250,6 +250,23 @@ describe("in a checkout", () => {
     await expect(call(["verify", "student/student", "--repo", service()])).rejects.toThrow(/has no services\/student/);
   });
 
+  it("links a feature's tests, shows them in the details and the brief, and verifies them", async () => {
+    write("test/find.test.ts", "it('finds')\n");
+    expect((await call(["where", "student/student/find#tests"])).code).toBe(1);
+    expect((await call(["set", "student/student/find#tests", "test/find.test.ts", "--repo", repo])).code).toBe(0);
+    expect(readFileSync(path.join(root, MAP), "utf8")).toContain("\nstudent/student/find@v1#tests: test/find.test.ts\n");
+    expect((await call(["where", "student/student/find#tests"])).text).toBe("services/student/test/find.test.ts  <- student/student/find#tests  [its tests]");
+    expect((await call(["find", "find.test.ts"])).text).toContain("student/student/find#tests");
+    const { model } = await new ArchitectureLoader(root).load();
+    expect(model.diagnostics).toEqual([]);
+    const f = model.entities["student/student/find"] as Feature;
+    expect(featureInfo(model, f).tests).toEqual([{ text: "services/student/test/find.test.ts", href: expect.stringContaining("/test/find.test.ts"), planned: undefined }]);
+    expect(featureBrief(model, f.address).tests).toEqual(["services/student/test/find.test.ts"]);
+    rmSync(path.join(repo, "services/student/test/find.test.ts"));
+    expect((await call(["verify", "student/student", "--repo", repo])).text).toMatch(/broken {2}student\/student\/find#tests/);
+    await expect(call(["set", "student/student/fn/get-additional-data#tests", "x.ts"])).rejects.toThrow(/no step or group "tests"/);
+  });
+
   it("set writes only the code map, keeps every comment, and check stays clean", async () => {
     const file = path.join(root, MAP);
     const design = path.join(root, "platforms/student/services/student/features/register/v2/feature.yaml");
