@@ -56,6 +56,7 @@ With no address: every platform, service and client, and each dependency from on
 | `no-idempotency` | A message or webhook can be delivered twice and no idempotency key is declared. | `outcome: { idempotency: <field> }`. |
 | `unchecked-payload` | Steps or groups write `in`/`out` as free text (other than the last steps' reply), so check cannot follow data through the flow. `check` warns too. | Writing them as lists: `in: [ValidRequest]`. |
 | `async-no-failure-path` | A call says `async: true` (to a group, or to a topic, service or anything else), and nothing says what happens when it fails: for a group, none of its steps' rules or `gets`; for any other call, the step's rules and `does` and the call's `gets`. Nobody waits for it, so a failure goes unnoticed unless written. | A rule such as `Timeout 2 s → retry twice, then log and alert`, or `gets: … \| 503`. |
+| `unnamed-feature` | A step calls another service by the service's address, and that service answers with several features. **Called by** can then only say "it may not be this one". | Naming the feature: `to: school/schools/by-id` instead of `to: school/schools`. |
 | `no-description` | A step has no `does:` line. | One sentence for someone who has never seen the code. |
 
 The gaps come from wording, so they can be wrong both ways. A rule written as "stop with a conflict" instead of "409" is not counted. Treat each one as a question, not as a defect.
@@ -102,6 +103,7 @@ npm run -s code -- find - < trace.txt
 | `where <feature>#<step>` | its file and function. With no link of its own: a function it calls, then its group, then the feature, and it says which |
 | `find <text>` or `find -` | the steps that match a file, symbol, error code or words, or that a stack trace names |
 | `set <feature>#<step> <path#symbol>` | writes the link into `code-map/`; the architecture files stay as they are |
+| `set <feature>#tests <path>` | the same for the feature's tests; the details box and the brief show them |
 | `verify <service> --repo <checkout>` | whether every file and symbol is still there, and where a moved one went. Exits 1 on a broken link |
 
 `--repo` is the root of a local checkout; with it, answers carry the current line. Universal Ctags makes lines more exact when installed, and is never needed. Exit codes: 0 found, 1 not found, 2 wrong usage. Add `--json` for tools and `--all` for more than the best five.
@@ -149,7 +151,14 @@ Scenario: a school the School Directory does not know
 
 ## Reviewing a pull request that changes `architecture/`
 
-- Run the brief for each changed feature on both branches and compare them. Every new gap, removed scenario or new caller is worth a comment.
+- Run the diff first. It compares the files on disk with the commit where the branch left its base, and prints Markdown for a comment:
+
+  ```bash
+  npm run -s diff -- origin/main
+  ```
+
+  It lists new and removed **side effects**, new problems from `check`, files **changed without a version bump**, features added or removed, and for each changed feature its steps, calls, new and resolved gaps, and who it affects. `--strict` exits 1 when a version was not bumped; `--json` gives the same as data. In this repo, CI writes it to the job summary of every pull request.
+- For a feature the diff marks as changed, read its whole brief. Every new gap, removed scenario or new caller is worth a comment.
 - Check that **Called by** is complete. A caller that calls the service without naming the feature is shown with a warning: it may or may not be affected.
 - Read **Side effects** together with the `effect:` lines in the diff. A call to another service or an outside system is listed only by what its `effect:` says, so an `effect: read` on a call that changes something hides it. `check` warns only when `effect:` is missing, not when it is wrong.
 - Read **Data flow** for each changed step: a new name, or a name now made by a different step, changes what depends on what.

@@ -1,5 +1,6 @@
 import { answersOf } from "./context";
 import { codeText, repoOf, type CodeRef } from "./code-ref";
+import { TESTS } from "./code-map";
 import { libraryOf, withoutVersion, type Address } from "./address";
 import { entryLine } from "./graph/info";
 import type { Feature, FunctionEntity, Group, Library, Model, Service, Step } from "./model/types";
@@ -13,7 +14,7 @@ import { closest, slug } from "./text";
 
 /** A thing on the diagram that code-map/ can link. A step or group is `<feature>#<id>`. */
 export interface Entry {
-  kind: "feature" | "group" | "step" | "function" | "part" | "layer";
+  kind: "feature" | "group" | "step" | "function" | "part" | "layer" | "tests";
   address: string;
   /** The feature or function it belongs to. */
   owner: Address;
@@ -40,6 +41,7 @@ export function entriesOf(m: Model, scope?: Address): Entry[] {
     if (e.kind === "feature" && e.status !== "archived") {
       const planned = e.status === "draft";
       out.push({ kind: "feature", address: e.address, owner: e.address, label: e.name, code: e.code ?? [], planned });
+      if (e.tests) out.push({ kind: "tests", address: `${e.address}#${TESTS}`, owner: e.address, label: `Tests of ${e.name}`, code: e.tests, planned });
       body(e, planned);
     }
     if (e.kind === "service") {
@@ -67,7 +69,7 @@ export interface Hit {
 }
 
 /** What a person may write for a step: an address with #, a link copied from the app, or a step number. */
-export function targetOf(m: Model, text: string): { owner: Feature | FunctionEntity | Service; part?: Step | Group | Part | Layer } | { error: string } {
+export function targetOf(m: Model, text: string): { owner: Feature | FunctionEntity | Service; part?: Step | Group | Part | Layer; tests?: true } | { error: string } {
   const url = /\/platform\/([^/]+)\/service\/([^/]+)\/(feature|function)\/([^/#?]+)(?:#(.*))?$/.exec(decodeSafe(text));
   const plain = url ? `${url[1]}/${url[2]}/${url[3] === "function" ? "fn/" : ""}${url[4]}${url[5] ? `#${url[5]}` : ""}` : text;
   const [address, ...rest] = plain.split("#");
@@ -89,6 +91,7 @@ export function targetOf(m: Model, text: string): { owner: Feature | FunctionEnt
   const nodes: (Step | Group)[] = [...owner.steps, ...owner.groups];
   const part = nodes.find((x) => x.id === id) ?? owner.steps.find((x) => x.number === id) ?? nodes.find((x) => slug("label" in x ? x.label : x.title) === slug(id));
   if (part) return { owner, part };
+  if (id === TESTS && owner.kind === "feature") return { owner, tests: true };
   const parts = nodes.flatMap((x) => x.pattern?.parts ?? []);
   const piece = parts.find((p) => p.id === id);
   if (piece) return { owner, part: piece };
@@ -113,6 +116,10 @@ export function where(m: Model, target: string): { hits: Hit[]; address: string 
   if ("error" in t) return t;
   const { owner, part } = t;
   const all = entriesOf(m);
+  if (t.tests) {
+    const e = all.find((x) => x.kind === "tests" && x.owner === owner.address);
+    return { address: `${owner.address}#${TESTS}`, hits: e ? [{ entry: e, why: "its tests", score: 100 }] : [] };
+  }
   const entry = (address: string) => all.find((e) => e.address === address);
   const address = part ? `${owner.address}#${part.id}` : owner.address;
   const hit = (a: string, why: string): Hit[] => {
@@ -217,7 +224,7 @@ export function find(m: Model, query: string): Hit[] {
   return ranked(exact ? hits.filter((h) => h.score >= 70) : hits);
 }
 /** Best first. Equal scores: linked before unlinked, a step before what holds it, then by address. */
-const KIND_ORDER = { step: 0, function: 1, group: 2, feature: 3, part: 4, layer: 5 };
+const KIND_ORDER = { step: 0, function: 1, group: 2, feature: 3, part: 4, layer: 5, tests: 6 };
 function ranked(hits: Hit[]): Hit[] {
   return hits.sort((a, b) => b.score - a.score || Number(!!b.entry.code.length) - Number(!!a.entry.code.length) || KIND_ORDER[a.entry.kind] - KIND_ORDER[b.entry.kind] || (a.entry.address < b.entry.address ? -1 : 1));
 }

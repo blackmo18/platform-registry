@@ -71,6 +71,12 @@ describe("feature brief (npm run context)", async () => {
     expect(g?.text).toContain("422");
   });
 
+  it("asks which feature a call reaches when it names only a service that answers with several", async () => {
+    const gaps = async (edit: (d: string) => Promise<void>) => featureBrief(await loadVariant(edit), "fees/payments/create-payment").gaps.filter((g) => g.kind === "unnamed-feature");
+    expect((await gaps(async () => {})).map((g) => g.text)).toEqual([expect.stringContaining('Step "check-student" calls Student Service without saying which of its 3 features it reaches')]);
+    expect(await gaps((d) => replaceIn(d, "platforms/fees/services/payments/features/create-payment/v1/feature.yaml", "to: student/student\n", "to: student/student/find\n"))).toEqual([]);
+  });
+
   it("says when a caller names only the service, so impact on this feature is uncertain", () => {
     expect(b.callers.find((c) => c.includes("fees/payments/create-payment"))).toContain("without naming the feature");
   });

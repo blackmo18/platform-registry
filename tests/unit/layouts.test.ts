@@ -1,8 +1,10 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { layoutKeyOk, layoutPath, readLayoutFile, writeLayoutFile } from "@/server/layout-files";
+import { ArchitectureLoader } from "@/core/model/load";
+import { checkLayouts, layoutKeyOk, layoutPath, readLayoutFile, writeLayoutFile } from "@/server/layout-files";
+import { SAMPLE } from "./helpers";
 
 let dir: string;
 beforeEach(async () => {
@@ -23,6 +25,26 @@ describe("layout keys", () => {
   });
   it("puts a key's file under the folder", () => {
     expect(layoutPath(dir, "school/roster")).toBe(path.join(dir, "school", "roster.json"));
+  });
+});
+
+describe("checkLayouts, for npm run check", () => {
+  it("takes every page's layout, and names a file that is invalid, misplaced or left behind by a rename", async () => {
+    const { model } = await new ArchitectureLoader(SAMPLE).load();
+    for (const k of ["home", "home/with/fees", "school", "school/roster", "school/roster/enroll", "lib/shared/validate-uuid"]) await writeLayoutFile(dir, k, { a: { x: 0, y: 0 } });
+    expect(await checkLayouts(dir, model)).toEqual([]);
+    expect(await checkLayouts(path.join(dir, "nowhere"), model)).toEqual([]);
+    await writeLayoutFile(dir, "school/gone", { a: { x: 0, y: 0 } });
+    await writeFile(path.join(dir, "broken.json"), "{");
+    await writeFile(path.join(dir, "fees.json"), '{ "version": 2, "page": "fees", "pins": {} }');
+    await writeFile(path.join(dir, "notify.json"), '{ "version": 1, "page": "school", "pins": {} }');
+    const found = await checkLayouts(dir, model);
+    expect(found.map((d) => [d.file, d.severity, d.message.slice(0, 22)])).toEqual([
+      ["broken.json", "warning", "Not valid JSON, so the"],
+      ["fees.json", "warning", "Not a saved layout, so"],
+      ["notify.json", "warning", 'It is for page "school'],
+      ["school/gone.json", "warning", 'No page "school/gone" '],
+    ]);
   });
 });
 

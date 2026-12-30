@@ -27,6 +27,8 @@ export interface Brief {
   file: string;
   /** Where the feature is written, or will be for a draft: paths from the root of the repo. */
   code?: string[];
+  /** Where its tests are, or will be for a draft. */
+  tests?: string[];
   service: { address: Address; name: string; owner: string; runtime: string; repo?: string; style?: { name: string; layers: { id: string; what: string; code?: string[] }[]; avoids: [string, string][] } };
   entry: { label: string; badge: string; rows: [string, string][]; input: string[]; output: string[]; errors: [string, string][]; outcome: [string, string][] };
   steps: { number: string; id: string; group?: string; label: string; does?: string; in?: string; out?: string; rules: string[]; next: string[]; calls: string[]; code?: string[] }[];
@@ -45,7 +47,7 @@ export type Scenario = "happy-path" | "error" | "rule" | "branch" | "call-outcom
 /** Words that say what happens on failure, in a rule or a call's gets. */
 const FAILURE = /fail|error|retry|retries|timeout|time out|dead.?letter|alert|log|4\d\d|5\d\d/i;
 
-export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path";
+export type Gap = "placeholder" | "no-errors" | "error-not-produced" | "error-not-in-contract" | "dual-write" | "left-behind" | "no-idempotency" | "unhandled-failure" | "unchecked-payload" | "no-description" | "no-sunset" | "deprecated-has-callers" | "async-no-failure-path" | "unnamed-feature";
 
 /** HTTP error statuses written in prose: 400–599. */
 const STATUS = /\b[45]\d\d\b/g;
@@ -106,7 +108,8 @@ export function featureBrief(m: Model, address: Address): Brief {
   const gaps: Brief["gaps"] = [];
 
   const repo = repoOf(m.entities, address);
-  const codeOf = (c: CodeRef[] | undefined) => (c?.length ? { code: c.map((x) => codeText({ ...x, path: inRepo(repo, x) })) } : {});
+  const pathsOf = (c: CodeRef[]) => c.map((x) => codeText({ ...x, path: inRepo(repo, x) }));
+  const codeOf = (c: CodeRef[] | undefined) => (c?.length ? { code: pathsOf(c) } : {});
 
   const steps: Brief["steps"] = f.steps.map((st) => ({
     ...codeOf(st.code),
@@ -189,6 +192,16 @@ export function featureBrief(m: Model, address: Address): Brief {
       const remote = t && !c.inProcess && (t.kind === "service" || t.kind === "feature" || (t.kind === "resource" && t.type === "external"));
       if (remote && !FAILURE_WORDS.test(`${c.gets ?? ""}\n${st.rules.join("\n")}\n${st.does ?? ""}`))
         gaps.push({ kind: "unhandled-failure", text: `Step "${st.id}" calls ${t.name}, but neither the call's gets nor the step's rules say what happens when it fails or times out.`, at: `#process:${st.id}` });
+    }
+
+  // A service answers with several features: a call that names only the service can't say which one it depends on.
+  for (const st of f.steps)
+    for (const c of st.calls) {
+      const t = c.to ? m.entities[c.to] : undefined;
+      if (t?.kind !== "service" || t.address === f.service) continue;
+      const answers = t.features.filter((a) => isDefaultLine(a) && ["http", "grpc"].includes((m.entities[a] as Feature).entry.protocol));
+      if (answers.length > 1)
+        gaps.push({ kind: "unnamed-feature", text: `Step "${st.id}" calls ${t.name} without saying which of its ${answers.length} features it reaches (${answers.slice(0, 5).join(", ")}${answers.length > 5 ? ", …" : ""}), so nobody changing one of them knows this feature depends on it.`, at: `#process:${st.id}` });
     }
 
   const outcome = f.outcome ?? [];
@@ -297,7 +310,7 @@ export function featureBrief(m: Model, address: Address): Brief {
   }
 
   return {
-    address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`, ...codeOf(f.code),
+    address, name: f.name, summary: f.summary, version: f.version, status: f.status, sunset: f.sunset, versions, file: `architecture/${f.source.file}`, ...codeOf(f.code), ...(f.tests?.length ? { tests: pathsOf(f.tests) } : {}),
     service: { address: s.address, name: s.name, owner: s.owner, runtime: s.runtime, repo: s.repo,
       ...(s.style ? { style: { name: STYLES[s.style].name, layers: s.layers.map((l) => ({ id: l.id, what: STYLES[s.style!].layers[l.id], ...codeOf(l.code) })), avoids: STYLES[s.style].avoids } } : {}) },
     entry: {
@@ -325,6 +338,7 @@ export function briefMarkdown(b: Brief): string {
   if (b.versions.length > 1)
     out.push(`- Lines: ${b.versions.map((v) => `\`${v.address}\` ${v.version} ${word(v.status)}${v.sunset ? ` until ${v.sunset}` : ""}${v.address === b.address ? " (this one)" : ""}, ${v.callers} caller(s) name it`).join("; ")}`);
   if (b.code) out.push(`- ${b.status === "draft" ? "Planned source" : "Source"}: ${b.code.map((c) => `\`${c}\``).join(", ")}`);
+  if (b.tests) out.push(`- ${b.status === "draft" ? "Planned tests" : "Tests"}: ${b.tests.map((c) => `\`${c}\``).join(", ")}`);
   out.push(`- File: \`${b.file}\``, `- Service: ${b.service.name} (\`${b.service.address}\`) · ${b.service.runtime} · owner ${b.service.owner}${b.service.repo ? ` · ${b.service.repo}` : ""}`, "");
   const placed = (code: string[] | undefined) => (code ? `: ${code.map((c) => `\`${c}\``).join(", ")}` : "");
   if (b.service.style) {

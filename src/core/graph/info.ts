@@ -13,7 +13,6 @@ import type { Info, Reach } from "./types";
 /** Details-box content for each kind of entity. One function per kind, all reading only the model. */
 
 export const sourceOf = (e: Entity) => `architecture/${e.source.file}:${e.source.line}`;
-/** code links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
 /** A step's or group's pattern, as rows of its details box. */
 export function patternRows(p: Pattern | undefined): [string, string][] {
   if (!p) return [];
@@ -25,12 +24,13 @@ export function patternRows(p: Pattern | undefined): [string, string][] {
   return [["Pattern", PATTERNS[p.use].name], ["Why", p.why], ...p.roles.map((r): [string, string] => [r.role.replace(/^./, (c) => c.toUpperCase()), r.names.map(named).join(", ")])];
 }
 
-export function codeInfo(m: Model, owner: Address, code: CodeRef[] | undefined): Pick<Info, "code"> {
-  if (!code?.length) return {};
+/** code links for the details box: the path from the root of the repo, so it can be pasted into a checkout. */
+export function codeInfo(m: Model, owner: Address, code: CodeRef[] | undefined, tests?: CodeRef[]): Pick<Info, "code" | "tests"> {
   const repo = repoOf(m.entities, owner);
   const e = m.entities[owner];
   const planned = (e?.kind === "feature" && e.status === "draft") || undefined;
-  return { code: code.map((c) => ({ text: codeText({ ...c, path: inRepo(repo, c) }), href: planned ? undefined : browseUrl(repo, c), planned })) };
+  const links = (refs: CodeRef[]) => refs.map((c) => ({ text: codeText({ ...c, path: inRepo(repo, c) }), href: planned ? undefined : browseUrl(repo, c), planned }));
+  return { ...(code?.length ? { code: links(code) } : {}), ...(tests?.length ? { tests: links(tests) } : {}) };
 }
 const names = (m: Model, list: (string | null)[]) => list.map((a) => (a && m.entities[a]?.name) || a || "—").join(", ") || "—";
 
@@ -128,7 +128,7 @@ export function serviceInfo(m: Model, s: Service, viewer?: { platform?: string }
 export function featureInfo(m: Model, f: Feature): Info {
   const deps = [...new Set(f.steps.flatMap((s) => s.calls.filter((c) => !c.group).map((c) => c.to ?? c.ref)))];
   return {
-    variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f), ...codeInfo(m, f.address, f.code), draft: f.status === "draft" || undefined,
+    variant: "feature", title: lineName(f), description: f.summary, source: sourceOf(f), ...codeInfo(m, f.address, f.code, f.tests), draft: f.status === "draft" || undefined,
     rows: [["Entry", entryLine(f.entry)], ...f.entry.rows.filter(([k]) => k === "Auth" || k === "Runs"), ...(f.entry.fn ? [...(f.entry.inProcess ? [] : [["Function", `${f.entry.fn.name}()`] as [string, string]]), ...f.entry.fn.rows] : []), ["Platform", m.entities[f.platform]?.name ?? f.platform], ["Service", m.entities[f.service]?.name ?? f.service],
       ...lineRows(f), ...(f.entry.line ? [["Contract line", f.entry.line] as [string, string]] : []),
       ["Steps", String(f.steps.length)], ["Depends on", names(m, deps)]],

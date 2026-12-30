@@ -1,7 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import fg from "fast-glob";
 import type { Folds } from "@/core/layout/folds";
 import { LayoutSchema, type Pins } from "@/core/layout/pins";
+import { isHomeKey } from "@/core/home-filter";
+import type { Diagnostic, Model } from "@/core/model/types";
 
 /** Plain file helpers behind `layouts.ts`, without the Next cache, so they can be tested with a temp folder. */
 
@@ -53,4 +56,35 @@ export async function writeLayoutFile(dir: string, key: string, pins: Pins | nul
   const open = folds && Object.keys(folds).length ? { folds: Object.fromEntries(Object.entries(folds).sort(([a], [b]) => (a < b ? -1 : 1))) } : {};
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify({ version: 1, page: key, pins: sorted, ...open, ...(seen ? { seen: [...new Set(seen)].sort() } : {}) }, null, 2)}\n`);
+}
+
+/** Kinds with a page of their own, so with a layout to save. */
+const PAGES = ["platform", "service", "feature", "function"];
+
+/**
+ * What is wrong with the saved layouts, for `npm run check`: a file the app would skip, and one whose page is
+ * gone after a rename. Only warnings: a page without its saved layout still shows, laid out automatically.
+ */
+export async function checkLayouts(dir: string, m: Model): Promise<Diagnostic[]> {
+  const out: Diagnostic[] = [];
+  for (const file of (await fg("**/*.json", { cwd: dir, onlyFiles: true })).sort()) {
+    const report = (message: string, hint: string) => out.push({ severity: "warning", group: "Consistency", file, line: 1, col: 1, message, hint });
+    const key = file.replace(/\.json$/, "");
+    let page: string;
+    try {
+      const parsed = LayoutSchema.safeParse(JSON.parse(await readFile(path.join(dir, file), "utf8")));
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        report(`Not a saved layout, so the app skips it: ${issue.path.length ? `${issue.path.join(".")}: ` : ""}${issue.message}.`, "Save the page's layout again under npm run dev, or delete the file.");
+        continue;
+      }
+      page = parsed.data.page;
+    } catch (error) {
+      report(`Not valid JSON, so the app skips it: ${error instanceof Error ? error.message : String(error)}.`, "Save the page's layout again under npm run dev, or delete the file.");
+      continue;
+    }
+    if (page !== key) report(`It is for page "${page}", but its place says "${key}", so the app skips it.`, `Move it to ${page}.json, or delete it.`);
+    else if (!isHomeKey(key, m.platforms) && !PAGES.includes(m.entities[key]?.kind ?? "")) report(`No page "${key}" exists any more, so nothing uses this layout.`, "Rename the file and its page: after a rename, or delete it.");
+  }
+  return out;
 }

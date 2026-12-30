@@ -272,12 +272,20 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
     }
   }
 
+  /** How to hand a name to a node that lacks it. Inside a group with in:, what the group doesn't take in stays outside. */
+  const missingHint = (id: string, name: string, a: Avail) => {
+    const g = groupOf.get(stepGroup.get(id) ?? "");
+    const here = `Available here: ${show(a)}.`;
+    if (!g?.in.names || g.in.names.includes(name)) return `${here} Add ${name} to an earlier out:, or to the pass: of the link that comes here.`;
+    const outside = has(availIn.get(g.id), name);
+    return `${here} Its steps see only what group "${g.id}" takes in: add ${name} to the group's in:${outside ? "" : `, and to an out: before the group, since nothing hands it to the group yet`}.`;
+  };
   for (const [id, n] of nodes) {
     // What a node takes in is handed to it on every path.
     for (const name of n.in.names ?? []) {
       const a = availIn.get(id);
       if (a !== undefined && !has(a, name))
-        report({ ...at(id, "in"), message: `${label(id)} takes in ${name}, but not every path to it hands that on.`, hint: `Available here: ${show(a)}. Add ${name} to an earlier out:, or to the pass: of the link that comes here.` });
+        report({ ...at(id, "in"), message: `${label(id)} takes in ${name}, but not every path to it hands that on.`, hint: missingHint(id, name, a) });
     }
     // A group returns each name of its out from the step it names, which runs on every path through it, or from its own in.
     const g = groupOf.get(id);
@@ -338,6 +346,28 @@ export function checkFlow(c: FlowContext, flow: Link[]): DataFlow {
     if (enclosing) (groupOf.get(enclosing)?.out.names ?? []).forEach((p) => used.add(p));
     for (const name of n.out.names) if (!used.has(name)) report({ ...at(id, "out"), severity: "warning", message: `${label(id)} hands on ${name}, which nothing after it takes in.`, hint: "Add it to a later in:, or drop it from out:." });
   }
+
+  // A group's in that nothing takes in: its steps, the groups they call, its own out, or, when it has no out:, what comes after it.
+  if (c.live !== false)
+    for (const g of groups) {
+      const reach = new Set([g.id]);
+      const todo = [g.id];
+      while (todo.length) {
+        const from = todo.pop()!;
+        if (from === exit(g.id) && g.out.names) continue;
+        for (const e of edges) if (e.from === from && !reach.has(e.to)) {
+          reach.add(e.to);
+          todo.push(e.to);
+        }
+      }
+      reach.delete(g.id);
+      const takers = [...reach].flatMap((x) => (nodes.has(x) ? [nodes.get(x)!] : []));
+      // Text can't be followed, so it may be what uses the name.
+      if (takers.some((x) => x.in.text !== undefined)) continue;
+      const used = new Set([...takers.flatMap((x) => x.in.names ?? []), ...Object.entries(g.sources).flatMap(([name, from]) => (from === "in" ? [name] : []))]);
+      for (const name of g.in.names ?? [])
+        if (!used.has(name)) report({ ...at(g.id, "in"), severity: "warning", message: `group "${g.id}" takes in ${name}, which none of its steps takes in.`, hint: `Add ${name} to the in: of the step that uses it, or drop it from the group's in:.` });
+    }
 
   // A group called async while it has an out: nobody gets it.
   for (const st of steps)

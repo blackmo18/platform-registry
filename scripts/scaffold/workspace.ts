@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export interface Change {
   path: string;
-  action: "created" | "updated";
+  action: "created" | "updated" | "removed";
 }
 
 /** Something the command cannot do. Its message says what to do instead. */
@@ -18,12 +18,13 @@ const spellings = (rel: string) => (rel.endsWith(".yaml") ? [rel, rel.replace(/\
  */
 export class Workspace {
   private readonly pending = new Map<string, Change & { content: string }>();
+  private readonly removed = new Set<string>();
 
   constructor(readonly root: string) {}
 
   /** The path the file has now, or null. */
   find(rel: string): string | null {
-    return spellings(rel).find((p) => this.pending.has(p) || existsSync(path.join(this.root, p))) ?? null;
+    return spellings(rel).find((p) => this.pending.has(p) || (!this.removed.has(p) && existsSync(path.join(this.root, p)))) ?? null;
   }
 
   read(rel: string): string {
@@ -46,14 +47,25 @@ export class Workspace {
     this.pending.set(rel, { path: rel, action: this.pending.get(rel)?.action ?? "updated", content });
   }
 
+  /** Takes a saved file away; a folder it leaves empty goes with it. */
+  remove(rel: string): void {
+    this.pending.delete(rel);
+    this.removed.add(rel);
+  }
+
   commit(dryRun: boolean): Change[] {
     const all = [...this.pending.values()];
-    if (!dryRun)
+    if (!dryRun) {
       for (const f of all) {
         const file = path.join(this.root, f.path);
         mkdirSync(path.dirname(file), { recursive: true });
         writeFileSync(file, f.content);
       }
-    return all.map(({ path: p, action }) => ({ path: p, action }));
+      for (const rel of this.removed) {
+        rmSync(path.join(this.root, rel), { force: true });
+        for (let dir = path.dirname(rel); dir !== "." && existsSync(path.join(this.root, dir)) && !readdirSync(path.join(this.root, dir)).length; dir = path.dirname(dir)) rmdirSync(path.join(this.root, dir));
+      }
+    }
+    return [...all.map(({ path: p, action }) => ({ path: p, action })), ...[...this.removed].map((p): Change => ({ path: p, action: "removed" }))];
   }
 }

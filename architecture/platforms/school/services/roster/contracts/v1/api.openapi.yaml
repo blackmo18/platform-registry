@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: Students Service API
-  version: 1.0.0
+  title: Roster Service API
+  version: 1.0.1
 paths:
   /schools/{schoolId}/students:
     post:

@@ -24,6 +24,8 @@ export interface Info {
   table?: { title: string; head: string[]; rows: string[][]; lead?: boolean };
   /** code links: the file and symbol, with a page to open on hosts whose URLs are known. */
   code?: { text: string; href?: string; planned?: boolean }[];
+  /** A feature's tests, shown the same way. */
+  tests?: Info["code"];
   /** A feature that is designed but not served yet. */
   draft?: boolean;
   action?: { label: string; href: string };

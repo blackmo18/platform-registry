@@ -47,6 +47,35 @@ describe("data flow", () => {
     expect(textWarnings(m)).toEqual([]);
   });
 
+  describe("a group's in", () => {
+    const unused = (m: Awaited<ReturnType<typeof load>>) => m.diagnostics.filter((d) => /which none of its steps takes in/.test(d.message));
+
+    it("warns about a name no step takes in, at the group", async () => {
+      expect(unused(await load())).toEqual([]);
+      const m = await loadVariant(async (d) => {
+        await replaceIn(d, REGISTER, /(id: get-additional-data\n(?:.*\n)*?    in: )\[ValidRequest\]/, "$1[ValidRequest, request]");
+      });
+      expect(unused(m)).toMatchObject([{ severity: "warning", file: REGISTER, message: 'group "get-additional-data" takes in request, which none of its steps takes in.' }]);
+    });
+
+    it("does not count a name the group returns", async () => {
+      const add = (d: string) => replaceIn(d, REGISTER, /(id: get-additional-data\n(?:.*\n)*?    in: )\[ValidRequest\]/, "$1[ValidRequest, request]");
+      const returned = await loadVariant(async (d) => {
+        await add(d);
+        await replaceIn(d, REGISTER, "StudentRecord: build-record", "StudentRecord: build-record\n      request: in");
+      });
+      expect(unused(returned)).toEqual([]);
+    });
+
+    it("says to add a missing name to the group's in when the group is what keeps it out", async () => {
+      const m = await loadVariant((d) => replaceIn(d, REGISTER, "        in: [ValidRequest, School]", "        in: [ValidRequest, School, request]"));
+      const missing = m.diagnostics.find((d) => /step "build-record" takes in request/.test(d.message))!;
+      expect(missing.hint).toMatch(/Its steps see only what group "get-additional-data" takes in: add request to the group's in:\.$/);
+      const nowhere = await loadVariant((d) => replaceIn(d, REGISTER, "        in: [ValidRequest, School]", "        in: [ValidRequest, School, Nothing]"));
+      expect(nowhere.diagnostics.find((d) => /takes in Nothing/.test(d.message))!.hint).toMatch(/add Nothing to the group's in:, and to an out: before the group/);
+    });
+  });
+
   it("explains a group in its card: who calls it, what each step makes, and what it returns", async () => {
     const m = await load();
     const s = featureSpec(m, m.entities["student/student/register"] as Feature);

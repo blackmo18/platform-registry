@@ -7,6 +7,8 @@ import { briefMarkdown, featureBrief } from "@/core/context";
 import { ArchitectureLoader } from "@/core/model/load";
 import type { Feature, Model, Service } from "@/core/model/types";
 import { migrateVersions } from "../../scripts/migrate-versions";
+import { setLink } from "../../scripts/code/links";
+import { scaffold } from "../../scripts/scaffold";
 import { movingCalls, pinnedCalls, version } from "../../scripts/scaffold/version";
 import { loadVariant, replaceIn, SAMPLE } from "./helpers";
 
@@ -375,6 +377,69 @@ describe("versions", () => {
         expect(versionDiags(await load(dir))).toEqual([]);
       },
     );
+  });
+});
+
+describe("--release: v0 becomes v1", () => {
+  const files = (dir: string) => fg.sync("**/*", { cwd: dir }).sort();
+  const errors = (m: Model) => m.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+
+  it("moves a feature and its contract, with the parent's entry and the contract each feature names", async () => {
+    await inCopy(async (dir) => { await scaffold({ kind: "feature", address: "billing/invoices/send", root: dir, entry: "http:post", createParent: true, draft: true }); }, async (dir) => {
+      const F = "platforms/billing/services/invoices";
+      await replaceIn(dir, `${F}/features/send/v0/feature.yaml`, /^summary:/m, "contract: v0\nsummary:");
+      const made = version({ root: dir, address: "billing/invoices/send", release: true });
+      expect(made).toContainEqual({ path: `${F}/features/send/v0/feature.yaml`, action: "removed" });
+      version({ root: dir, address: "billing/invoices", contract: true, release: true });
+      expect(files(dir).filter((f) => f.startsWith(F))).toEqual([`${F}/contracts/v1/api.openapi.yaml`, `${F}/features/send/v1/feature.yaml`, `${F}/service.yaml`]);
+      const text = await readFile(path.join(dir, `${F}/features/send/v1/feature.yaml`), "utf8");
+      expect(text).toMatch(/^version: 1\.0\.0$/m);
+      expect(text).toMatch(/^status: live/m);
+      expect(text).toMatch(/^contract: v1$/m);
+      expect(await readFile(path.join(dir, `${F}/contracts/v1/api.openapi.yaml`), "utf8")).toMatch(/version: ["']?1\.0\.0/);
+      const m = await load(dir);
+      expect(errors(m)).toEqual([]);
+      expect(m.entities["billing/invoices/send"]).toMatchObject({ major: 1, status: "current", version: "1.0.0" });
+    });
+  });
+
+  it("takes references pinned to @v0 along, and the empty folder away", async () => {
+    await inCopy(
+      async (dir) => {
+        await scaffold({ kind: "feature", address: "student/student/lookup", root: dir, entry: "http:get" });
+        await replaceIn(dir, PAY, "to: student/student\n", "to: student/student/lookup@v0\n");
+      },
+      async (dir) => {
+        version({ root: dir, address: "student/student/lookup@v0", release: true, repin: await pinnedCalls(dir, "student/student/lookup", 0) });
+        expect(await readFile(path.join(dir, PAY), "utf8")).toMatch(/- to: student\/student\/lookup@v1$/m);
+        expect(fg.sync("platforms/student/services/student/features/lookup/*", { cwd: dir, onlyDirectories: true })).toEqual(["platforms/student/services/student/features/lookup/v1"]);
+        expect(errors(await load(dir))).toEqual([]);
+      },
+    );
+  });
+
+  it("moves the code links, writes nothing on --dry-run, and refuses what is not a lone v0", async () => {
+    const base = await mkdtemp(path.join(tmpdir(), "registry-"));
+    const dir = path.join(base, "architecture");
+    try {
+      await cp(SAMPLE, dir, { recursive: true });
+      await scaffold({ kind: "feature", address: "student/student/lookup", root: dir, entry: "http:get" });
+      setLink(dir, "../code-map/x.yaml", "student/student/lookup@v0#validate-input", ["src/a.ts#run"]);
+      setLink(dir, "../code-map/x.yaml", "student/student/lookup@v0", ["src/a.ts"]);
+      const before = files(dir);
+      version({ root: dir, address: "student/student/lookup", release: true, dryRun: true });
+      expect(files(dir)).toEqual(before);
+      version({ root: dir, address: "student/student/lookup", release: true });
+      const map = await readFile(path.join(base, "code-map/x.yaml"), "utf8");
+      expect(map).toContain("student/student/lookup@v1#validate-input: src/a.ts#run");
+      expect(map).toContain("student/student/lookup@v1: src/a.ts");
+      expect(map).not.toContain("@v0");
+      expect(() => version({ root: dir, address: "student/student/lookup", release: true })).toThrow(/has no v0 line to release\. Lines: v1/);
+      expect(() => version({ root: dir, address: "student/student/register@v2", release: true })).toThrow(/turns v0 into v1/);
+      expect(() => version({ root: dir, address: "student/student", contract: true, release: true })).toThrow(/has no v0 line to release/);
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });
 

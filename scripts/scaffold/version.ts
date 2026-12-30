@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { VERSIONED_KINDS, expectedFile, isLibraryFunction, kindOf, listedIn, versionOf, withVersion, withoutVersion, type Address } from "../../src/core/address";
 import { FILE_STATUSES } from "../../src/core/model/schemas";
-import { copyLinks, underLine } from "../code/links";
+import { copyLinks, moveLinks, underLine } from "../code/links";
 import { listedLine } from "./listing";
 import { parsed, setValue } from "./yaml";
 import { ScaffoldError, Workspace, type Change } from "./workspace";
@@ -28,6 +28,13 @@ export interface VersionOptions {
   replace?: boolean;
   /** With replace: references pinned to the old line (from pinnedCalls), to unpin so they reach the new one. */
   unpin?: MovingCall[];
+  /**
+   * Release the v0 line as v1: moves its folder, sets version 1.0.0, names v1 in the parent's map and makes a
+   * draft live. With `contract` and a service address, the same for contracts/v0/.
+   */
+  release?: boolean;
+  /** With release: references pinned to v0 (from pinnedCalls), to name v1 instead. */
+  repin?: MovingCall[];
   /** Set one line's status: draft, live, deprecated or archived. */
   status?: string;
   /** With makeDefault: calls to pin to the line that stops being the default, from movingCalls. */
@@ -104,14 +111,14 @@ export async function pinnedCalls(root: string, bare: string, major: number): Pr
   return calls;
 }
 
-/** Takes @v<major> off the reference written on each call's line, so it reaches the default line. */
-function unpinCalls(ws: Workspace, calls: MovingCall[], major: number) {
+/** Takes @v<major> off the reference written on each call's line, so it reaches the default line; or names line `to` instead. */
+function unpinCalls(ws: Workspace, calls: MovingCall[], major: number, to?: number) {
   for (const c of calls) {
     const lines = ws.read(c.file).split("\n");
     const i = c.line - 1;
     const at = lines[i]?.indexOf(c.ref) ?? -1;
     if (at < 0) throw new ScaffoldError(`architecture/${c.file}:${c.line} no longer says ${c.ref}; run the command again.`);
-    lines[i] = `${lines[i].slice(0, at)}${c.ref.replace(`@v${major}`, "")}${lines[i].slice(at + c.ref.length)}`;
+    lines[i] = `${lines[i].slice(0, at)}${c.ref.replace(`@v${major}`, to === undefined ? "" : `@v${to}`)}${lines[i].slice(at + c.ref.length)}`;
     ws.update(c.file, lines.join("\n"));
   }
 }
@@ -174,6 +181,63 @@ function copyFolder(ws: Workspace, from: string, to: string, edit: (name: string
   }
 }
 
+/** The same, taking the original away. */
+function moveFolder(ws: Workspace, from: string, to: string, edit: (name: string, text: string) => string) {
+  copyFolder(ws, from, to, edit);
+  const drop = (dir: string) => {
+    for (const name of ws.list(dir)) {
+      if (statSync(path.join(ws.root, dir, name)).isDirectory()) drop(`${dir}/${name}`);
+      else ws.remove(`${dir}/${name}`);
+    }
+  };
+  drop(from);
+}
+
+/** A contract file as line `n` writes it: info.version <n>.0.0, or the proto package's .v<n>. */
+const onContractLine = (n: number) => (name: string, text: string) =>
+  name.endsWith(".proto")
+    ? text.replace(/^(\s*package\s+[\w.]*?)(?:\.v\d+)?\s*;/m, `$1.v${n};`)
+    : text.replace(/^(info:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*)["']?[^\s"']+["']?/m, `$1${n}.0.0`);
+
+/** What keeps v0 from becoming v1, said the same way for an entity's lines and a contract's. */
+function assertReleasable(what: string, lines: number[], next: string) {
+  if (!lines.includes(0)) throw new ScaffoldError(`${what} has no v0 line to release${lines.length ? `. Lines: ${lines.map((n) => `v${n}`).join(", ")}` : ""}.`);
+  if (lines.includes(1)) throw new ScaffoldError(`${what} already has a v1 line, so v0 can't become v1. For the next line: npm run versions -- ${next}.`);
+}
+
+/** v0 becomes v1 in one step: `--release`. */
+function release(ws: Workspace, o: VersionOptions): Change[] {
+  if (o.contract) {
+    const [p, s] = o.address.split("/");
+    const home = `platforms/${p}/services/${s}`;
+    assertReleasable(`The contract of ${o.address}`, ws.list(`${home}/contracts`).map(lineOf).filter((n) => !Number.isNaN(n)), `${o.address} --contract`);
+    moveFolder(ws, `${home}/contracts/v0`, `${home}/contracts/v1`, onContractLine(1));
+    for (const f of ws.list(`${home}/features`))
+      for (const line of ws.list(`${home}/features/${f}`)) {
+        const file = ws.find(`${home}/features/${f}/${line}/feature.yaml`);
+        if (!file) continue;
+        const text = ws.read(file);
+        const moved = text.replace(/^(contract:\s*["']?)v0\b/m, "$1v1");
+        if (moved !== text) ws.update(file, moved);
+      }
+    return ws.commit(!!o.dryRun);
+  }
+  const bare = withoutVersion(o.address);
+  if ((versionOf(o.address) ?? 0) !== 0) throw new ScaffoldError(`--release turns v0 into v1, so it takes ${bare} or ${bare}@v0, not ${o.address}.`);
+  const { dir, lines } = linesOf(ws, o.address);
+  assertReleasable(bare, lines.map((l) => l.n), `${bare} --major`);
+  const from = lines.find((l) => l.n === 0)!;
+  if (from.status === "archived") throw new ScaffoldError(`${bare}@v0 is archived: an archived line is a record and is not changed.`);
+  const own = from.file.split("/").pop();
+  moveFolder(ws, `${dir}/v0`, `${dir}/v1`, (name, text) => (name === own ? setVersion(from.status === "draft" ? setStatus(text, "live") : text, "1.0.0") : text));
+  const where = listedIn(bare)!;
+  if (listedLine(ws, bare) === 0) ws.update(where.file, setValue(ws.read(where.file), [where.key, where.id], "v1"));
+  // A reference inside the moved folder is written where the file is now.
+  if (o.repin?.length) unpinCalls(ws, o.repin.map((c) => (c.file.startsWith(`${dir}/v0/`) ? { ...c, file: c.file.replace(`${dir}/v0/`, `${dir}/v1/`) } : c)), 0, 1);
+  moveLinks(ws, `${bare}@v0`, `${bare}@v1`);
+  return ws.commit(!!o.dryRun);
+}
+
 /**
  * `npm run versions`: starts a new major line of a feature, resource, library or client, or of a
  * service's contracts; makes a line the default its parent loads; or changes one line's status.
@@ -182,26 +246,25 @@ function copyFolder(ws: Workspace, from: string, to: string, edit: (name: string
 export function version(o: VersionOptions): Change[] {
   const ws = new Workspace(o.root);
   const kind = kindOf(o.address);
-  const asked = [o.major, o.contract, o.makeDefault, o.replace, o.status !== undefined].filter(Boolean).length;
-  if (asked !== 1) throw new ScaffoldError("Say what to do: --major, --default, --replace, --contract or --status <status>.");
+  const asked = [o.major, o.contract && !o.release, o.release, o.makeDefault, o.replace, o.status !== undefined].filter(Boolean).length;
+  if (asked !== 1) throw new ScaffoldError("Say what to do: --major, --default, --replace, --release, --contract or --status <status>.");
 
   if (o.contract) {
     if (kind !== "service") throw new ScaffoldError(`--contract takes a service address (<platform>/<service>), not ${o.address}.`);
+    if (o.release) return release(ws, o);
     const [p, s] = o.address.split("/");
     const base = `platforms/${p}/services/${s}/contracts`;
     const lines = ws.list(base).map(lineOf).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
     if (!lines.length) throw new ScaffoldError(`${o.address} has no contract line in architecture/${base}/ to copy. Add a feature with --entry, which writes one.`);
     const from = lines[lines.length - 1];
     const next = from + 1;
-    copyFolder(ws, `${base}/v${from}`, `${base}/v${next}`, (name, text) =>
-      name.endsWith(".proto")
-        ? text.replace(/^(\s*package\s+[\w.]*?)(?:\.v\d+)?\s*;/m, `$1.v${next};`)
-        : text.replace(/^(info:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*)["']?[^\s"']+["']?/m, `$1${next}.0.0`));
+    copyFolder(ws, `${base}/v${from}`, `${base}/v${next}`, onContractLine(next));
     return ws.commit(!!o.dryRun);
   }
 
   if (!kind || !VERSIONED_KINDS.includes(kind))
     throw new ScaffoldError(`${o.address} is not a feature, resource, library or client address. Contracts: <platform>/<service> --contract.`);
+  if (o.release) return release(ws, o);
   const bare = withoutVersion(o.address);
   const { dir, lines } = linesOf(ws, o.address);
   const where = listedIn(bare)!;

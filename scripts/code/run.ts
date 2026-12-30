@@ -1,7 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { libraryOf, serviceOf } from "../../src/core/address";
-import { mapFile, mapKey } from "../../src/core/code-map";
+import { mapFile, mapKey, TESTS } from "../../src/core/code-map";
 import { codeProblem, codeText, inRepo, parseCode, repoOf, repoText } from "../../src/core/code-ref";
 import { find, findInText, isOwner, ownEntries, repoOfScope, targetOf, where, type Hit } from "../../src/core/code-search";
 import { ArchitectureLoader } from "../../src/core/model/load";
@@ -17,6 +17,7 @@ export const USAGE = `Usage: npm run -s code -- <command>
   find <text>                                     steps by file, symbol, error code or words
   find -                                          the same for a stack trace or log on stdin
   set <feature>#<step>[/<part>] | <service>#<layer> <path#symbol>… [--repo <checkout>] [--planned]   write the link into code-map/
+  set <feature>#tests <path>…                     link the feature's tests the same way
   verify <service> --repo <checkout>              is every linked file and symbol still there
 Options: --repo <root of a local checkout>  --all  --json
 Exit: 0 found · 1 not found, or a broken link · 2 wrong usage`;
@@ -112,11 +113,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
       for (const r of refs) if (codeProblem(r)) wrong(`"${r}" ${codeProblem(r)}.`);
       const t = targetOf(m, target);
       if ("error" in t) return wrong(t.error);
-      const { owner, part } = t;
+      const { owner } = t;
+      const part = t.tests ? TESTS : t.part?.id;
       if (owner.kind === "feature" && owner.status === "archived") wrong(`${owner.address} is archived: an archived line is a record and is not changed.`);
       const scope = scopeFor(owner.address);
-      const address = part ? `${owner.address}#${part.id}` : owner.address;
-      const entry = ownEntries(m, scope).find((e) => e.address === address)!;
+      const address = part ? `${owner.address}#${part}` : owner.address;
+      // Tests have no entry until they are linked: they are planned when their feature is.
+      const of = ownEntries(m, scope);
+      const entry = of.find((e) => e.address === address) ?? { ...of.find((e) => e.address === owner.address)!, address };
       if (values.planned && !entry.planned) wrong(`${owner.address} is served, so its code exists: --planned is for a draft. Give --repo to check the link instead.`);
       let checked = "";
       if (values.repo) {
@@ -128,7 +132,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         }
         checked = checks.filter((x) => x.state === "unsure").map((x) => ` Make sure: ${x.why}.`).join("");
       } else if (!values.planned) checked = " Not checked against the code: give --repo to do that.";
-      const file = setLink(io.root, mapFile(scope), mapKey(m, owner.address, part?.id), refs);
+      const file = setLink(io.root, mapFile(scope), mapKey(m, owner.address, part), refs);
       out(`${address} -> ${refs.join(", ")}  (${path.join("architecture", file)}).${checked}`);
       return 0;
     }
