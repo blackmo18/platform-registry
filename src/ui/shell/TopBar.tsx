@@ -5,14 +5,17 @@ import type { HomeFilter } from "@/core/home-filter";
 import type { PageView } from "@/core/page";
 import type { Shell } from "@/core/search";
 import { UiIcon } from "../icons";
+import { setTheme, useTheme } from "../state/theme";
+import { Breadcrumbs } from "./Breadcrumbs";
 import { PlatformFilter } from "./PlatformFilter";
 import { ProblemsDrawer } from "./ProblemsDrawer";
 import { SearchPalette } from "./SearchPalette";
 
-/** Breadcrumbs, search, the function catalogue and the problems count. Shared by every page. */
+/** Breadcrumbs, search, the function catalogue, the problems count and the theme button. Shared by every page. */
 export function TopBar({ crumbs, hint, filter, onFilter, busy, shell }: { crumbs: { label: string; href: string }[]; hint?: string; filter?: PageView["filter"]; onFilter?: (next: HomeFilter | null) => void; busy?: boolean; shell: Shell }) {
   const [search, setSearch] = useState(false);
   const [problems, setProblems] = useState(false);
+  const other = useTheme() === "dark" ? "light" : "dark";
   const errors = shell.problems.filter((p) => p.severity === "error").length;
   const warnings = shell.problems.length - errors;
 
@@ -30,14 +33,7 @@ export function TopBar({ crumbs, hint, filter, onFilter, busy, shell }: { crumbs
   return (
     <>
       <header className="top">
-        <nav className="crumbs" aria-label="Breadcrumbs">
-          {crumbs.map((c, i) => (
-            <span key={c.href} className="crumb">
-              {i > 0 && <span className="sep">/</span>}
-              <Link href={c.href} aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</Link>
-            </span>
-          ))}
-        </nav>
+        <Breadcrumbs crumbs={crumbs} />
         {filter && onFilter && <PlatformFilter {...filter} onChange={onFilter} busy={!!busy} />}
         {hint && <span className="hint">{hint}</span>}
         <div className="tools">
@@ -47,6 +43,9 @@ export function TopBar({ crumbs, hint, filter, onFilter, busy, shell }: { crumbs
           </button>
           <button type="button" className={errors ? "tb bad" : warnings ? "tb warn" : "tb"} onClick={() => setProblems(true)}>
             <UiIcon name="alert" /> {errors ? `${errors} error${errors > 1 ? "s" : ""}` : warnings ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "No problems"}
+          </button>
+          <button type="button" className="tb icon" aria-label={`Switch to ${other} theme`} title={`Switch to ${other} theme`} onClick={() => setTheme(other)}>
+            <UiIcon name={other === "light" ? "sun" : "moon"} />
           </button>
         </div>
       </header>

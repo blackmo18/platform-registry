@@ -900,6 +900,77 @@ test("a service page opens a platform to the service and features it calls, and 
   expect(errors).toEqual([]);
 });
 
+test("the theme follows the system until one is chosen, and the choice survives a reload", async ({ page }) => {
+  const errors = watchErrors(page);
+  const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(FEATURE);
+  expect(await canvas()).toBe("rgb(15, 15, 15)");
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  expect(await canvas()).toBe("rgb(255, 255, 255)");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+  expect(await canvas()).toBe("rgb(255, 255, 255)");
+  expect(errors).toEqual([]);
+});
+
+for (const [scheme, green] of [["light", "rgb(21, 128, 61)"], ["dark", "rgb(34, 197, 94)"]] as const)
+  test(`breadcrumbs turn green on hover, text only, and glow faintly while pressed (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(FEATURE);
+    for (const link of await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").all()) {
+      await link.hover();
+      await expect(link).toHaveCSS("color", green);
+      await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    await page.mouse.down();
+    const pressed = page.locator(".crumbs a[aria-current]");
+    await expect(pressed).toHaveCSS("color", green);
+    await expect(pressed).toHaveCSS("text-shadow", /0\.6\) 0px 0px 8px/);
+    await expect(pressed).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(pressed).toHaveCSS("box-shadow", "none");
+    await page.mouse.up();
+  });
+
+test("the breadcrumb line slides to the link pointed at or focused, and back to the current page", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(FEATURE);
+  const links = page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link");
+  /** The line is under this link's text: 8px in from each side of the link. */
+  const under = async (link: ReturnType<Page["locator"]>) =>
+    expect(async () => {
+      const [line, box] = [(await page.locator(".cline:visible").boundingBox())!, (await link.boundingBox())!];
+      expect(Math.abs(line.x - box.x - 8)).toBeLessThan(1);
+      expect(Math.abs(line.width - box.width + 16)).toBeLessThan(1.5);
+      expect(line.y).toBeGreaterThan(box.y + box.height / 2);
+      expect(line.y).toBeLessThan(box.y + box.height);
+    }).toPass({ timeout: 3000 });
+  await under(links.last());
+  await links.nth(1).hover();
+  await under(links.nth(1));
+  await links.first().hover();
+  await under(links.first());
+  await page.mouse.move(600, 500);
+  await under(links.last());
+
+  await page.keyboard.press("Tab");
+  await expect(links.first()).toBeFocused();
+  await under(links.first());
+  await links.first().blur();
+  await under(links.last());
+
+  // Following a link: the page it leads to is now the current one, and keeps the line.
+  await links.nth(1).click();
+  await expect(page).toHaveURL(/\/platform\/school$/);
+  await expect(links).toHaveCount(2);
+  await page.mouse.move(600, 500);
+  await under(links.last());
+  await page.goBack();
+  await expect(links).toHaveCount(4);
+  await under(links.last());
+  expect(errors).toEqual([]);
+});
+
 test("a platform page opens another platform to the services it calls, and keeps it open", async ({ page }) => {
   await page.goto("/platform/student");
   await expect(node(page, "platform:school")).toBeVisible();
