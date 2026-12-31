@@ -57,10 +57,12 @@ interface Growth { right: number; bottom: number; dw: number; dh: number }
  * gaps. `seen` is every node id the page had when the layout was made: `added` lists unpinned nodes not in
  * it (new since then; a folded branch is in it, so it is not new). `dropped` lists pins whose node is gone
  * or has a new parent.
+ * `behind` names the card in front of each card that a platform or service opens: an unpinned one keeps its place
+ * beside that card, wherever it was put.
  * Inner lanes are settled before the lanes around them. Each node is placed once; clearing an unpinned
  * box looks at the siblings placed before it. The same graph comes back when there is nothing to apply.
  */
-export function applyPins(graph: Graph, pins: Pins | null, seen?: ReadonlySet<string>): { graph: Graph; added: string[]; dropped: string[] } {
+export function applyPins(graph: Graph, pins: Pins | null, seen?: ReadonlySet<string>, behind?: ReadonlyMap<string, string>): { graph: Graph; added: string[]; dropped: string[] } {
   if (!pins || !Object.keys(pins).length) return { graph, added: [], dropped: [] };
   const ids = new Map(graph.nodes.map((n) => [n.id, n]));
   const dropped = Object.keys(pins).filter((id) => {
@@ -82,6 +84,23 @@ export function applyPins(graph: Graph, pins: Pins | null, seen?: ReadonlySet<st
     const list = siblings.get(key);
     if (list) list.push(n.id);
     else siblings.set(key, [n.id]);
+  }
+
+  // How far a node is on the page from its automatic place, its lane's move included. Cards come after the one in front.
+  const shiftOf = (id: string): { x: number; y: number } => {
+    const was = ids.get(id);
+    if (!was) return { x: 0, y: 0 };
+    const now = byId.get(id)!;
+    const lane = was.parentId ? shiftOf(was.parentId) : { x: 0, y: 0 };
+    return { x: lane.x + now.position.x - was.position.x, y: lane.y + now.position.y - was.position.y };
+  };
+  if (behind?.size) {
+    for (const n of graph.nodes) {
+      const front = behind.get(n.id);
+      if (!front || n.parentId || !fresh.has(n.id)) continue;
+      const by = shiftOf(front);
+      byId.set(n.id, { ...n, position: { x: n.position.x + by.x, y: n.position.y + by.y } });
+    }
   }
 
   // Deepest parents first, so a lane has grown to hold its boxes before it is cleared among its own siblings.

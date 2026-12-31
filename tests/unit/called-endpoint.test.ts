@@ -81,8 +81,8 @@ describe("a service it depends on, or that calls in", () => {
 
   it("does the same on platform pages, in both directions", async () => {
     const x = await loadVariant(nameEndpoint);
-    const page = (p: string) => pageView(x, { view: "platform", platform: p })!.graph!;
-    for (const i of [node(page("fees"), nodeId.dep("student/student")).info, node(page("student"), nodeId.dep("fees/payments")).info, node(service(x, "student", "student"), nodeId.service("fees/payments")).info]) {
+    const page = (p: string) => openChain(pageView(x, { view: "platform", platform: p })!.graph!, new Set());
+    for (const i of [node(page("fees"), nodeId.dep("student/student")).info, node(page("student"), nodeId.service("fees/payments")).info, node(service(x, "student", "student"), nodeId.service("fees/payments")).info]) {
       expect(rows(i)["Endpoints called"]).toBe("HTTP · GET /students/{id}");
       expect(i!.table!.rows).toHaveLength(1);
     }

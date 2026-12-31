@@ -39,7 +39,8 @@ function trim(at: ElkNode, sideOf: (id: string) => number): ElkNode {
   return { ...at, x: at.x! + left - side, width: right - left + side * 2, children: children.map((c) => ({ ...c, x: c.x! - left + side })) };
 }
 
-const sizeOf = (n: GraphNode) => (n.data.big ? { width: BOX.bigW, height: BOX.bigH } : { width: BOX.w, height: BOX.h });
+/** A platform's name is never shortened, so a long one takes a second line. */
+const sizeOf = (n: GraphNode) => (n.data.big ? { width: BOX.bigW, height: BOX.bigH } : { width: BOX.w, height: BOX.h + (n.data.variant === "platform" && n.data.label.length > 20 ? 20 : 0) });
 
 /** Lanes are parent nodes holding their boxes. ELK places both; React Flow draws the lines. */
 export async function layoutLanes(g: Graph): Promise<Graph> {
@@ -48,12 +49,16 @@ export async function layoutLanes(g: Graph): Promise<Graph> {
   const groups = g.groups!.filter((gr) => gr.items.length || g.groups!.some((x) => x.parent === gr.id));
   const grouped = new Set(groups.flatMap((gr) => gr.items));
 
+  // A box whose cards open to the right goes in the last column, so their lines cross no other box.
+  const opens = new Set(g.chain?.map((c) => c.parent));
+  const last = (gr: Group) => gr.items.some((id) => opens.has(id));
+
   const toElk = (gr: Group): ElkNode => ({
     id: gr.id,
-    layoutOptions: { "elk.padding": elkPadding(gr.parent ? PADDING.nested : PADDING.lane) },
+    layoutOptions: { "elk.padding": elkPadding(gr.parent ? PADDING.nested : PADDING.lane), ...(last(gr) ? { "elk.layered.layering.layerConstraint": "LAST" } : {}) },
     children: [
       ...groups.filter((x) => x.parent === gr.id).map(toElk),
-      ...gr.items.filter((id) => byId.has(id)).map((id) => ({ id, ...sizeOf(byId.get(id)!) })),
+      ...gr.items.filter((id) => byId.has(id)).map((id) => ({ id, ...sizeOf(byId.get(id)!), ...(opens.has(id) ? { layoutOptions: { "elk.layered.layering.layerConstraint": "LAST" } } : {}) })),
     ],
   });
   const input: ElkNode = {

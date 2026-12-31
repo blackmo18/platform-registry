@@ -5,8 +5,9 @@ import { box, edge, edgeSet } from "../build";
 import { nodeId } from "../ids";
 import { clientInfo, isServiceOnly, libraryInfo, serviceInfo, subOf } from "../info";
 import type { Graph, GraphNode, Group } from "../types";
-import { relationOf, withCalls } from "./calls";
+import { featuresCalled, relationOf, withCalls } from "./calls";
 import { depId, dependencyNode, functionNode } from "./shared";
+import { serviceUsed, usedServices } from "./used";
 
 /** A lane replaced by one top-level box per kind of thing it holds. The layout orders the boxes to cross few lines. */
 function byKind(lane: Group, nodes: ReadonlyMap<string, GraphNode>): Group[] {
@@ -22,7 +23,7 @@ function byKind(lane: Group, nodes: ReadonlyMap<string, GraphNode>): Group[] {
 
 /**
  * One platform in lanes: who comes in, its services by who may call them, the data it owns,
- * what other platforms provide, and the code (functions) it relies on.
+ * what other platforms provide (each a card that opens to its services and features), and the code (functions) it relies on.
  */
 export function platformGraph(m: Model, p: Platform): Graph {
   const viewer = { platform: p.address };
@@ -62,7 +63,7 @@ export function platformGraph(m: Model, p: Platform): Graph {
       const target = u.to ? m.entities[u.to] : null;
       const into = target?.kind === "feature" ? target.service : target?.kind === "function" ? target.owner : u.to;
       if (!into || platformOf(into) !== p.address || m.entities[into]?.kind !== "service") continue;
-      const id = put(lanes.callers, dependencyNode(m, other.address, undefined, viewer, `${m.entities[other.platform]?.name} · calls in`));
+      const id = put(lanes.callers, { ...dependencyNode(m, other.address, undefined, viewer, `${m.entities[other.platform]?.name} · calls in`), id: nodeId.service(other.address) });
       edges.add(edge(id, nodeId.service(into), { label: "calls", detail: u.how, quiet: true }));
     }
   }
@@ -72,6 +73,10 @@ export function platformGraph(m: Model, p: Platform): Graph {
   for (const la of p.libraries) libBox(m.entities[la] as Library);
 
   // What our services use. Anything only one service may use stays on that service's page.
+  const { used, chain, wayOf, platformCard } = usedServices(m, services, viewer);
+  // Selecting a card lights which of our services use it, and selecting one of ours lights the cards it uses.
+  const also: Record<string, string[]> = {};
+  const lights = (from: string, to: string) => (also[from] ??= []).includes(to) || also[from].push(to);
   for (const r of p.resources) put(lanes.data, dependencyNode(m, r, undefined, viewer));
   for (const s of services) {
     for (const u of s.uses) {
@@ -80,6 +85,12 @@ export function platformGraph(m: Model, p: Platform): Graph {
       const to: Address | null = target?.kind === "feature" ? target.service : u.to;
       if (to === s.address) continue;
       const t = to ? m.entities[to] : null;
+      if (t?.kind === "service" && t.platform !== p.address) {
+        const id = nodeId.platform(t.platform);
+        if (!nodes.has(id)) put(lanes.others, platformCard(t.platform));
+        edges.add(edge(nodeId.service(s.address), id, { label: "calls", detail: u.how, quiet: true }));
+        continue;
+      }
       if (t && isServiceOnly(t)) continue;
       let id: string;
       const lib = t?.kind === "function" ? libraryOf(t.address) : null;
@@ -91,26 +102,33 @@ export function platformGraph(m: Model, p: Platform): Graph {
       else if (t?.kind === "function") id = put(lanes.code, functionNode(m, t as FunctionEntity));
       else if (!t) id = put(lanes.data, dependencyNode(m, null, u.missing, viewer));
       else if (platformOf(t.address) === p.address) id = put(lanes.data, dependencyNode(m, t.address, undefined, viewer));
-      else id = put(lanes.others, dependencyNode(m, t.address, undefined, viewer, t.kind === "service" ? [m.entities[t.platform]?.name, t.provides].filter(Boolean).join(" · ") : undefined));
+      else id = put(lanes.others, dependencyNode(m, t.address, undefined, viewer));
       edges.add(edge(nodeId.service(s.address), id ?? depId(m, to, u.ref), { label: relationOf(m, s, to), detail: u.how, quiet: true }));
     }
     for (const fa of s.functions) if (!isServiceOnly(m.entities[fa])) put(lanes.code, functionNode(m, m.entities[fa] as FunctionEntity));
   }
 
-  // A service of another platform says which endpoints are called: ours by it, or its by us.
-  for (const lane of [lanes.callers, lanes.others]) for (const id of lane.items) {
-    const other = Object.values(m.entities).find((e): e is Service => e.kind === "service" && nodeId.dep(e.address) === id);
+  for (const [a, { by }] of used) {
+    if (!wayOf.has(a)) continue;
+    for (const s of by) {
+      const features = new Set([...featuresCalled(m, s, m.entities[a] as Service), ...s.uses.flatMap((u) => (u.to !== a && serviceUsed(m, u.to) === a ? u.to! : []))]);
+      for (const id of new Set([...wayOf.get(a)!, ...[...features].flatMap((f) => wayOf.get(f)!)])) lights(nodeId.service(s.address), id);
+      for (const id of [a, ...features].map((x) => wayOf.get(x)!.at(-1)!)) lights(id, nodeId.service(s.address));
+    }
+  }
+
+  // A service that calls in says which of our endpoints it calls.
+  for (const id of lanes.callers.items) {
+    const other = Object.values(m.entities).find((e): e is Service => e.kind === "service" && nodeId.service(e.address) === id);
     const n = nodes.get(id)!;
     if (!other || !n.data.info) continue;
-    const at = (e: string) => services.filter((s) => nodeId.service(s.address) === e);
-    const pairs = edges.list().flatMap((e) => (e.source === id ? at(e.target).map((s) => ({ from: other, to: s })) : e.target === id ? at(e.source).map((s) => ({ from: s, to: other })) : []));
-    n.data.info = withCalls(m, n.data.info, pairs);
+    n.data.info = withCalls(m, n.data.info, edges.list().filter((e) => e.source === id).flatMap((e) => services.filter((s) => nodeId.service(s.address) === e.target).map((to) => ({ from: other, to }))));
   }
 
   const groups = Object.values(lanes)
     .filter((g) => g.items.length)
     .flatMap((g) => (g.id === lanes.data.id ? byKind(g, nodes) : [g]));
-  return { nodes: [...nodes.values()], edges: edges.list(), groups, direction: "RIGHT" };
+  return { nodes: [...nodes.values()], edges: edges.list(), groups, ...(chain.length ? { chain, also } : {}), direction: "RIGHT" };
 }
 
 /** The essential functions this platform uses, for the "Key functions" strip. */
